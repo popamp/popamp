@@ -250,6 +250,7 @@ pub enum Flag {
     AlwaysOnTop,
     DoubleSize,
     SkinCursors,
+    ReserveEdge,
     ScrollTitle,
     DimInactive,
     ShowNumbers,
@@ -258,7 +259,8 @@ pub enum Flag {
 }
 
 impl Flag {
-    const WINDOWS: [Flag; 6] = [Flag::Snap, Flag::EasyMove, Flag::KeepOnScreen, Flag::AlwaysOnTop, Flag::DoubleSize, Flag::SkinCursors];
+    const WINDOWS: [Flag; 7] =
+        [Flag::Snap, Flag::EasyMove, Flag::KeepOnScreen, Flag::AlwaysOnTop, Flag::DoubleSize, Flag::SkinCursors, Flag::ReserveEdge];
     const DISPLAY: [Flag; 5] = [Flag::ScrollTitle, Flag::DimInactive, Flag::ShowNumbers, Flag::ZeroPad, Flag::AutoAdvance];
 
     fn label(self) -> &'static str {
@@ -269,6 +271,7 @@ impl Flag {
             Flag::AlwaysOnTop => "Always on top",
             Flag::DoubleSize => "Double size",
             Flag::SkinCursors => "Use skin cursors",
+            Flag::ReserveEdge => "Reserve the screen edge",
             Flag::ScrollTitle => "Scroll song title",
             Flag::DimInactive => "Dim inactive playlist",
             Flag::ShowNumbers => "Show playlist numbers",
@@ -298,6 +301,7 @@ impl Flag {
             Flag::AlwaysOnTop => &mut s.aot,
             Flag::DoubleSize => &mut s.dsize,
             Flag::SkinCursors => &mut s.usecursors,
+            Flag::ReserveEdge => &mut s.reserve_edge,
             Flag::ScrollTitle => &mut s.autoscrollname,
             Flag::DimInactive => &mut s.dim_inactive,
             Flag::ShowNumbers => &mut s.shownumsinpl,
@@ -322,8 +326,11 @@ impl Flag {
             Some(c) => model.exec(c),
             None => *self.slot(model.settings_mut()) = on,
         }
-        if self == Flag::SkinCursors {
-            model.ui.push(UiReq::SkinChanged);
+        match self {
+            Flag::SkinCursors => model.ui.push(UiReq::SkinChanged),
+            // The windows stay put; the strip is reserved or given back.
+            Flag::ReserveEdge => model.ui.push(UiReq::Layout),
+            _ => {}
         }
         model.pl_dirty += 1;
     }
@@ -753,6 +760,17 @@ pub(crate) mod tests {
         click(&mut p, &mut m, r);
         assert!(!m.settings().snap && !m.settings().pladv && m.settings().aot);
         assert!(m.ui.iter().any(|r| matches!(r, UiReq::AlwaysOnTop)), "the windows are told");
+    }
+
+    #[test]
+    fn reserving_the_screen_edge_is_off_until_ticked() {
+        let mut m = songs(&[]);
+        let mut p = Panel::open(PanelKind::Preferences, &m);
+        assert!(!m.settings().reserve_edge);
+        let r = check_box(&p, Flag::ReserveEdge);
+        click(&mut p, &mut m, r);
+        assert!(m.settings().reserve_edge);
+        assert!(m.ui.iter().any(|r| matches!(r, UiReq::Layout)), "the windows are told");
     }
 
     fn field(p: &Panel, f: Field) -> usize {

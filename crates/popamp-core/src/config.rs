@@ -198,6 +198,9 @@ settings! {
     zoom: i32 = 200,
     wsz_scaling: Scaling = Scaling::Sharp,
     keeponscreen: bool = true,
+    /// While the windows are at the left or the right screen edge, keep
+    /// other windows (maximized ones too) out of the strip they take.
+    reserve_edge: bool = false,
     /// Where a bar skin's bar is; the skin's own edge when unset.
     bar_edge: Option<BarEdge> = None,
     /// How big a bar skin's bar is, in percent, whatever size the other

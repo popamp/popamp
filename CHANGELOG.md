@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Reserve the screen edge** (Preferences, off by default): while the
+  player's windows are at the left or the right edge of the screen, other
+  windows keep out of the strip they take, maximized ones too. Pulled away
+  from the edge, the player gives the strip back. On X11 only at the outer
+  edges of the whole desktop, not between two monitors.
+
 ### Changed
 
 - The default skin has a repository of its own,

@@ -38,7 +38,8 @@ struct SkinWindow {
     surface: Surface,
     /// What the window manager was told the window is.
     role: WindowRole,
-    /// The strip reserved for a bar, as last set.
+    /// The strip reserved for the window, as last asked for: a bar's, or
+    /// that of the windows at a side edge.
     strip: Option<bar::Strip>,
     /// Top-left in physical screen pixels.
     pos: (i32, i32),
@@ -336,7 +337,7 @@ impl App {
         let left_bar = self.win(WindowKey::Main).is_some_and(|w| w.role == WindowRole::Bar) && bar::edge(&self.model).is_none();
         for k in WindowKey::ALL {
             if let Some(w) = self.win(k).filter(|w| w.role != self.role(k)) {
-                if w.role == WindowRole::Bar {
+                if w.strip.is_some() {
                     self.platform.release(&w.window);
                 }
                 self.wins[k.index()] = None;
@@ -396,8 +397,9 @@ impl App {
             }
             self.store_pos(k, pos);
         }
-        if let Some((edge, screen)) = bar {
-            self.reserve_bar_strip(edge, screen, sizes[0].1);
+        match bar {
+            Some((edge, screen)) => self.reserve_bar_strip(edge, screen, sizes[0].1),
+            None => self.reserve_side_strip(),
         }
         self.update_shapes();
     }
@@ -431,17 +433,11 @@ impl App {
     /// screen the grip cannot be reached, and the window manager moves a
     /// window that grows over a panel. True if the stored size changed.
     fn keep_playlist_grip_on_screen(&mut self, old: Option<Rect>, pos: (i32, i32)) -> bool {
-        let (Some(old), Some(w)) = (old, self.win(WindowKey::Playlist)) else { return false };
+        let Some(old) = old else { return false };
         let Some(def) = self.model.skin.layout.window(WindowKey::Playlist) else { return false };
-        let monitors: Vec<Screen> = w
-            .window
-            .available_monitors()
-            .map(|m| Screen { x: m.position().x, y: m.position().y, w: m.size().width as i32, h: m.size().height as i32 })
-            .collect();
-        let Some(monitor) = monitors.into_iter().find(|m| pos.0 >= m.x && pos.0 < m.x + m.w && pos.1 >= m.y && pos.1 < m.y + m.h) else {
-            return false;
-        };
-        let area = bar::usable(monitor, &self.platform.work_areas(), None);
+        let Some(monitor) = self.monitor_at(pos) else { return false };
+        let own = self.win(WindowKey::Main).and_then(|w| w.strip).map(|s| s.area());
+        let area = bar::usable(monitor, &self.platform.work_areas(), own);
         let scale = self.scale(WindowKey::Playlist);
         let stored = crate::bind::stored_size(&self.model, WindowKey::Playlist);
         let fitted = (
@@ -456,9 +452,52 @@ impl App {
         true
     }
 
+    /// The monitor with the screen point `p` on it.
+    fn monitor_at(&self, p: (i32, i32)) -> Option<Screen> {
+        let w = self.win(WindowKey::Main)?;
+        w.window
+            .available_monitors()
+            .map(|m| Screen { x: m.position().x, y: m.position().y, w: m.size().width as i32, h: m.size().height as i32 })
+            .find(|m| p.0 >= m.x && p.0 < m.x + m.w && p.1 >= m.y && p.1 < m.y + m.h)
+    }
+
+    /// With "Reserve the screen edge" on, keeps other windows out of the
+    /// strip the main window and the windows docked to it take at the left
+    /// or the right edge of its monitor; gives it back once they leave the
+    /// edge. Snapping counts from the monitor, not the work area, so the
+    /// strip never becomes an edge of its own.
+    fn reserve_side_strip(&mut self) {
+        let Some(main) = self.win(WindowKey::Main).filter(|w| w.visible) else { return };
+        let want = if self.model.settings().reserve_edge {
+            let rects: Vec<Screen> = self
+                .docked_group(WindowKey::Main)
+                .into_iter()
+                .filter_map(|k| self.rect(k))
+                .map(|(x, y, w, h)| Screen { x, y, w, h })
+                .collect();
+            self.monitor_at(main.pos).and_then(|m| bar::side_strip(m, &rects))
+        } else {
+            None
+        };
+        if main.strip == want {
+            return;
+        }
+        match want {
+            Some(strip) => {
+                if let Err(e) = self.platform.reserve(&main.window, strip) {
+                    log::warn!("cannot reserve the screen edge: {e}");
+                }
+            }
+            None => self.platform.release(&main.window),
+        }
+        if let Some(w) = self.win_mut(WindowKey::Main) {
+            w.strip = want;
+        }
+    }
+
     /// Tells the window manager to keep other windows out of the bar's strip.
     fn reserve_bar_strip(&mut self, edge: BarEdge, screen: Screen, bar_h: i32) {
-        let strip = bar::Strip { edge, screen, height: bar_h };
+        let strip = bar::Strip { edge: edge.into(), screen, thickness: bar_h };
         let Some(w) = self.wins[WindowKey::Main.index()].as_mut() else { return };
         if w.strip == Some(strip) {
             return;
@@ -1015,6 +1054,9 @@ impl App {
                         self.store_pos(g, p);
                     }
                 }
+                if bar::edge(&self.model).is_none() {
+                    self.reserve_side_strip();
+                }
             }
             return;
         }
@@ -1564,6 +1606,10 @@ impl ApplicationHandler<AppEvent> for App {
                     w.pos = (p.x, p.y);
                 }
                 self.store_pos(k, (p.x, p.y));
+                // Moved by the window manager or the keyboard, not dragged.
+                if self.drag.is_none() && bar::edge(&self.model).is_none() {
+                    self.reserve_side_strip();
+                }
             }
             WindowEvent::ModifiersChanged(m) => self.mods = m.state(),
             WindowEvent::CursorMoved { position, .. } => {

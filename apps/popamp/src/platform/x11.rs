@@ -2,8 +2,7 @@
 //! a connection of our own.
 
 use super::{shape_rects, Mask, WindowRole};
-use crate::bar::{Screen, Strip};
-use popamp_core::config::BarEdge;
+use crate::bar::{Edge, Screen, Strip};
 use winit::platform::x11::{WindowAttributesExtX11, WindowType};
 use winit::window::{Window, WindowAttributes};
 use x11rb::connection::{Connection, RequestConnection};
@@ -53,20 +52,29 @@ impl Platform {
         Ok(())
     }
 
-    /// Reserves `strip` for the bar `window` (`_NET_WM_STRUT_PARTIAL`).
+    /// Reserves `strip` for `window` (`_NET_WM_STRUT_PARTIAL`).
     pub fn reserve(&self, window: &Window, strip: Strip) -> Result<(), String> {
-        let (Some(conn), Some(xid), Some(root_h)) = (&self.x11, x11_window_id(window), self.root_height()) else { return Ok(()) };
-        let strut = strut(strip, root_h);
+        let (Some(conn), Some(xid), Some(root)) = (&self.x11, x11_window_id(window), self.root_size()) else { return Ok(()) };
+        let strut = strut(strip, root)?;
         let err = |e: &dyn std::fmt::Display| e.to_string();
-        let atom = |name: &str| -> Result<u32, String> {
-            Ok(conn.intern_atom(false, name.as_bytes()).map_err(|e| err(&e))?.reply().map_err(|e| err(&e))?.atom)
-        };
         // The old four-number form for window managers without the partial one.
         for (name, values) in [("_NET_WM_STRUT_PARTIAL", &strut[..]), ("_NET_WM_STRUT", &strut[..4])] {
-            conn.change_property32(PropMode::REPLACE, xid, atom(name)?, AtomEnum::CARDINAL, values).map_err(|e| err(&e))?;
+            conn.change_property32(PropMode::REPLACE, xid, atom(conn, name)?, AtomEnum::CARDINAL, values).map_err(|e| err(&e))?;
         }
         conn.flush().map_err(|e| err(&e))?;
         Ok(())
+    }
+
+    /// Gives back the strip reserved for `window`.
+    pub fn release(&self, window: &Window) {
+        let (Some(conn), Some(xid)) = (&self.x11, x11_window_id(window)) else { return };
+        let gone = ["_NET_WM_STRUT_PARTIAL", "_NET_WM_STRUT"].into_iter().try_for_each(|name| {
+            conn.delete_property(xid, atom(conn, name)?).map_err(|e| e.to_string())?;
+            Ok::<(), String>(())
+        });
+        if let Err(e) = gone.and_then(|()| conn.flush().map_err(|e| e.to_string())) {
+            log::warn!("cannot give back the reserved strip: {e}");
+        }
     }
 
     /// Makes `window` a companion of `owner` (`WM_TRANSIENT_FOR`): the
@@ -83,9 +91,6 @@ impl Platform {
         .map_err(|e| err(&e))?;
         conn.flush().map_err(|e| err(&e))
     }
-
-    /// Nothing to give back: a strut goes with its window.
-    pub fn release(&self, _window: &Window) {}
 
     /// The work areas the window manager publishes for the current desktop:
     /// one per monitor where it says so (`_GTK_WORKAREAS_Dn`), else one
@@ -109,10 +114,16 @@ impl Platform {
         }
     }
 
-    /// The height of the X screen all monitors are part of.
-    fn root_height(&self) -> Option<i32> {
-        Some(self.x11.as_ref()?.setup().roots.first()?.height_in_pixels as i32)
+    /// The size of the X screen all monitors are part of.
+    fn root_size(&self) -> Option<(i32, i32)> {
+        let root = self.x11.as_ref()?.setup().roots.first()?;
+        Some((root.width_in_pixels as i32, root.height_in_pixels as i32))
     }
+}
+
+fn atom(conn: &RustConnection, name: &str) -> Result<u32, String> {
+    let err = |e: &dyn std::fmt::Display| e.to_string();
+    Ok(conn.intern_atom(false, name.as_bytes()).map_err(|e| err(&e))?.reply().map_err(|e| err(&e))?.atom)
 }
 
 fn x11_window_id(w: &Window) -> Option<u32> {
@@ -125,14 +136,20 @@ fn x11_window_id(w: &Window) -> Option<u32> {
 }
 
 /// `_NET_WM_STRUT_PARTIAL` for `strip`: what it takes from the root window,
-/// `root_h` pixels high.
-fn strut(strip: Strip, root_h: i32) -> [u32; 12] {
+/// `root` pixels big. A strut counts from the root window's edge, so a side
+/// strip between two monitors would take the whole neighbour too: refused.
+fn strut(strip: Strip, root: (i32, i32)) -> Result<[u32; 12], String> {
     let Screen { x, y, w, h } = strip.area();
-    let (start, end) = (x as u32, (x + w - 1) as u32);
-    match strip.edge {
-        BarEdge::Top => [0, 0, (y + h) as u32, 0, 0, 0, 0, 0, start, end, 0, 0],
-        BarEdge::Bottom => [0, 0, 0, (root_h - y) as u32, 0, 0, 0, 0, 0, 0, start, end],
-    }
+    let (x0, x1, y0, y1) = (x as u32, (x + w - 1) as u32, y as u32, (y + h - 1) as u32);
+    let inner = || Err("the strip is at an edge between two monitors".to_string());
+    Ok(match strip.edge {
+        Edge::Top => [0, 0, (y + h) as u32, 0, 0, 0, 0, 0, x0, x1, 0, 0],
+        Edge::Bottom => [0, 0, 0, (root.1 - y) as u32, 0, 0, 0, 0, 0, 0, x0, x1],
+        Edge::Left if x != 0 => return inner(),
+        Edge::Left => [(x + w) as u32, 0, 0, 0, y0, y1, 0, 0, 0, 0, 0, 0],
+        Edge::Right if x + w != root.0 => return inner(),
+        Edge::Right => [0, (root.0 - x) as u32, 0, 0, 0, 0, y0, y1, 0, 0, 0, 0],
+    })
 }
 
 #[cfg(test)]
@@ -143,9 +160,21 @@ mod tests {
     fn struts_count_from_the_root_window_edges() {
         // The right monitor is shorter than the 1080-pixel root window.
         let screen = Screen { x: 1920, y: 0, w: 1280, h: 1024 };
-        let bottom = strut(Strip { edge: BarEdge::Bottom, screen, height: 28 }, 1080);
-        assert_eq!(bottom, [0, 0, 0, 56 + 28, 0, 0, 0, 0, 0, 0, 1920, 3199]);
-        let top = strut(Strip { edge: BarEdge::Top, screen, height: 28 }, 1080);
-        assert_eq!(top, [0, 0, 28, 0, 0, 0, 0, 0, 1920, 3199, 0, 0]);
+        let bottom = strut(Strip { edge: Edge::Bottom, screen, thickness: 28 }, (3200, 1080));
+        assert_eq!(bottom, Ok([0, 0, 0, 56 + 28, 0, 0, 0, 0, 0, 0, 1920, 3199]));
+        let top = strut(Strip { edge: Edge::Top, screen, thickness: 28 }, (3200, 1080));
+        assert_eq!(top, Ok([0, 0, 28, 0, 0, 0, 0, 0, 1920, 3199, 0, 0]));
+        let right = strut(Strip { edge: Edge::Right, screen, thickness: 275 }, (3200, 1080));
+        assert_eq!(right, Ok([0, 275, 0, 0, 0, 0, 0, 1023, 0, 0, 0, 0]));
+        let left = Strip { edge: Edge::Left, screen: Screen { x: 0, y: 0, w: 1920, h: 1080 }, thickness: 275 };
+        assert_eq!(strut(left, (3200, 1080)), Ok([275, 0, 0, 0, 0, 1079, 0, 0, 0, 0, 0, 0]));
+    }
+
+    #[test]
+    fn side_struts_between_monitors_are_refused() {
+        let screen = Screen { x: 1920, y: 0, w: 1280, h: 1024 };
+        assert!(strut(Strip { edge: Edge::Left, screen, thickness: 275 }, (3200, 1080)).is_err());
+        let left_monitor = Screen { x: 0, y: 0, w: 1920, h: 1080 };
+        assert!(strut(Strip { edge: Edge::Right, screen: left_monitor, thickness: 275 }, (3200, 1080)).is_err());
     }
 }

@@ -26,9 +26,10 @@ pub fn edge(model: &Model) -> Option<BarEdge> {
 
 /// The part of `monitor` a bar spans: what the desktop's own panels leave
 /// of it, from the work areas the window manager publishes. Those count
-/// the bar's own strip too, so where `bar` (on the screen now) sits just
-/// outside the work area, its strip is given back.
-pub fn usable(monitor: Screen, work_areas: &[Screen], bar: Option<Screen>) -> Screen {
+/// the player's own strip too, so where `own` (a bar on the screen now,
+/// or a reserved side strip) sits just outside the work area, it is given
+/// back.
+pub fn usable(monitor: Screen, work_areas: &[Screen], own: Option<Screen>) -> Screen {
     let overlap = |a: &Screen| {
         let (x0, y0) = (a.x.max(monitor.x), a.y.max(monitor.y));
         let (x1, y1) = ((a.x + a.w).min(monitor.x + monitor.w), (a.y + a.h).min(monitor.y + monitor.h));
@@ -36,15 +37,22 @@ pub fn usable(monitor: Screen, work_areas: &[Screen], bar: Option<Screen>) -> Sc
     };
     let Some(area) = work_areas.iter().filter_map(overlap).max_by_key(|a| a.w as i64 * a.h as i64) else { return monitor };
     let (mut top, mut bottom) = (area.y, area.y + area.h);
-    if let Some(b) = bar {
+    let (mut left, mut right) = (area.x, area.x + area.w);
+    if let Some(b) = own {
         if b.y + b.h == top {
             top = b.y;
         }
         if b.y == bottom {
             bottom = b.y + b.h;
         }
+        if b.x + b.w == left {
+            left = b.x;
+        }
+        if b.x == right {
+            right = b.x + b.w;
+        }
     }
-    Screen { y: top, h: bottom - top, ..area }
+    Screen { x: left, y: top, w: right - left, h: bottom - top }
 }
 
 /// Top-left corners of the windows in [`WindowKey::ALL`] order, from their
@@ -67,23 +75,61 @@ pub fn places(edge: BarEdge, screen: Screen, sizes: [(i32, i32); 3], pl_open: bo
     [(screen.x, bar_y), (eq_x, against(eq_h)), (pl_x, against(pl_h))]
 }
 
-/// The strip a bar takes at `edge` of `screen`, `height` pixels high,
-/// which other windows are kept out of.
+/// A monitor edge a strip can be reserved at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edge {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+impl From<BarEdge> for Edge {
+    fn from(edge: BarEdge) -> Edge {
+        match edge {
+            BarEdge::Top => Edge::Top,
+            BarEdge::Bottom => Edge::Bottom,
+        }
+    }
+}
+
+/// The strip the player takes at `edge` of `screen`, `thickness` pixels
+/// across, which other windows are kept out of: a bar's, or that of
+/// windows snapped to a side edge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Strip {
-    pub edge: BarEdge,
+    pub edge: Edge,
     pub screen: Screen,
-    pub height: i32,
+    pub thickness: i32,
 }
 
 impl Strip {
     /// The strip itself, in screen pixels.
     pub fn area(&self) -> Screen {
-        let Strip { edge, screen, height } = *self;
+        let Strip { edge, screen, thickness: t } = *self;
         match edge {
-            BarEdge::Top => Screen { h: height, ..screen },
-            BarEdge::Bottom => Screen { y: screen.y + screen.h - height, h: height, ..screen },
+            Edge::Top => Screen { h: t, ..screen },
+            Edge::Bottom => Screen { y: screen.y + screen.h - t, h: t, ..screen },
+            Edge::Left => Screen { w: t, ..screen },
+            Edge::Right => Screen { x: screen.x + screen.w - t, w: t, ..screen },
         }
+    }
+}
+
+/// The strip windows at `rects` take when they reach the left or the right
+/// edge of `monitor`, as wide as they go from it; `None` when they reach
+/// neither (or have no width).
+pub fn side_strip(monitor: Screen, rects: &[Screen]) -> Option<Strip> {
+    let left = rects.iter().map(|r| r.x).min()?;
+    let right = rects.iter().map(|r| r.x + r.w).max()?;
+    let (m_left, m_right) = (monitor.x, monitor.x + monitor.w);
+    let strip = |edge, thickness: i32| (thickness > 0).then_some(Strip { edge, screen: monitor, thickness: thickness.min(monitor.w) });
+    if left == m_left {
+        strip(Edge::Left, right - m_left)
+    } else if right == m_right {
+        strip(Edge::Right, m_right - left)
+    } else {
+        None
     }
 }
 
@@ -141,10 +187,43 @@ mod tests {
 
     #[test]
     fn a_strip_is_the_bars_height_at_its_edge() {
-        let bottom = Strip { edge: BarEdge::Bottom, screen: RIGHT_MONITOR, height: 28 };
+        let bottom = Strip { edge: Edge::Bottom, screen: RIGHT_MONITOR, thickness: 28 };
         assert_eq!(bottom.area(), Screen { x: 1920, y: 1024 - 28, w: 1280, h: 28 });
-        let top = Strip { edge: BarEdge::Top, ..bottom };
+        let top = Strip { edge: Edge::Top, ..bottom };
         assert_eq!(top.area(), Screen { x: 1920, y: 0, w: 1280, h: 28 });
+        let left = Strip { edge: Edge::Left, thickness: 275, ..bottom };
+        assert_eq!(left.area(), Screen { x: 1920, y: 0, w: 275, h: 1024 });
+        let right = Strip { edge: Edge::Right, ..left };
+        assert_eq!(right.area(), Screen { x: 3200 - 275, y: 0, w: 275, h: 1024 });
+    }
+
+    #[test]
+    fn windows_at_a_side_edge_take_a_strip_as_wide_as_they_reach() {
+        let main = Screen { x: 1920, y: 0, w: 275, h: 116 };
+        // The playlist sticks out right of the main window and below it.
+        let pl = Screen { x: 1920, y: 116, w: 400, h: 232 };
+        let strip = side_strip(RIGHT_MONITOR, &[main, pl]);
+        assert_eq!(strip, Some(Strip { edge: Edge::Left, screen: RIGHT_MONITOR, thickness: 400 }));
+        let at_right = [Screen { x: 3200 - 275, ..main }, Screen { x: 3200 - 400, ..pl }];
+        assert_eq!(side_strip(RIGHT_MONITOR, &at_right).map(|s| (s.edge, s.thickness)), Some((Edge::Right, 400)));
+    }
+
+    #[test]
+    fn windows_off_the_side_edges_take_no_strip() {
+        let main = Screen { x: 1921, y: 0, w: 275, h: 116 };
+        assert_eq!(side_strip(RIGHT_MONITOR, &[main]), None, "one pixel away");
+        assert_eq!(side_strip(RIGHT_MONITOR, &[]), None);
+    }
+
+    #[test]
+    fn a_side_strip_of_our_own_is_not_taken_for_a_panel() {
+        // A right strip 275 wide: the work area ends at its left.
+        let work = Screen { w: 1920 - 275, ..ABOVE_PANEL };
+        let strip = Screen { x: 1920 - 275, y: 0, w: 275, h: 1080 };
+        assert_eq!(usable(MONITOR, &[work], Some(strip)), ABOVE_PANEL);
+        let work = Screen { x: 275, ..work };
+        let strip = Screen { x: 0, ..strip };
+        assert_eq!(usable(MONITOR, &[work], Some(strip)), ABOVE_PANEL);
     }
 
     #[test]

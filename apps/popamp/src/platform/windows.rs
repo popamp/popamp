@@ -2,14 +2,15 @@
 //! areas through the system calls.
 
 use super::{shape_rects, Mask, WindowRole};
-use crate::bar::{Screen, Strip};
-use popamp_core::config::BarEdge;
+use crate::bar::{Edge, Screen, Strip};
 use std::cell::Cell;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     CombineRgn, CreateRectRgn, DeleteObject, EnumDisplayMonitors, GetMonitorInfoW, SetWindowRgn, HDC, HMONITOR, MONITORINFO, RGN_OR,
 };
-use windows_sys::Win32::UI::Shell::{SHAppBarMessage, ABE_BOTTOM, ABE_TOP, ABM_NEW, ABM_REMOVE, ABM_SETPOS, APPBARDATA};
+use windows_sys::Win32::UI::Shell::{
+    SHAppBarMessage, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_NEW, ABM_REMOVE, ABM_SETPOS, APPBARDATA,
+};
 use winit::platform::windows::WindowAttributesExtWindows;
 use winit::window::{Window, WindowAttributes, WindowLevel};
 
@@ -90,8 +91,8 @@ impl Platform {
         Ok(())
     }
 
-    /// Reserves `strip` for the bar `window`, as an application desktop
-    /// toolbar like the taskbar: the shell takes it out of the work area.
+    /// Reserves `strip` for `window`, as an application desktop toolbar like
+    /// the taskbar: the shell takes it out of the work area.
     pub fn reserve(&self, window: &Window, strip: Strip) -> Result<(), String> {
         let Some(hwnd) = hwnd(window) else { return Ok(()) };
         if self.bar.get() != hwnd {
@@ -105,8 +106,10 @@ impl Platform {
         let Screen { x, y, w, h } = strip.area();
         let mut data = appbar(hwnd);
         data.uEdge = match strip.edge {
-            BarEdge::Top => ABE_TOP,
-            BarEdge::Bottom => ABE_BOTTOM,
+            Edge::Top => ABE_TOP,
+            Edge::Bottom => ABE_BOTTOM,
+            Edge::Left => ABE_LEFT,
+            Edge::Right => ABE_RIGHT,
         };
         data.rc = RECT { left: x, top: y, right: x + w, bottom: y + h };
         // SAFETY: as above; the call only reads `data`.
@@ -114,7 +117,7 @@ impl Platform {
         Ok(())
     }
 
-    /// Gives back the strip of `window`, a bar about to go.
+    /// Gives back the strip reserved for `window`.
     pub fn release(&self, window: &Window) {
         if hwnd(window).is_some_and(|h| h == self.bar.get()) {
             self.unregister();
