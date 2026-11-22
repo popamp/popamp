@@ -55,6 +55,8 @@ pub enum AppEvent {
     Gallery(crate::gallery::Fetched),
     /// How a ReplayGain scan goes.
     Scan(crate::scan::ScanEvent),
+    /// How cutting a disc image into tracks goes.
+    Cut(crate::cutting::CutEvent),
     /// How a scan of the media library's folders goes.
     Library(crate::library::LibEvent),
     /// What popamp.app says the latest Popamp is.
@@ -154,6 +156,8 @@ pub struct Model {
     /// The library track File info is about; none when it is about the
     /// playlist.
     pub info_file: Option<Entry>,
+    /// The disc image being cut into tracks, if one is.
+    pub cutting: Option<crate::cutting::Cutting>,
     /// What a bar spans: the main window's monitor less the desktop's
     /// panels.
     pub screen: Option<crate::bar::Screen>,
@@ -309,6 +313,7 @@ impl Model {
             pl_dirty: 0,
             tags_generation: 0,
             info_file: None,
+            cutting: None,
         };
         let skin = m.settings().skin.clone();
         if !skin.is_empty() {
@@ -973,6 +978,7 @@ impl Model {
                 text: "Playlist name:".into(),
                 initial: self.library.plain.get(*index).map_or(String::new(), |l| l.name.clone()),
             },
+            DialogKind::CutImage { plan } => Request::Question { title: "Cut disc image".into(), text: crate::cutting::question(plan) },
             DialogKind::DeletePlaylist { index } => Request::Question {
                 title: "Delete playlist".into(),
                 text: format!(
@@ -1185,6 +1191,11 @@ impl Model {
                     self.library_playlist_rename(index, &name);
                 }
             }
+            DialogKind::CutImage { plan } => {
+                if first.as_deref() == Some("yes") {
+                    self.cut_image(*plan);
+                }
+            }
             DialogKind::DeletePlaylist { index } => {
                 if first.as_deref() == Some("yes") {
                     self.library_playlist_remove(index);
@@ -1314,6 +1325,7 @@ impl Model {
             }
             C::LibraryPlaylistRemoveTracks => self.library_playlist_remove_tracks(),
             C::LibraryDropOnPlaylist => self.library_drop_on_playlist(),
+            C::LibraryCutImage => self.library_cut_image(),
             C::PlGenerateHtml => self.request_dialog(DialogKind::SaveHtml),
             C::EqLoadDefault => {
                 let p = self.settings().eq_default();

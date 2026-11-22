@@ -32,6 +32,7 @@ zip.workspace = true
 log.workspace = true
 env_logger.workspace = true
 jiff.workspace = true
+trash.workspace = true
 
 # X11, D-Bus: Linux and the other Unix systems, not macOS. Cargo cannot
 # see the `linux_like` cfg that build.rs sets, so it is spelled out here.

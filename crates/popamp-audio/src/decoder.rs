@@ -303,7 +303,7 @@ fn song_name(meta: &TrackMeta) -> Option<String> {
 }
 
 /// The first audio track of `reader`, and a decoder for it.
-fn audio_track(reader: &dyn FormatReader) -> Result<(Track, Box<dyn symphonia::core::codecs::Decoder>), String> {
+pub(crate) fn audio_track(reader: &dyn FormatReader) -> Result<(Track, Box<dyn symphonia::core::codecs::Decoder>), String> {
     let track = reader.tracks().iter().find(|t| t.codec_params.codec != CODEC_TYPE_NULL).ok_or("no audio track")?.clone();
     let codec = codecs().make(&track.codec_params, &DecoderOptions::default()).map_err(|e| format!("unsupported codec: {e}"))?;
     Ok((track, codec))

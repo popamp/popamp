@@ -13,6 +13,9 @@ use std::path::{Path, PathBuf};
 pub struct Sheet {
     pub title: Option<String>,
     pub performer: Option<String>,
+    /// The disc's `REM DATE` and `REM GENRE`, as rippers write them.
+    pub date: Option<String>,
+    pub genre: Option<String>,
     pub tracks: Vec<Track>,
 }
 
@@ -23,6 +26,9 @@ pub struct Track {
     pub title: Option<String>,
     pub performer: Option<String>,
     pub start_ms: u64,
+    /// Where the track starts in CD frames of 1/75 s, as the sheet says:
+    /// exact to the sample, where `start_ms` is not.
+    pub start_cd: u64,
     /// Where the next track of the same file starts; `None` for the last.
     pub end_ms: Option<u64>,
 }
@@ -77,11 +83,14 @@ fn value(rest: &str) -> String {
     }
 }
 
-/// `mm:ss:ff`, with 75 frames a second.
-fn index_ms(time: &str) -> Option<u64> {
+/// CD frames a second.
+pub const CD_RATE: u64 = 75;
+
+/// `mm:ss:ff` in CD frames.
+fn index_cd(time: &str) -> Option<u64> {
     let mut parts = time.split(':').map(|p| p.trim().parse::<u64>().ok());
     let (m, s, f) = (parts.next()??, parts.next()??, parts.next()??);
-    Some((m * 60 + s) * 1000 + f * 1000 / 75)
+    Some((m * 60 + s) * CD_RATE + f)
 }
 
 /// The file a sheet names; when it is not there, one of the same name in
@@ -93,6 +102,19 @@ fn find_file(base: &Path, name: &str, extra: &[String]) -> PathBuf {
     }
     let formats = crate::COMMON_EXTENSIONS.iter().copied().chain(extra.iter().map(String::as_str));
     formats.map(|e| path.with_extension(e)).find(|p| p.exists()).unwrap_or(path)
+}
+
+/// A remark of the disc that names its date or genre.
+fn remark(sheet: &mut Sheet, rest: &str) {
+    let (key, v) = rest.trim().split_once(char::is_whitespace).unwrap_or((rest.trim(), ""));
+    // Unquoted, a remark runs to the end of the line.
+    let v = if v.trim_start().starts_with('"') { value(v) } else { v.trim().to_string() };
+    let v = Some(v).filter(|v| !v.is_empty());
+    match key.to_ascii_uppercase().as_str() {
+        "DATE" => sheet.date = v,
+        "GENRE" => sheet.genre = v,
+        _ => {}
+    }
 }
 
 pub fn parse(text: &str, base: &Path, extra: &[String]) -> Sheet {
@@ -118,7 +140,7 @@ fn parse_with(text: &str, file_of: impl Fn(&str) -> PathBuf) -> Sheet {
                 let audio = words.next().is_some_and(|k| k.eq_ignore_ascii_case("AUDIO"));
                 if let (Some(number), Some(file), true) = (number, &file, audio) {
                     let file = file.clone();
-                    current = Some(Track { number, file, title: None, performer: None, start_ms: u64::MAX, end_ms: None });
+                    current = Some(Track { number, file, title: None, performer: None, start_ms: u64::MAX, start_cd: 0, end_ms: None });
                 }
             }
             "TITLE" | "PERFORMER" => {
@@ -131,10 +153,12 @@ fn parse_with(text: &str, file_of: impl Fn(&str) -> PathBuf) -> Sheet {
                     (None, false) => sheet.performer = v,
                 }
             }
+            "REM" if current.is_none() => remark(&mut sheet, rest),
             "INDEX" => {
                 let mut words = rest.split_whitespace();
-                if let (Some(t), Some("01"), Some(ms)) = (&mut current, words.next(), words.next().and_then(index_ms)) {
-                    t.start_ms = ms;
+                if let (Some(t), Some("01"), Some(cd)) = (&mut current, words.next(), words.next().and_then(index_cd)) {
+                    t.start_cd = cd;
+                    t.start_ms = cd / CD_RATE * 1000 + cd % CD_RATE * 1000 / CD_RATE;
                 }
             }
             _ => {}
@@ -155,7 +179,8 @@ fn parse_with(text: &str, file_of: impl Fn(&str) -> PathBuf) -> Sheet {
 mod tests {
     use super::*;
 
-    const SHEET: &str = "\u{feff}REM GENRE Rock
+    const SHEET: &str = "\u{feff}REM GENRE Hard Rock
+REM DATE 1999
 PERFORMER \"The Band\"
 TITLE \"Live\"
 FILE \"live.wav\" WAVE
@@ -179,11 +204,13 @@ FILE \"bonus.flac\" WAVE
     fn a_sheet_cuts_its_files_into_tracks() {
         let sheet = parse(SHEET, Path::new("/music"), &[]);
         assert_eq!((sheet.title.as_deref(), sheet.performer.as_deref()), (Some("Live"), Some("The Band")));
+        assert_eq!((sheet.date.as_deref(), sheet.genre.as_deref()), (Some("1999"), Some("Hard Rock")), "unquoted, all of it");
         let t = &sheet.tracks;
         assert_eq!(t.iter().map(|t| t.number).collect::<Vec<_>>(), [1, 2, 4], "the data track is left out");
         assert_eq!((t[0].title.as_deref(), t[0].start_ms, t[0].end_ms), (Some("Intro"), 0, Some(240_493)));
         assert_eq!((t[1].performer.as_deref(), t[1].start_ms, t[1].end_ms), (Some("Guest"), 240_493, None));
         assert_eq!(t[1].file, Path::new("/music/live.wav"));
+        assert_eq!((t[0].start_cd, t[1].start_cd), (0, (4 * 60) * 75 + 37), "to the frame, for cutting");
         assert_eq!((t[2].title.as_deref(), t[2].file.as_path(), t[2].end_ms), (Some("Bonus"), Path::new("/music/bonus.flac"), None));
     }
 

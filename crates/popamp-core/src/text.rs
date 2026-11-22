@@ -2,6 +2,15 @@
 
 /// Decodes UTF-8 (with or without BOM); falls back to Windows-1251 for
 /// Cyrillic text and to Windows-1252 for the rest.
+/// `name` as a file name: no slashes or the other characters a file name
+/// cannot have on some systems. `None` when nothing is left of it.
+pub fn file_name(name: &str) -> Option<String> {
+    let bad = |c: char| c.is_control() || "/\\:*?\"<>|".contains(c);
+    let name: String = name.chars().map(|c| if bad(c) { '_' } else { c }).collect();
+    let name = name.trim().trim_matches('.').trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
 pub fn decode_lossy(bytes: &[u8]) -> String {
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
     if let Ok(s) = std::str::from_utf8(bytes) {
@@ -172,6 +181,13 @@ pub fn unescape_field(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_is_one_a_file_can_have() {
+        assert_eq!(file_name("  Road / trip?  ").as_deref(), Some("Road _ trip_"));
+        assert_eq!(file_name("..."), None);
+        assert_eq!(file_name("   "), None);
+    }
 
     #[test]
     fn decodes_cp1252() {

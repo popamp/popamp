@@ -106,6 +106,10 @@ pub enum DialogKind {
     RenamePlaylist {
         index: usize,
     },
+    /// Asks before cutting a whole-disc image into tracks.
+    CutImage {
+        plan: Box<popamp_audio::split::Plan>,
+    },
     /// Asks before deleting the plain playlist at `index`.
     DeletePlaylist {
         index: usize,

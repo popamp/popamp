@@ -22,6 +22,7 @@ libloading.workspace = true
 rustysynth.workspace = true
 midly.workspace = true
 ebur128.workspace = true
+flacenc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

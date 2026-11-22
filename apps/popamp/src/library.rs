@@ -22,7 +22,7 @@ use crate::panels::PanelKind;
 use crate::widgets::Key;
 use popamp_audio::source::{Context, Sources};
 use popamp_core::library::{Filter, Group, GroupRow, Library, Sort, Track};
-use popamp_core::plain::{self, PlainList};
+use popamp_core::plain::PlainList;
 use popamp_core::replaygain::Stamp;
 use popamp_core::smart::{Field, Op, Rule, SmartList, Test};
 use popamp_core::stats::Rating;
@@ -452,7 +452,7 @@ impl LibraryPane {
 
     /// The library or a playlist changed: what each list has is counted
     /// again, and what is on screen found again.
-    fn changed(&mut self) {
+    pub(crate) fn changed(&mut self) {
         self.recount();
         self.refresh();
     }
@@ -891,6 +891,14 @@ impl LibraryPane {
         self.refresh();
     }
 
+    /// Selects the row of `path` alone, as a right click on it does.
+    #[cfg(test)]
+    pub fn select_path(&mut self, path: &str) {
+        let row = self.shown.iter().position(|&i| self.lib.tracks[i].path == path).expect("shown");
+        self.select_only(row);
+        self.menu_for = List::Tracks;
+    }
+
     fn select_only(&mut self, n: usize) {
         self.selected.fill(false);
         self.selected[n] = true;
@@ -1322,7 +1330,7 @@ impl Model {
 
     /// Brings the plays and ratings up to date with the files on disk;
     /// see [`popamp_core::stats::Stats::tidy`].
-    fn tidy_stats(&mut self, moved: &[(String, String)], keep: u64) {
+    pub(crate) fn tidy_stats(&mut self, moved: &[(String, String)], keep: u64) {
         let on_disk = |p: &str| std::path::Path::new(popamp_core::cue::split_location(p).map_or(p, |(file, _)| file)).exists();
         let stats = &mut self.library.lib.stats;
         stats.tidy(moved, on_disk, popamp_core::history::now(), keep);
@@ -1407,6 +1415,9 @@ impl Model {
                 MenuItem::sub("Rate", RATE.iter().rev().map(|&(n, c)| MenuItem::cmd(&rate_label(n), "", c)).collect()),
                 MenuItem::cmd("File info…", "", Command::LibraryFileInfo),
             ]);
+            if self.library.selected_paths().first().is_some_and(|p| popamp_core::cue::split_location(p).is_some()) {
+                items.push(MenuItem::cmd("Cut disc image into tracks…", "", Command::LibraryCutImage));
+            }
             if let Some(n) = self.library.plain_index() {
                 let name = &self.library.plain[n].name;
                 items.push(MenuItem::cmd(&format!("Remove from “{name}”"), "", Command::LibraryPlaylistRemoveTracks));
@@ -1568,7 +1579,7 @@ impl Model {
 
     /// `name` cleaned for a file, unless a list other than `index` has it.
     fn free_name(&mut self, name: &str, index: Option<usize>) -> Option<String> {
-        let name = plain::clean_name(name)?;
+        let name = popamp_core::text::file_name(name)?;
         let taken = self.library.plain.iter().enumerate().any(|(i, l)| Some(i) != index && l.name.eq_ignore_ascii_case(&name));
         if taken {
             self.flash(format!("A PLAYLIST IS CALLED {name} ALREADY"));
@@ -1627,7 +1638,7 @@ impl Model {
         self.library.changed();
     }
 
-    fn write_plain(&self, list: &PlainList) {
+    pub(crate) fn write_plain(&self, list: &PlainList) {
         if let Err(e) = list.save(&self.paths.playlists_dir()) {
             log::warn!("cannot write the playlist {}: {e}", list.name);
         }

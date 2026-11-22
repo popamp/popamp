@@ -9,6 +9,7 @@ mod bar;
 mod bind;
 mod canvas;
 mod cli;
+mod cutting;
 mod dialogs;
 mod edition;
 mod fileinfo;

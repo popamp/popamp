@@ -142,6 +142,7 @@ commands! {
     LibraryPlaylistDelete = 50056,
     LibraryPlaylistRemoveTracks = 50057,
     LibraryDropOnPlaylist = 50058,
+    LibraryCutImage = 50059,
 }
 
 #[cfg(test)]

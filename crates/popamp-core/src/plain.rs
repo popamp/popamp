@@ -15,16 +15,6 @@ pub struct PlainList {
     pub tracks: Vec<String>,
 }
 
-/// What a list may be called: a file name, so no slashes or the other
-/// characters a file name cannot have on some systems. `None` when nothing
-/// is left of `name`.
-pub fn clean_name(name: &str) -> Option<String> {
-    let bad = |c: char| c.is_control() || "/\\:*?\"<>|".contains(c);
-    let name: String = name.chars().map(|c| if bad(c) { '_' } else { c }).collect();
-    let name = name.trim().trim_matches('.').trim();
-    (!name.is_empty()).then(|| name.to_string())
-}
-
 /// Every list in `dir`, by name; none when there is no `dir`.
 pub fn load(dir: &Path) -> Vec<PlainList> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
@@ -90,13 +80,6 @@ mod tests {
         let d = std::env::temp_dir().join(format!("popamp-plain-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
-    }
-
-    #[test]
-    fn a_name_is_one_a_file_can_have() {
-        assert_eq!(clean_name("  Road / trip?  ").as_deref(), Some("Road _ trip_"));
-        assert_eq!(clean_name("..."), None);
-        assert_eq!(clean_name("   "), None);
     }
 
     #[test]
