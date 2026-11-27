@@ -150,8 +150,8 @@ mod system {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         DialogBoxIndirectParamW, EndDialog, GetDlgItemTextW, MessageBoxW, SendDlgItemMessageW, SetDlgItemTextW, DLGTEMPLATE, IDYES,
-        LBN_DBLCLK, LB_ADDSTRING, LB_ERR, LB_GETCURSEL, LB_SETCURSEL, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_SETFOREGROUND,
-        MB_DEFBUTTON1, MB_DEFBUTTON2, MB_YESNO, WM_COMMAND, WM_INITDIALOG,
+        LBN_DBLCLK, LB_ADDSTRING, LB_ERR, LB_GETCURSEL, LB_SETCURSEL, MB_DEFBUTTON1, MB_DEFBUTTON2, MB_ICONINFORMATION, MB_ICONQUESTION,
+        MB_OK, MB_SETFOREGROUND, MB_YESNO, WM_COMMAND, WM_INITDIALOG,
     };
 
     /// Runs `req`; the chosen values, or none when cancelled.

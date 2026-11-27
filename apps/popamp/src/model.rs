@@ -1051,11 +1051,9 @@ impl Model {
                 text: tr!("dialog.removePlugInAsk", name, folder = dir.display()),
             },
             #[cfg(feature = "plugins")]
-            DialogKind::ForgetPlugin { name, .. } => Request::Question {
-                default_no: true,
-                title: tr!("dialog.forgetPlugIn").into(),
-                text: tr!("dialog.forgetPlugInAsk", name),
-            },
+            DialogKind::ForgetPlugin { name, .. } => {
+                Request::Question { default_no: true, title: tr!("dialog.forgetPlugIn").into(), text: tr!("dialog.forgetPlugInAsk", name) }
+            }
             DialogKind::NewPlaylist => {
                 Request::Entry { title: tr!("dialog.newPlaylist").into(), text: tr!("dialog.playlistName").into(), initial: String::new() }
             }

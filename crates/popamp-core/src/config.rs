@@ -767,7 +767,10 @@ mod tests {
         let ini = std::fs::read_to_string(&path).unwrap();
         assert!(!ini.contains("yt") && !ini.contains("[plugins]") && ini.contains("volume=100"), "{ini}");
         let p = Config::load(path).plugins();
-        assert_eq!((p.grant("yt"), p.value("yt", "format"), p.limit("yt", "hosts_off")), ("exec=yt-dlp;net=", Some("best"), Some("a.invalid")));
+        assert_eq!(
+            (p.grant("yt"), p.value("yt", "format"), p.limit("yt", "hosts_off")),
+            ("exec=yt-dlp;net=", Some("best"), Some("a.invalid"))
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

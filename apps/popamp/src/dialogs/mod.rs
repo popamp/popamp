@@ -141,14 +141,42 @@ pub struct DialogResult {
 /// The request for a dialog; built on the UI thread, executed elsewhere.
 #[derive(Debug, Clone)]
 pub enum Request {
-    Files { title: String, multiple: bool, filter: Vec<String>, start: Option<PathBuf> },
-    Folder { title: String, multiple: bool, start: Option<PathBuf> },
-    Save { title: String, name: String, start: Option<PathBuf> },
-    Entry { title: String, text: String, initial: String },
-    List { title: String, column: String, rows: Vec<String> },
-    Info { title: String, text: String },
+    Files {
+        title: String,
+        multiple: bool,
+        filter: Vec<String>,
+        start: Option<PathBuf>,
+    },
+    Folder {
+        title: String,
+        multiple: bool,
+        start: Option<PathBuf>,
+    },
+    Save {
+        title: String,
+        name: String,
+        start: Option<PathBuf>,
+    },
+    Entry {
+        title: String,
+        text: String,
+        initial: String,
+    },
+    List {
+        title: String,
+        column: String,
+        rows: Vec<String>,
+    },
+    Info {
+        title: String,
+        text: String,
+    },
     /// Yes or no; `default_no` makes No the button Enter presses.
-    Question { title: String, text: String, default_no: bool },
+    Question {
+        title: String,
+        text: String,
+        default_no: bool,
+    },
 }
 
 /// Parses `m:ss`, `h:mm:ss` or plain seconds.
