@@ -228,6 +228,11 @@ pub fn visuals(list: &[Installed]) -> Vec<Arc<Plugin>> {
     on(list, |k| *k == Kind::Visual).cloned().collect()
 }
 
+/// The broadcast plug-ins that are on, in folder order.
+pub fn broadcasts(list: &[Installed]) -> Vec<Arc<Plugin>> {
+    on(list, |k| *k == Kind::Broadcast).cloned().collect()
+}
+
 /// The sources of the plug-ins that are on, in folder order.
 pub fn sources(list: &[Installed]) -> Vec<Arc<dyn Source>> {
     on(list, |k| matches!(k, Kind::Source(_))).map(|p| p.clone() as Arc<dyn Source>).collect()

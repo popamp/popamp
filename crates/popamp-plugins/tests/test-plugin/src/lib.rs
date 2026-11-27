@@ -1,8 +1,8 @@
 //! A plug-in for the host's tests: a source with `fixtures/test`, where
 //! the path of a location under `https://test.invalid/` says what to do,
 //! a dsp with `fixtures/test-dsp`, where its `mode` setting does, a
-//! visual with `fixtures/test-visual` and a decoder with
-//! `fixtures/test-decoder`.
+//! visual with `fixtures/test-visual`, a decoder with
+//! `fixtures/test-decoder` and a broadcast with `fixtures/test-broadcast`.
 
 use extism_pdk::*;
 use popamp_plugin_api::{
@@ -227,4 +227,35 @@ pub fn seek(Json(ms): Json<u64>) -> FnResult<Json<u64>> {
     let pos = (ms * rate / 1000).min(FRAMES.load(Ordering::Relaxed));
     POS.store(pos, Ordering::Relaxed);
     Ok(Json(pos * 1000 / rate))
+}
+
+// The broadcast side, `fixtures/test-broadcast`: its `mode` setting says
+// how it misbehaves.
+
+#[plugin_fn]
+pub fn start(_: Vec<u8>) -> FnResult<()> {
+    match config::get("mode")?.unwrap_or_default().as_str() {
+        "refuse" => Err(WithReturnCode::new(Error::msg("no server"), 1)),
+        _ => Ok(()),
+    }
+}
+
+#[plugin_fn]
+pub fn feed(input: Vec<u8>) -> FnResult<()> {
+    let feed = popamp_plugin_api::Feed::from_bytes(&input).map_err(Error::msg)?;
+    match config::get("mode")?.unwrap_or_default().as_str() {
+        "trap" => panic!("a bug in the plug-in"),
+        _ if feed.music.is_empty() => Err(WithReturnCode::new(Error::msg("an empty feed"), 1)),
+        _ => Ok(()),
+    }
+}
+
+#[plugin_fn]
+pub fn track(Json(_): Json<Tags>) -> FnResult<()> {
+    Ok(())
+}
+
+#[plugin_fn]
+pub fn stop(_: Vec<u8>) -> FnResult<()> {
+    Ok(())
 }

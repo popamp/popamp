@@ -21,8 +21,8 @@ use popamp_audio::source::{Context, Playback, Source};
 use popamp_core::meta::TrackMeta;
 use popamp_core::plformats::Item;
 use popamp_plugin_api::{
-    bytes_of, calls, config, host, samples_of, ExecOutput, ExecRequest, FileInfo, Format, HttpRequest, Play, Range, ReadRequest, Stream,
-    Tags, Track, Version, VERSION,
+    bytes_of, calls, config, host, samples_of, ExecOutput, ExecRequest, Feed, FileInfo, Format, HttpRequest, Play, Range, ReadRequest,
+    Stream, Tags, Track, Version, VERSION,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -271,6 +271,12 @@ impl Plugin {
         Ok(Visual { plugin: self.clone(), instance })
     }
 
+    /// An instance of a broadcast plug-in for the thread of its station.
+    pub fn broadcaster(self: &Arc<Self>) -> Result<Broadcaster, String> {
+        let instance = extism::Plugin::new_from_compiled(&self.compiled).map_err(|e| format!("{e:#}"))?;
+        Ok(Broadcaster { plugin: self.clone(), instance })
+    }
+
     /// Calls `name` with `input` as JSON and reads its JSON answer.
     fn call<I: serde::Serialize + ?Sized, O: DeserializeOwned>(&self, name: &str, input: &I) -> Result<O, String> {
         if self.is_off() {
@@ -484,6 +490,55 @@ impl Effect for Dsp {
             }
             Err(e) => self.plugin.count_failure(&e),
         }
+    }
+}
+
+/// A broadcast plug-in as its station's thread runs it. Every call that
+/// fails counts: three in a row switch it off, and the station with it.
+pub struct Broadcaster {
+    plugin: Arc<Plugin>,
+    instance: extism::Plugin,
+}
+
+impl Broadcaster {
+    fn call(&mut self, name: &str, input: &[u8]) -> Result<(), String> {
+        if self.plugin.is_off() {
+            return Err(format!("plug-in {} is off after failing {FAILURES_TO_STOP} times", self.plugin.manifest.id));
+        }
+        match self.instance.call::<&[u8], &[u8]>(name, input) {
+            Ok(_) => {
+                self.plugin.failures.store(0, Ordering::Relaxed);
+                Ok(())
+            }
+            Err(e) => {
+                let why = e.root_cause().to_string();
+                self.plugin.count_failure(&why);
+                Err(why)
+            }
+        }
+    }
+}
+
+impl crate::broadcast::OnAir for Broadcaster {
+    fn start(&mut self) -> Result<(), String> {
+        self.call(calls::START, &[])
+    }
+
+    fn feed(&mut self, feed: &Feed) -> Result<(), String> {
+        self.call(calls::FEED, &feed.to_bytes())
+    }
+
+    fn track(&mut self, tags: &Tags) -> Result<(), String> {
+        let json = serde_json::to_vec(tags).map_err(|e| e.to_string())?;
+        self.call(calls::TRACK, &json)
+    }
+
+    fn stop(&mut self) {
+        let _ = self.call(calls::STOP, &[]);
+    }
+
+    fn off(&self) -> Option<String> {
+        self.plugin.stopped_because()
     }
 }
 
@@ -888,6 +943,44 @@ default = "ffmpeg"
         std::fs::copy(fixtures.join("test/plugin.wasm"), dir.join("plugin.wasm")).unwrap();
         let values = HashMap::from([("mode".to_string(), mode.to_string())]);
         Arc::new(Plugin::load(&dir, &values, &Context::default(), Access::default()).unwrap())
+    }
+
+    /// The broadcast side of the test plug-in, in a folder per call as `test_decoder`.
+    fn test_broadcast(mode: &str) -> Arc<Plugin> {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("popamp-broadcast-{}-{mode}-{n}", std::process::id())).join("test-broadcast");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(fixtures.join("test-broadcast/plugin.toml"), dir.join("plugin.toml")).unwrap();
+        std::fs::copy(fixtures.join("test/plugin.wasm"), dir.join("plugin.wasm")).unwrap();
+        let values = HashMap::from([("mode".to_string(), mode.to_string())]);
+        Arc::new(Plugin::load(&dir, &values, &Context::default(), Access::default()).unwrap())
+    }
+
+    #[test]
+    fn a_broadcast_plugin_is_started_fed_told_the_track_and_stopped() {
+        use crate::broadcast::OnAir;
+        let mut air = test_broadcast("").broadcaster().unwrap();
+        air.start().unwrap();
+        air.feed(&Feed { rate: 44_100, music: vec![0.5; 512] }).unwrap();
+        assert_eq!(air.feed(&Feed { rate: 44_100, music: vec![] }).unwrap_err(), "an empty feed", "the feed reached it as written");
+        air.track(&Tags { title: Some("Song".into()), ..Tags::default() }).unwrap();
+        air.stop();
+        assert_eq!(air.off(), None);
+        let refusing = test_broadcast("refuse").broadcaster().unwrap().start();
+        assert_eq!(refusing.unwrap_err(), "no server");
+    }
+
+    #[test]
+    fn a_broadcast_plugin_that_fails_three_times_is_switched_off() {
+        use crate::broadcast::OnAir;
+        let mut air = test_broadcast("trap").broadcaster().unwrap();
+        air.start().unwrap();
+        for _ in 0..FAILURES_TO_STOP {
+            assert!(air.feed(&Feed { rate: 8_000, music: vec![0.0; 2] }).is_err());
+        }
+        assert!(air.off().is_some_and(|why| why.contains("wasm trap")), "{:?}", air.off());
     }
 
     /// A `.ptest` file: 2.5 s at 8 kHz, each sample its frame number / 1e5.
