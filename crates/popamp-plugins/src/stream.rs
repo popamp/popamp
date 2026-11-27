@@ -223,8 +223,8 @@ fn dial(address: &str, tls: bool, proxy: &str, local: bool) -> Result<Box<dyn Li
         "" => tcp_to(&host, port, local)?,
         proxy => through(proxy, &host, port, local)?,
     };
-    tcp.set_read_timeout(Some(LISTEN)).map_err(|e| e.to_string())?;
-    tcp.set_write_timeout(Some(WRITE_TIME)).map_err(|e| e.to_string())?;
+    let timed = tcp.set_read_timeout(Some(LISTEN)).and_then(|()| tcp.set_write_timeout(Some(WRITE_TIME)));
+    timed.map_err(|e| e.to_string())?;
     match tls {
         false => Ok(Box::new(tcp)),
         true => secure(tcp, &host),
@@ -252,24 +252,23 @@ fn through(proxy: &str, host: &str, port: u16, local: bool) -> Result<TcpStream,
     if !local {
         refuse_local(host)?;
     }
-    let (login, at) = match proxy.rsplit_once('@') {
-        Some((login, at)) => (Some(login), at),
-        None => (None, proxy),
-    };
+    let (login, at) = proxy.rsplit_once('@').map_or((None, proxy), |(login, at)| (Some(login), at));
     let (proxy_host, proxy_port) = server_of(at).ok_or_else(|| format!("bad proxy {at:?}"))?;
     let mut tcp = tcp_to(&proxy_host, proxy_port, true)?;
-    tcp.set_read_timeout(Some(CONNECT_TIME)).map_err(|e| e.to_string())?;
-    let mut ask = format!("CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n");
-    if let Some(login) = login {
-        use base64::Engine;
-        ask += &format!("Proxy-Authorization: Basic {}\r\n", base64::engine::general_purpose::STANDARD.encode(login));
-    }
-    tcp.write_all(format!("{ask}\r\n").as_bytes()).map_err(|e| e.to_string())?;
+    let asked = tcp.set_read_timeout(Some(CONNECT_TIME)).and_then(|()| tcp.write_all(connect_request(host, port, login).as_bytes()));
+    asked.map_err(|e| e.to_string())?;
     let head = answer_head(&mut tcp)?;
     match head.split_whitespace().nth(1) {
         Some("200") => Ok(tcp),
         _ => Err(format!("the proxy refused: {}", head.lines().next().unwrap_or(""))),
     }
+}
+
+/// What asks a proxy for a tunnel to `host:port`, with the user's login.
+fn connect_request(host: &str, port: u16, login: Option<&str>) -> String {
+    use base64::Engine;
+    let auth = login.map(|l| format!("Proxy-Authorization: Basic {}\r\n", base64::engine::general_purpose::STANDARD.encode(l)));
+    format!("CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n{}\r\n", auth.unwrap_or_default())
 }
 
 /// The proxy's answer up to its blank line, read a byte at a time so

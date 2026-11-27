@@ -1157,6 +1157,8 @@ settings = "Настройки"
 permissions = "Разрешения"
 # Access
 access = "Доступ"
+# Servers it may send to: host:port, separated by ;
+streamServersHelp = "Серверы, на которые он может вещать: хост:порт через ;"
 # Start broadcasting
 startBroadcasting = "Начать вещание"
 # Stop broadcasting

@@ -1157,6 +1157,8 @@ settings = "Nastavení"
 permissions = "Oprávnění"
 # Access
 access = "Přístup"
+# Servers it may send to: host:port, separated by ;
+streamServersHelp = "Servery, na které smí vysílat: host:port, oddělené ;"
 # Start broadcasting
 startBroadcasting = "Spustit vysílání"
 # Stop broadcasting

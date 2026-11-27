@@ -1157,6 +1157,8 @@ settings = "Ajustes"
 permissions = "Permisos"
 # Access
 access = "Acceso"
+# Servers it may send to: host:port, separated by ;
+streamServersHelp = "Servidores a los que puede emitir: host:puerto, separados por ;"
 # Start broadcasting
 startBroadcasting = "Empezar a emitir"
 # Stop broadcasting

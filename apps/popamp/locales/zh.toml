@@ -1157,6 +1157,8 @@ settings = "设置"
 permissions = "权限"
 # Access
 access = "访问"
+# Servers it may send to: host:port, separated by ;
+streamServersHelp = "可以广播到的服务器：主机:端口，用 ; 分隔"
 # Start broadcasting
 startBroadcasting = "开始广播"
 # Stop broadcasting

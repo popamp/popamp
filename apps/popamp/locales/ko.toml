@@ -1157,6 +1157,8 @@ settings = "설정"
 permissions = "권한"
 # Access
 access = "접근"
+# Servers it may send to: host:port, separated by ;
+streamServersHelp = "방송할 수 있는 서버: 호스트:포트, ;로 구분"
 # Start broadcasting
 startBroadcasting = "방송 시작"
 # Stop broadcasting

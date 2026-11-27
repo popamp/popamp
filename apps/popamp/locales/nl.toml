@@ -1157,6 +1157,8 @@ settings = "Instellingen"
 permissions = "Rechten"
 # Access
 access = "Toegang"
+# Servers it may send to: host:port, separated by ;
+streamServersHelp = "Servers waarnaar het mag uitzenden: host:poort, gescheiden door ;"
 # Start broadcasting
 startBroadcasting = "Uitzending starten"
 # Stop broadcasting

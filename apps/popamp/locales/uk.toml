@@ -1157,6 +1157,8 @@ settings = "Налаштування"
 permissions = "Дозволи"
 # Access
 access = "Доступ"
+# Servers it may send to: host:port, separated by ;
+streamServersHelp = "Сервери, на які він може мовити: хост:порт через ;"
 # Start broadcasting
 startBroadcasting = "Почати мовлення"
 # Stop broadcasting

@@ -230,6 +230,8 @@ struct PluginRow {
     hosts: Vec<(String, bool)>,
     /// The field with the folders it may read, if it reads files.
     folders: Option<usize>,
+    /// The field with the servers it may stream to, if it streams.
+    streams: Option<usize>,
     fields: Vec<Field>,
     /// What only a plug-in that is on lets the user change.
     tunables: Vec<usize>,
@@ -260,6 +262,9 @@ impl PluginRow {
         model.config.set_plugin_limit(&self.id, installed::HOSTS_ON, &on);
         if let Some(i) = self.folders {
             model.config.set_plugin_limit(&self.id, installed::FOLDERS, form.text(i));
+        }
+        if let Some(i) = self.streams {
+            model.config.set_plugin_limit(&self.id, installed::STREAMS, form.text(i));
         }
         for f in &self.fields {
             let (key, value) = (&f.setting.key, f.value(form));
@@ -476,7 +481,7 @@ impl PluginPages {
         let text = |i: usize| form.text(i).to_string();
         let rows = self.rows.iter().map(|r| {
             let fields: Vec<String> = r.fields.iter().map(|f| f.value(form)).collect();
-            format!("{} {:?} {:?} {:?}", r.on, r.hosts, r.folders.map(text), fields)
+            format!("{} {:?} {:?} {:?} {:?}", r.on, r.hosts, r.folders.map(text), r.streams.map(text), fields)
         });
         rows.collect::<Vec<_>>().join("\n")
     }
@@ -529,6 +534,7 @@ fn plugin_page(
         on,
         hosts: Vec::new(),
         folders: None,
+        streams: None,
         fields: Vec::new(),
         tunables: Vec::new(),
         commands: Vec::new(),
@@ -540,7 +546,7 @@ fn plugin_page(
     row.on_air = on_air_button(form, (page, col), y, (n, p), on_air);
     let tabs = m.tabs();
     if tabs.is_empty() {
-        (row.hosts, row.folders) = permissions(form, page, col, y, &mut row.tunables, n, m, config);
+        permissions(form, (page, col), y, (n, m), config, &mut row);
         let all: Vec<&Setting> = m.settings.iter().collect();
         if !all.is_empty() {
             let heading = Widget::Label { text: tr!("plugins.settings").into(), dim: false };
@@ -607,7 +613,7 @@ fn tabbed(
         bottom = bottom.max(ty);
     }
     let (first, mut ty) = (form.count(), top);
-    (row.hosts, row.folders) = permissions(form, page, col, &mut ty, &mut row.tunables, n, m, config);
+    permissions(form, (page, col), &mut ty, (n, m), config, row);
     commands(form, (page, col), &mut ty, n, m, row);
     row.tabs.push((first..form.count()).collect());
     *y = bottom.max(ty);
@@ -690,45 +696,44 @@ fn setting_control(
 }
 
 /// The block where the user narrows what plug-in number `n` may do: a
-/// check box per host, the folders it may read, and its journal. Comes
-/// before the plug-in's own settings. Returns the hosts and the folder field.
-#[allow(clippy::too_many_arguments)]
+/// check box per host, the folders it may read, the servers it may
+/// stream to, and its journal. Comes before the plug-in's own settings.
 fn permissions(
     form: &mut Form<Act>,
-    page: usize,
-    col: Column,
+    (page, col): (usize, Column),
     y: &mut i32,
-    tunables: &mut Vec<usize>,
-    n: usize,
-    m: &Manifest,
+    (n, m): (usize, &Manifest),
     config: &PluginConfig,
-) -> (Vec<(String, bool)>, Option<usize>) {
+    row: &mut PluginRow,
+) {
     let asks = &m.permissions;
     if asks.exec.is_empty() && asks.net.is_empty() && asks.files.is_none() && asks.stream.is_empty() {
-        return (Vec::new(), None);
+        return;
     }
-    tunables.push(form.add_on(page, col.at(HEADING, *y, 20), Widget::Label { text: tr!("plugins.permissions").into(), dim: false }));
+    let heading = Widget::Label { text: tr!("plugins.permissions").into(), dim: false };
+    row.tunables.push(form.add_on(page, col.at(HEADING, *y, 20), heading));
     *y += 24;
-    let hosts = installed::addresses(m, config);
-    for (i, (address, open)) in hosts.iter().enumerate() {
+    row.hosts = installed::addresses(m, config);
+    for (i, (address, open)) in row.hosts.iter().enumerate() {
         let label = match installed::caution(address) {
             Some(why) => tr!("plugins.connectToAddressWhy", address, why),
             None => tr!("plugins.connectToAddress", address),
         };
-        tunables.push(form.add_on(page, col.at(BODY, *y, 20), Widget::Check { label, checked: *open, action: Act::PluginHost(n, i) }));
+        row.tunables.push(form.add_on(page, col.at(BODY, *y, 20), Widget::Check { label, checked: *open, action: Act::PluginHost(n, i) }));
         *y += 22;
     }
-    let folders = asks.files.map(|_| {
-        lines(form, page, (col, BODY), y, tr!("plugins.readFoldersHelp"), true);
+    row.folders = asks.files.map(|_| {
         let text = installed::folders_text(m, config, std::env::home_dir().as_deref());
-        let cursor = text.chars().count();
-        let field = form.add_on(page, col.at(BODY, *y, 24), Widget::Input { text, cursor });
-        tunables.push(field);
-        *y += 28;
+        let field = help_and_field(form, (page, col), y, tr!("plugins.readFoldersHelp"), text);
         lines(form, page, (col, BODY), y, tr!("plugins.hiddenFoldersClosed"), true);
         *y += 2;
         field
     });
+    if !asks.stream.is_empty() {
+        let text = installed::stream_servers(m, config).join("; ");
+        row.streams = Some(help_and_field(form, (page, col), y, tr!("plugins.streamServersHelp"), text));
+    }
+    row.tunables.extend(row.folders.into_iter().chain(row.streams));
     let r = col.at(BODY, *y, BUTTON.1);
     form.add_on(
         page,
@@ -736,7 +741,15 @@ fn permissions(
         Widget::Button { label: tr!("plugins.journal").into(), action: Act::PluginJournal(n), default: false },
     );
     *y += BUTTON.1 + 12;
-    (hosts, folders)
+}
+
+/// A dim line saying what goes in the field below it, holding `text`.
+fn help_and_field(form: &mut Form<Act>, (page, col): (usize, Column), y: &mut i32, help: &str, text: String) -> usize {
+    lines(form, page, (col, BODY), y, help, true);
+    let cursor = text.chars().count();
+    let field = form.add_on(page, col.at(BODY, *y, 24), Widget::Input { text, cursor });
+    *y += 28;
+    field
 }
 
 /// Shows what the plug-in `id` asked for; an empty file if nothing yet.
@@ -1122,6 +1135,25 @@ mod tests {
         assert_eq!(shown(&p), [false, false, true]);
         let (f, enabled) = (p.form(), find(&p, "[ ] Enabled"));
         assert!(f.visible(enabled) && f.rect(enabled).y < f.rect(tabs).y, "the tick is above the tabs");
+    }
+
+    #[test]
+    fn the_servers_a_station_may_send_to_are_entered_on_access() {
+        let text = TABBED.replace("net = [\"a.invalid\"]", "net = [\"a.invalid\"]\nstream = [\"*\"]");
+        let mut m = with_plugins(&[("r", &text)], &[]);
+        let mut p = Panel::open(PanelKind::Plugins, &m);
+        assert!(labels(&p).iter().any(|l| l.starts_with("Servers it may send to")), "{:?}", labels(&p));
+        let [_, _, servers] = inputs(&p)[..] else { panic!("{:?}", labels(&p)) };
+        assert_eq!(p.form().text(servers), "", "none until the user enters one");
+        click_on(&mut p, &mut m, "[ ] Enabled");
+        let tabs = controls(&p).into_iter().find(|&i| matches!(p.form().widget(i), Widget::Tabs { .. })).unwrap();
+        assert!(!p.form().visible(servers), "on Access, not the first tab");
+        pick_tab(&mut p, &mut m, tabs, 2);
+        type_into(&mut p, &mut m, servers, "radio.example:8000");
+        assert!(!press(&mut p, &mut m, Key::Enter));
+        assert_eq!(m.config.plugins().limit("r", installed::STREAMS), Some("radio.example:8000"));
+        let again = Panel::open(PanelKind::Plugins, &m);
+        assert_eq!(again.form().text(inputs(&again)[2]), "radio.example:8000");
     }
 
     /// The question Remove asked, answered yes.
