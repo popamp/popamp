@@ -1,11 +1,11 @@
 # Broadcasting and plug-in panels: design
 
-Status: **draft, 2026-11-15.** Step 1 built on branch `plugin-folders` (2026-11-27). Step 2's core is built on `broadcast-kind` (popamp) and `broadcast` (popamp-plugin-api), 2026-11-27: API 1.2, manifest, passwords, typed settings on tabs, the tap, the station thread with its button, `stream` connections (TCP, TLS, proxy) with the servers on Access, and state; the plug-in itself is next.
+Status: **draft, 2026-11-15.** Step 1 built on branch `plugin-folders` (2026-11-27). Step 2's core is built on `broadcast-kind` (popamp) and `broadcast` (popamp-plugin-api), 2026-11-27: API 1.2, manifest, passwords, typed settings on tabs, the tap, the station thread with its button, `stream` connections (TCP, TLS, proxy) with the servers on Access, state, and `popamp_off_air`. The plug-in, [`plugin-onair`](https://github.com/popamp/plugin-onair) 0.1.0, is built too (local, 2026-11-27): Ogg Opus to Icecast 2.4+, tested live against Icecast 2.4.4 in a container.
 
 Popamp should be able to run an internet radio station: send what it
 plays to an Icecast or SHOUTcast server, with a presenter speaking over
 the music and short jingles on buttons. This is a plug-in,
-[`plugin-radio`](https://github.com/popamp/plugin-radio), with a window
+[`plugin-onair`](https://github.com/popamp/plugin-onair), with a window
 of its own in its own style. The core gains a few general facilities that
 other plug-ins can use as well; it learns nothing about radio.
 
@@ -143,7 +143,10 @@ plug-in can open it at another tab only in its answer to a
 click and never on its own. A tab it does not have, or Access, opens the
 first tab.
 
-`plugin-radio` has three tabs:
+The plan for `plugin-onair` had three tabs. Version 0.1.0 has Server
+(server, TLS, mount point, user, password), Station (name, genre,
+description, website, public) and Sound (bitrate, stereo or mono,
+reconnect); Jingles comes with step 5. The plan in full:
 
 | Tab | Settings |
 |---|---|
@@ -461,8 +464,9 @@ chosen, `feed` returns nothing.
    change; next to release.
 2. `broadcast` kind, API 1.2: the tap, `stream`, `password` settings,
    silence while stopped, settings on tabs with the Access tab, the
-   types `bool`, `choice` and `number`. `plugin-radio` first version: music only,
-   Ogg Opus, Icecast and SHOUTcast, started from the Plug-ins window.
+   types `bool`, `choice` and `number`. `plugin-onair` first version: music only,
+   Ogg Opus, Icecast, started from the Plug-ins window. SHOUTcast takes
+   MP3 or AAC, so it comes with the MP3 encoder.
 3. Panels with `knob` and `meter`, also in skins. The radio plug-in's
    panel: ON AIR, music fader, levels, time on air, listeners, status,
    the "dropping" light, the button to its settings (`plugin-settings`).
@@ -478,10 +482,17 @@ build is unchanged.
 
 - **The MP3 encoder's licence.** LAME is LGPL; linked into a wasm
   module, the plug-in's repository must make relinking possible or
-  choose another encoder. Decided 2026-11-27: the first `plugin-radio`
+  choose another encoder. Decided 2026-11-27: the first `plugin-onair`
   sends Ogg Opus only (BSD); MP3 comes later, its encoder still open.
 - **Encoder speed in wasm**, MP3 and Opus at 128 kbps stereo, on a
-  Raspberry Pi: under 25% of one core is the target.
+  Raspberry Pi: under 25% of one core is the target. Measured
+  2026-11-27 on the desktop: Opus, resampling and Ogg take 1.4 ms per
+  50 ms fed (about 3%), so the Pi is likely fine; not measured there.
+- **Titles of Ogg streams in Icecast.** Each track starts a chained
+  stream with its comments, which players show. Icecast 2.4.4 does not
+  read titles from Opus comments for its status page, and
+  `/admin/metadata` does not take Ogg. Fine for listeners; the
+  directory shows no title.
 - **SHOUTcast DNAS 2** with v1 sources (one password, port + 1), or v2
   only.
 - **Ogg Opus in the core**: can Popamp play an Opus stream itself, for
