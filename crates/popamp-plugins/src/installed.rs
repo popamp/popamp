@@ -79,6 +79,11 @@ impl Permissions {
         if self.files.is_some() {
             parts.push("reads files in the folders you choose".to_string());
         }
+        match self.stream.as_slice() {
+            [] => {}
+            any if any.iter().any(|a| a == "*") => parts.push("streams to the server you choose".to_string()),
+            servers => parts.push(format!("streams to {}", servers.join(", "))),
+        }
         if parts.is_empty() {
             "needs no permissions".into()
         } else {
@@ -334,10 +339,14 @@ mod tests {
             exec: exec.iter().map(|(id, program)| command(id, program)).collect(),
             net: net.iter().map(|s| s.to_string()).collect(),
             files: None,
+            stream: vec![],
         };
         let both = p(&[("a", "yt-dlp"), ("b", "yt-dlp"), ("c", "ffmpeg")], &[]);
         assert_eq!(both.describe(), "runs yt-dlp, ffmpeg with your rights");
         assert_eq!(p(&[], &["*.example.com"]).describe(), "connects to *.example.com");
+        let stream = |to: &[&str]| Permissions { stream: to.iter().map(|s| s.to_string()).collect(), ..Permissions::default() };
+        assert_eq!(stream(&["*"]).describe(), "streams to the server you choose");
+        assert_eq!(stream(&["a.example:8000"]).describe(), "streams to a.example:8000");
         assert_eq!(p(&[], &[]).describe(), "needs no permissions");
         assert_eq!(p(&[], &["h"]).grant(), "exec=;net=h");
     }

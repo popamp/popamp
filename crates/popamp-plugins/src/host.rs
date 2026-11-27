@@ -47,6 +47,9 @@ pub const CALL_TIME: Duration = Duration::from_secs(60);
 pub const DSP_CALL_TIME: Duration = Duration::from_millis(250);
 /// The longest a decoder call may run: the engine waits for it.
 pub const DECODER_CALL_TIME: Duration = Duration::from_secs(1);
+/// The longest a broadcast call may run: one that hangs leaves the
+/// station without data.
+pub const BROADCAST_CALL_TIME: Duration = Duration::from_secs(1);
 /// The most [`host::INPUT`] gives at once.
 const INPUT_PIECE: u32 = 1 << 20;
 /// Failed calls in a row (traps, timeouts) that switch a plug-in off.
@@ -163,6 +166,7 @@ impl Plugin {
             Kind::Source(_) => call_time,
             Kind::Decoder(_) => call_time.min(DECODER_CALL_TIME),
             Kind::Dsp | Kind::Visual => call_time.min(DSP_CALL_TIME),
+            Kind::Broadcast => call_time.min(BROADCAST_CALL_TIME),
         };
         let wasm = std::fs::read(dir.join(MODULE)).map_err(|e| format!("{MODULE}: {e}"))?;
         let settings = settings_of(&manifest, values);
@@ -251,7 +255,7 @@ impl Plugin {
     fn spec(&self) -> Option<&SourceSpec> {
         match &self.manifest.kind {
             Kind::Source(spec) => Some(spec),
-            Kind::Dsp | Kind::Visual | Kind::Decoder(_) => None,
+            Kind::Dsp | Kind::Visual | Kind::Decoder(_) | Kind::Broadcast => None,
         }
     }
 

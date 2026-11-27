@@ -73,3 +73,8 @@ codegen-units = 4
 # onto each new 0.30 release.
 [patch.crates-io]
 winit = { git = "https://github.com/popamp/winit", branch = "popamp-0.30" }
+
+# API 1.2 while it is built on the popamp-plugin-api branch `broadcast`;
+# goes once that is on its main.
+[patch."https://github.com/popamp/popamp-plugin-api"]
+popamp-plugin-api = { path = "../popamp-plugin-api" }
