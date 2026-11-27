@@ -21,6 +21,10 @@ extern "ExtismHost" {
     fn popamp_read(req: Json<ReadRequest>) -> Json<FileData>;
     fn popamp_input(req: Json<Range>) -> Vec<u8>;
     fn popamp_state_get() -> String;
+    fn popamp_stream_open(req: Json<popamp_plugin_api::StreamOpen>) -> Json<popamp_plugin_api::Opened>;
+    fn popamp_stream_write(input: Vec<u8>) -> Json<popamp_plugin_api::Sent>;
+    fn popamp_stream_read(handle: Json<u32>) -> Json<popamp_plugin_api::Received>;
+    fn popamp_stream_close(handle: Json<u32>);
     fn popamp_state_set(value: String);
 }
 
@@ -272,4 +276,27 @@ pub fn remember(value: String) -> FnResult<()> {
 #[plugin_fn]
 pub fn recall(_: Vec<u8>) -> FnResult<String> {
     Ok(unsafe { popamp_state_get()? })
+}
+
+/// Opens its input, `host:port`, sends `hello` and answers what the
+/// server sends back, or the error; gives up after 3 s.
+#[plugin_fn]
+pub fn relay(address: String) -> FnResult<String> {
+    let opened = unsafe { popamp_stream_open(Json(popamp_plugin_api::StreamOpen { address, tls: false }))? }.0;
+    if let Some(e) = opened.error {
+        return Ok(format!("error: {e}"));
+    }
+    let h = opened.handle;
+    unsafe { popamp_stream_write(popamp_plugin_api::stream_write_bytes(h, b"hello"))? };
+    let until = unsafe { popamp_now()? }.0 + 3000;
+    let mut got = Vec::new();
+    while got.len() < 8 && unsafe { popamp_now()? }.0 < until {
+        let r = unsafe { popamp_stream_read(Json(h))? }.0;
+        got.extend(r.data);
+        if let Some(e) = r.error {
+            return Ok(format!("error: {e}"));
+        }
+    }
+    unsafe { popamp_stream_close(Json(h))? };
+    Ok(String::from_utf8_lossy(&got).into_owned())
 }

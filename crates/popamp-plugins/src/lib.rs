@@ -9,3 +9,4 @@ pub mod installed;
 pub mod journal;
 pub mod manifest;
 pub mod net;
+pub mod stream;

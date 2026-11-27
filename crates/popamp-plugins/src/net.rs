@@ -35,8 +35,14 @@ impl NetEntry {
         Ok(NetEntry { host: host.to_string(), port })
     }
 
+    /// Whether a server at `host` (lowercase) and `port` is this entry's;
+    /// one without a port takes any.
+    pub(crate) fn takes_server(&self, host: &str, port: u16) -> bool {
+        host_matches(std::slice::from_ref(&self.host), host) && self.port.is_none_or(|p| p == port)
+    }
+
     /// This machine or the user's network, written out by name.
-    fn is_local(&self) -> bool {
+    pub(crate) fn is_local(&self) -> bool {
         let name = self.host.strip_prefix("*.").unwrap_or(&self.host);
         name == "localhost" || name.ends_with(".localhost") || name.parse().is_ok_and(|ip| !is_public(ip))
     }
@@ -202,7 +208,7 @@ fn is_public(ip: IpAddr) -> bool {
 
 /// The public addresses of `netloc`; it connects only to those, so a name
 /// cannot lead into the user's network, not even by changing its answer.
-fn public_addresses(netloc: &str) -> io::Result<Vec<SocketAddr>> {
+pub(crate) fn public_addresses(netloc: &str) -> io::Result<Vec<SocketAddr>> {
     let public: Vec<SocketAddr> = netloc.to_socket_addrs()?.filter(|a| is_public(a.ip())).collect();
     match public.is_empty() {
         true => Err(io::Error::other(format!("{netloc} is not on the open internet"))),
@@ -215,7 +221,7 @@ fn known_to_be_local(host: &str) -> bool {
     (host, 443).to_socket_addrs().is_ok_and(|mut a| a.any(|a| !is_public(a.ip())))
 }
 
-fn refuse_local(host: &str) -> Result<(), String> {
+pub(crate) fn refuse_local(host: &str) -> Result<(), String> {
     match known_to_be_local(host) {
         true => Err(format!("{host} is not on the open internet")),
         false => Ok(()),

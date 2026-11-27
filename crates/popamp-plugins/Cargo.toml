@@ -19,3 +19,7 @@ popamp-plugin-api.workspace = true
 serde.workspace = true
 toml.workspace = true
 ureq.workspace = true
+# The connection of a broadcast plug-in to its server: the TLS ureq uses.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+webpki-roots = "0.26"
+base64 = "0.22"

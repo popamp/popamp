@@ -54,7 +54,8 @@ impl Permissions {
         let commands = self.exec.iter().map(Command::canon).collect::<Vec<_>>().join("\n\n");
         let hex: String = commands.bytes().map(|b| format!("{b:02x}")).collect();
         let files = if self.files.is_some() { ";files=read" } else { "" };
-        format!("exec={hex};net={}{files}", self.net.join(","))
+        let stream = if self.stream.is_empty() { String::new() } else { format!(";stream={}", self.stream.join(",")) };
+        format!("exec={hex};net={}{files}{stream}", self.net.join(","))
     }
 
     fn programs(&self) -> Vec<&str> {
@@ -137,6 +138,22 @@ fn needs_decision(a: &str) -> bool {
     caution(a).is_some()
 }
 
+/// The servers `m` may stream to: those the user entered that its
+/// manifest's `stream` takes (any, for `*`); until the user enters any,
+/// the manifest's own.
+pub fn stream_servers(m: &Manifest, config: &PluginConfig) -> Vec<String> {
+    let asked = &m.permissions.stream;
+    let Some(stored) = config.limit(&m.id, STREAMS) else {
+        return asked.iter().filter(|a| *a != "*").cloned().collect();
+    };
+    let entries: Vec<NetEntry> = asked.iter().filter_map(|a| NetEntry::parse(a).ok()).collect();
+    let fits = |s: &str| {
+        asked.iter().any(|a| a == "*" || a == s)
+            || crate::stream::server_of(s).is_some_and(|(host, port)| entries.iter().any(|e| e.takes_server(&host, port)))
+    };
+    stored.split(';').map(str::trim).filter(|s| !s.is_empty() && fits(s)).map(str::to_string).collect()
+}
+
 /// What to store under [`HOSTS_OFF`] and [`HOSTS_ON`] for these choices.
 pub fn stored_addresses(addresses: &[(String, bool)]) -> (String, String) {
     let joined = |cautious: bool, open: bool| {
@@ -149,6 +166,8 @@ pub fn stored_addresses(addresses: &[(String, bool)]) -> (String, String) {
 
 /// The keys of [`PluginConfig::limit`].
 pub const FOLDERS: &str = "folders";
+/// The servers the user allows a broadcast plug-in, separated by `;`.
+pub const STREAMS: &str = "stream";
 pub const HOSTS_OFF: &str = "hosts_off";
 pub const HOSTS_ON: &str = "hosts_on";
 
@@ -161,6 +180,7 @@ fn access_of(m: &Manifest, config: &PluginConfig, journals: Option<&Path>, close
         folders,
         closed: closed.clone(),
         state: config.state_file(&m.id),
+        streams: stream_servers(m, config),
     }
 }
 
@@ -304,6 +324,34 @@ mod tests {
         assert!(matches!(&list[0].state, State::Failed(_, e) if e.starts_with("cannot compile")), "allowed, so it was loaded");
         assert!(sources(&list).is_empty());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    fn broadcast(stream: &str) -> crate::manifest::Manifest {
+        crate::manifest::Manifest::parse(&format!(
+            "id = \"radio\"\nname = \"R\"\nversion = \"1\"\napi = \"1.2\"\nkind = \"broadcast\"\n[permissions]\nstream = [{stream}]\n"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_servers_a_plugin_may_stream_to_are_the_users_within_what_it_asks() {
+        let root = std::env::temp_dir().join(format!("popamp-installed-stream-{}", std::process::id()));
+        let config = |stored: Option<&str>| {
+            let mut c = popamp_core::config::Config::load(root.join("popamp.ini"));
+            if let Some(text) = stored {
+                c.set_plugin_limit("radio", STREAMS, text);
+            }
+            c.plugins()
+        };
+        let any = broadcast("\"*\"");
+        assert!(stream_servers(&any, &config(None)).is_empty(), "none until the user enters one");
+        assert_eq!(stream_servers(&any, &config(Some("a.example:8000; b.example:9000"))), ["a.example:8000", "b.example:9000"]);
+        let some = broadcast("\"*.cast.example\", \"radio.example:8000\"");
+        assert_eq!(stream_servers(&some, &config(None)), ["*.cast.example", "radio.example:8000"]);
+        let typed = config(Some("x.cast.example:8000;evil.example:1;radio.example:8001;radio.example:8000"));
+        assert_eq!(stream_servers(&some, &typed), ["x.cast.example:8000", "radio.example:8000"]);
+        assert!(any.permissions.grant().ends_with(";stream=*"), "{}", any.permissions.grant());
+        assert!(!grant_of(&manifest("asks", "echo")).contains("stream"), "a grant without stream stays as it was");
     }
 
     #[test]

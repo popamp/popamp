@@ -12,6 +12,7 @@ use crate::files::{Closed, Folders};
 use crate::journal::Journal;
 use crate::manifest::{Kind, Manifest, SourceSpec, MODULE};
 use crate::net::Network;
+use crate::stream::Streams;
 use extism::{CompiledPlugin, CurrentPlugin, Function, Pool, PoolBuilder, UserData, Val, PTR};
 use popamp_audio::decoder::{AudioSource, Status, StreamInfo};
 use popamp_audio::dsp::Effect;
@@ -22,7 +23,7 @@ use popamp_core::meta::TrackMeta;
 use popamp_core::plformats::Item;
 use popamp_plugin_api::{
     bytes_of, calls, config, host, samples_of, ExecOutput, ExecRequest, Feed, FileInfo, Format, HttpRequest, Play, Range, ReadRequest,
-    Stream, Tags, Track, Version, STATE_MAX, VERSION,
+    Stream, StreamOpen, Tags, Track, Version, STATE_MAX, VERSION,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -82,6 +83,8 @@ pub struct Access {
     pub closed: Closed,
     /// Where it keeps what [`host::STATE_SET`] gives; none keeps nothing.
     pub state: Option<PathBuf>,
+    /// The servers it may stream to, written like `net`.
+    pub streams: Vec<String>,
 }
 
 /// The commands a plug-in may run, and what the player fills in itself.
@@ -174,6 +177,7 @@ impl Plugin {
         let settings = settings_of(&manifest, values);
         let programs = Arc::new(Programs::new(&manifest, &settings, &cx.proxy, access.journal.clone()));
         let network = Network::new(&access.hosts, &cx.proxy, access.journal.clone());
+        let streams = Arc::new(Streams::new(&access.streams, &cx.proxy, access.journal.clone()));
         let folders = Arc::new(Folders::new(&access.folders, access.closed, access.journal));
         let mut config: Vec<(String, String)> = settings.into_iter().collect();
         config.push((config::PROXY.into(), cx.proxy.clone()));
@@ -193,6 +197,16 @@ impl Plugin {
                 }),
                 function(host::READ, move |req: ReadRequest, _| folders.read(&req)),
                 Function::new(host::INPUT, [PTR], [PTR], UserData::new(()), input),
+                function(host::STREAM_OPEN, {
+                    let streams = streams.clone();
+                    move |req: StreamOpen, _| streams.open(&req)
+                }),
+                function(host::STREAM_READ, {
+                    let streams = streams.clone();
+                    move |handle: u32, _| streams.read(handle)
+                }),
+                Function::new(host::STREAM_WRITE, [PTR], [PTR], UserData::new(streams.clone()), stream_write),
+                Function::new(host::STREAM_CLOSE, [PTR], [], UserData::new(streams), stream_close),
                 Function::new(host::STATE_GET, [], [PTR], UserData::new(access.state.clone()), state_get),
                 Function::new(host::STATE_SET, [PTR], [], UserData::new(access.state), state_set),
             ])
@@ -589,6 +603,29 @@ fn with_input<T>(file: &mut Option<File>, call: impl FnOnce() -> T) -> T {
     let out = call();
     *file = INPUT.with(|i| i.borrow_mut().take());
     out
+}
+
+/// `popamp_stream_write`: the handle as 4 bytes, then the data.
+fn stream_write(
+    plugin: &mut CurrentPlugin,
+    inputs: &[Val],
+    outputs: &mut [Val],
+    streams: UserData<Arc<Streams>>,
+) -> Result<(), extism::Error> {
+    let input: Vec<u8> = plugin.memory_get_val(&inputs[0])?;
+    let (handle, data) = input.split_at_checked(4).ok_or_else(|| extism::Error::msg("a write starts with its handle"))?;
+    let handle = u32::from_le_bytes(handle.try_into()?);
+    let sent = streams.get()?.lock().map_err(|_| extism::Error::msg("poisoned"))?.write(handle, data);
+    let out = plugin.memory_new(serde_json::to_string(&sent)?)?;
+    outputs[0] = plugin.memory_to_val(out);
+    Ok(())
+}
+
+/// `popamp_stream_close`: the handle, as JSON.
+fn stream_close(plugin: &mut CurrentPlugin, inputs: &[Val], _: &mut [Val], streams: UserData<Arc<Streams>>) -> Result<(), extism::Error> {
+    let handle: u32 = serde_json::from_str(&plugin.memory_get_val::<String>(&inputs[0])?)?;
+    streams.get()?.lock().map_err(|_| extism::Error::msg("poisoned"))?.close(handle);
+    Ok(())
 }
 
 /// `popamp_state_get`: what the plug-in kept, `{}` when nothing.
@@ -1025,6 +1062,33 @@ default = "ffmpeg"
         assert!(first.call::<&str, &str>("remember", "not json").is_err());
         assert_eq!(run().call::<&str, &str>("recall", "").unwrap(), r#"{"listeners":3}"#, "the next run finds it");
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_broadcast_plugin_talks_to_an_allowed_server_and_no_other() {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap().to_string();
+        let t = std::thread::spawn(move || {
+            let (mut c, _) = server.accept().unwrap();
+            let mut got = [0; 5];
+            c.read_exact(&mut got).unwrap();
+            c.write_all(b"OK ").unwrap();
+            c.write_all(&got).unwrap();
+        });
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let dir = std::env::temp_dir().join(format!("popamp-relay-{}", std::process::id())).join("test-broadcast");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(fixtures.join("test-broadcast/plugin.toml"), dir.join("plugin.toml")).unwrap();
+        std::fs::copy(fixtures.join("test/plugin.wasm"), dir.join("plugin.wasm")).unwrap();
+        let access = Access { streams: vec![address.clone()], ..Access::default() };
+        let p = Plugin::load(&dir, &HashMap::new(), &Context::default(), access).unwrap();
+        let mut instance = extism::Plugin::new_from_compiled(&p.compiled).unwrap();
+        assert_eq!(instance.call::<&str, &str>("relay", &address).unwrap(), "OK hello");
+        t.join().unwrap();
+        let other = instance.call::<&str, &str>("relay", "radio.example:8000").unwrap();
+        assert_eq!(other, "error: radio.example:8000 is not allowed");
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
 
     #[test]
