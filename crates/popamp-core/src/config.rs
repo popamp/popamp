@@ -582,6 +582,11 @@ impl Config {
         self.plugins.set_value(id, key, value);
     }
 
+    /// Stores a setting of type password apart from the others.
+    pub fn set_plugin_secret(&mut self, id: &str, key: &str, value: &str) {
+        self.plugins.set_secret(id, key, value);
+    }
+
     /// Stores how far the user narrowed what plug-in `id` may do.
     pub fn set_plugin_limit(&mut self, id: &str, key: &str, value: &str) {
         self.plugins.set_limit(id, key, value);
@@ -744,6 +749,41 @@ mod tests {
         assert!(std::fs::read_to_string(folder.join("access.ini")).unwrap().contains("exec=yt-dlp;net="));
         let ini = std::fs::read_to_string(&path).unwrap();
         assert!(!ini.contains("youtube"), "{ini}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_password_is_kept_apart_where_only_the_user_reads_it() {
+        let (dir, path) = temp_ini("secret", "");
+        let mut cfg = Config::load(path.clone());
+        cfg.set_plugin_value("radio", "server", "radio.example:8000");
+        cfg.set_plugin_secret("radio", "password", "hackme");
+        cfg.save().unwrap();
+        let folder = dir.join("plugin-settings/radio");
+        let settings = std::fs::read_to_string(folder.join("settings.ini")).unwrap();
+        assert!(!settings.contains("hackme") && settings.contains("radio.example"), "{settings}");
+        assert!(std::fs::read_to_string(folder.join("secrets.ini")).unwrap().contains("password=hackme"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(folder.join("secrets.ini")).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        let p = Config::load(path.clone()).plugins();
+        assert_eq!((p.secret("radio", "password"), p.value("radio", "password")), (Some("hackme"), None));
+        cfg.set_plugin_secret("radio", "password", "");
+        cfg.save().unwrap();
+        assert!(!folder.join("secrets.ini").exists(), "no password, no file");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_plugin_without_passwords_has_no_secrets_file() {
+        let (dir, path) = temp_ini("nosecret", "");
+        let mut cfg = Config::load(path);
+        cfg.set_plugin_value("yt", "format", "best");
+        cfg.save().unwrap();
+        assert!(!dir.join("plugin-settings/yt/secrets.ini").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

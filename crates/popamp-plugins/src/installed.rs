@@ -7,7 +7,7 @@ use crate::command::Command;
 use crate::files::{self, Closed};
 use crate::host::{Access, DecoderPlugin, Plugin};
 use crate::journal::Journal;
-use crate::manifest::{Kind, Manifest, Permissions};
+use crate::manifest::{Kind, Manifest, Permissions, Setting, SettingKind};
 use crate::net::NetEntry;
 use popamp_audio::dsp::Effect;
 use popamp_audio::formats::FileDecoder;
@@ -205,9 +205,14 @@ pub fn load_all(roots: &[PathBuf], config: &PluginConfig, cx: &Context, own: &[P
         .collect()
 }
 
-/// The user's values for the settings of `m` (missing ones are left out).
+/// The user's values for the settings of `m` (missing ones are left out),
+/// passwords from their own file.
 pub fn values(m: &Manifest, config: &PluginConfig) -> HashMap<String, String> {
-    m.settings.iter().filter_map(|s| config.value(&m.id, &s.key).map(|v| (s.key.clone(), v.to_string()))).collect()
+    let value = |s: &Setting| match s.kind {
+        SettingKind::Password => config.secret(&m.id, &s.key),
+        _ => config.value(&m.id, &s.key),
+    };
+    m.settings.iter().filter_map(|s| value(s).map(|v| (s.key.clone(), v.to_string()))).collect()
 }
 
 /// The plug-ins of one kind that are on, in folder order.
@@ -293,6 +298,23 @@ mod tests {
         assert!(matches!(&list[0].state, State::Failed(_, e) if e.starts_with("cannot compile")), "allowed, so it was loaded");
         assert!(sources(&list).is_empty());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_password_reaches_the_plugin_from_its_own_file() {
+        let m = crate::manifest::Manifest::parse(
+            "id = \"radio\"\nname = \"R\"\nversion = \"1\"\napi = \"1.2\"\nkind = \"broadcast\"\n\
+             [[setting]]\nkey = \"password\"\nlabel = \"P\"\ntype = \"password\"\n\
+             [[setting]]\nkey = \"server\"\nlabel = \"S\"\ntype = \"text\"\n",
+        )
+        .unwrap();
+        let root = std::env::temp_dir().join(format!("popamp-installed-secret-{}", std::process::id()));
+        let mut c = popamp_core::config::Config::load(root.join("popamp.ini"));
+        c.set_plugin_secret("radio", "password", "hackme");
+        c.set_plugin_value("radio", "server", "a.example:8000");
+        c.set_plugin_value("radio", "password", "not this one");
+        let v = values(&m, &c.plugins());
+        assert_eq!((v["password"].as_str(), v["server"].as_str()), ("hackme", "a.example:8000"));
     }
 
     #[test]

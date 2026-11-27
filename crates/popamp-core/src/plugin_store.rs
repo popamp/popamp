@@ -6,6 +6,8 @@
 //!     settings.ini   the settings form's values, under [settings]
 //!     access.ini     the grant under [access] and the limits under [limits];
 //!                    no manifest or setting can name or read these
+//!     secrets.ini    settings of type password, under [secrets]; only the
+//!                    user may read it, and it is there only while one is set
 //! ```
 //!
 //! Not `plugins/`: where settings and data share a folder (Windows, macOS,
@@ -20,24 +22,46 @@ use std::path::{Path, PathBuf};
 
 const SETTINGS: &str = "settings.ini";
 const ACCESS: &str = "access.ini";
+const SECRETS: &str = "secrets.ini";
 
 /// What one plug-in's folder holds.
 #[derive(Clone, Debug, Default)]
 struct Files {
     settings: Ini,
     access: Ini,
+    secrets: Ini,
 }
 
 impl Files {
     fn read(folder: &Path) -> Files {
         let read = |name| std::fs::read(folder.join(name)).map(|b| Ini::parse_bytes(&b)).unwrap_or_default();
-        Files { settings: read(SETTINGS), access: read(ACCESS) }
+        Files { settings: read(SETTINGS), access: read(ACCESS), secrets: read(SECRETS) }
     }
 
     fn write(&self, folder: &Path) -> io::Result<()> {
         write_atomic(&folder.join(SETTINGS), self.settings.to_string_pretty().as_bytes())?;
-        write_atomic(&folder.join(ACCESS), self.access.to_string_pretty().as_bytes())
+        write_atomic(&folder.join(ACCESS), self.access.to_string_pretty().as_bytes())?;
+        let secrets = folder.join(SECRETS);
+        match self.secrets.entries("secrets").next() {
+            Some(_) => write_private(&secrets, self.secrets.to_string_pretty().as_bytes()),
+            None => match std::fs::remove_file(&secrets) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            },
+        }
     }
+}
+
+/// Like [`write_atomic`], readable and writable by the user alone from
+/// the start: the temp file is made so, and the rename keeps it.
+fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
+    let tmp = path.with_extension("tmp~");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    io::Write::write_all(&mut options.open(&tmp)?, data)?;
+    std::fs::rename(&tmp, path)
 }
 
 /// A plug-in id that is safe as a folder name: what a manifest allows.
@@ -54,6 +78,11 @@ impl PluginConfig {
     /// The user's value for setting `key` of plug-in `id`.
     pub fn value(&self, id: &str, key: &str) -> Option<&str> {
         self.0.get(id)?.settings.get("settings", key)
+    }
+
+    /// The user's value for setting `key` of type password.
+    pub fn secret(&self, id: &str, key: &str) -> Option<&str> {
+        self.0.get(id)?.secrets.get("secrets", key)
     }
 
     /// How far the user narrowed what plug-in `id` may do. Apart from its
@@ -131,6 +160,15 @@ impl PluginStore {
 
     pub fn set_value(&mut self, id: &str, key: &str, value: &str) {
         self.files(id).settings.set("settings", key, value);
+    }
+
+    /// An empty value removes the password.
+    pub fn set_secret(&mut self, id: &str, key: &str, value: &str) {
+        let secrets = &mut self.files(id).secrets;
+        match value.is_empty() {
+            true => drop(secrets.remove("secrets", key)),
+            false => secrets.set("secrets", key, value),
+        }
     }
 
     pub fn set_limit(&mut self, id: &str, key: &str, value: &str) {
