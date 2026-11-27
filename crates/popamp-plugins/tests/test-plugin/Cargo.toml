@@ -20,8 +20,3 @@ lto = true
 strip = true
 
 [workspace]
-
-# API 1.2 while it is on the popamp-plugin-api branch `broadcast`; goes
-# with the same patch in the workspace's Cargo.toml.
-[patch."https://github.com/popamp/popamp-plugin-api"]
-popamp-plugin-api = { path = "../../../../../popamp-plugin-api" }
