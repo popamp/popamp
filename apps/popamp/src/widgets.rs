@@ -191,6 +191,8 @@ pub struct Form<A> {
     hidden: Vec<bool>,
     /// Controls shown greyed out, taking no clicks or keys.
     disabled: Vec<bool>,
+    /// Text fields whose text is shown as stars: passwords.
+    masked: Vec<bool>,
     /// The scroll bar's thumb is being dragged: the mouse's distance from its top.
     grip: Option<i32>,
 }
@@ -210,6 +212,7 @@ impl<A: Copy + PartialEq> Form<A> {
             scrolled: Vec::new(),
             hidden: Vec::new(),
             disabled: Vec::new(),
+            masked: Vec::new(),
             grip: None,
         }
     }
@@ -258,6 +261,7 @@ impl<A: Copy + PartialEq> Form<A> {
         self.pages.push(page);
         self.hidden.push(false);
         self.disabled.push(false);
+        self.masked.push(false);
         if self.focus.is_none() && self.focusable(i) {
             self.focus = Some(i);
         }
@@ -277,6 +281,17 @@ impl<A: Copy + PartialEq> Form<A> {
             self.focus = (0..self.controls.len()).find(|&i| self.focusable(i));
         }
         self.set_scroll(self.scroll());
+    }
+
+    /// Shows the text of field `i` as stars, for a password.
+    #[cfg_attr(not(feature = "plugins"), allow(dead_code))]
+    pub fn set_masked(&mut self, i: usize) {
+        self.masked[i] = true;
+    }
+
+    #[cfg(all(test, feature = "plugins"))]
+    pub fn masked(&self, i: usize) -> bool {
+        self.masked[i]
     }
 
     /// Greys control `i` out, or brings it back.
@@ -508,7 +523,7 @@ impl<A: Copy + PartialEq> Form<A> {
     }
 
     /// Whether check box `i` is ticked.
-    #[cfg(linux_like)]
+    #[cfg(any(linux_like, feature = "plugins"))]
     pub fn checked(&self, i: usize) -> bool {
         matches!(self.controls[i].1, Widget::Check { checked: true, .. })
     }
@@ -849,6 +864,9 @@ impl<A: Copy + PartialEq> Form<A> {
                 Widget::Label { text, dim } => {
                     let t = pen.fit(text, r.w);
                     pen.text(r.x, r.y + (r.h - FONT_PX as i32) / 2 - 1, &t, if *dim { DIM } else { ink }, r.x, r.w);
+                }
+                Widget::Input { text, cursor } if self.masked[i] => {
+                    draw_input(pen, *r, &"*".repeat(text.chars().count()), *cursor, focused, ink)
                 }
                 Widget::Input { text, cursor } => draw_input(pen, *r, text, *cursor, focused, ink),
                 Widget::List { rows, selected, scroll } => draw_list(pen, *r, rows, *selected, *scroll, focused),

@@ -1155,6 +1155,8 @@ showCommandsItRuns = "Befehle anzeigen, die es ausführt"
 settings = "Einstellungen"
 # Permissions
 permissions = "Berechtigungen"
+# Access
+access = "Zugriff"
 # Connect to {address} ({why})
 connectToAddressWhy = "Verbindung zu {address} ({why})"
 # Connect to {address}

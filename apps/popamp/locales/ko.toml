@@ -1155,6 +1155,8 @@ showCommandsItRuns = "실행하는 명령 보기"
 settings = "설정"
 # Permissions
 permissions = "권한"
+# Access
+access = "접근"
 # Connect to {address} ({why})
 connectToAddressWhy = "{address}에 연결 ({why})"
 # Connect to {address}

@@ -1155,6 +1155,8 @@ showCommandsItRuns = "Показувати команди, які він зап�
 settings = "Налаштування"
 # Permissions
 permissions = "Дозволи"
+# Access
+access = "Доступ"
 # Connect to {address} ({why})
 connectToAddressWhy = "З’єднання з {address} ({why})"
 # Connect to {address}

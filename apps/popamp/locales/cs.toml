@@ -1155,6 +1155,8 @@ showCommandsItRuns = "Zobrazit příkazy, které spouští"
 settings = "Nastavení"
 # Permissions
 permissions = "Oprávnění"
+# Access
+access = "Přístup"
 # Connect to {address} ({why})
 connectToAddressWhy = "Připojení k {address} ({why})"
 # Connect to {address}

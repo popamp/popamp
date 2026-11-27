@@ -1155,6 +1155,8 @@ showCommandsItRuns = "Εμφάνιση των εντολών που εκτελε
 settings = "Ρυθμίσεις"
 # Permissions
 permissions = "Δικαιώματα"
+# Access
+access = "Πρόσβαση"
 # Connect to {address} ({why})
 connectToAddressWhy = "Σύνδεση με {address} ({why})"
 # Connect to {address}

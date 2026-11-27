@@ -1155,6 +1155,8 @@ showCommandsItRuns = "Opdrachten tonen die hij uitvoert"
 settings = "Instellingen"
 # Permissions
 permissions = "Rechten"
+# Access
+access = "Toegang"
 # Connect to {address} ({why})
 connectToAddressWhy = "Verbinden met {address} ({why})"
 # Connect to {address}

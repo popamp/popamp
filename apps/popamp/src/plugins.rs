@@ -10,7 +10,7 @@ use popamp_audio::formats::Decoders;
 use popamp_audio::EngineCmd;
 use popamp_core::config::PluginConfig;
 use popamp_plugins::installed::{self, Installed, State};
-use popamp_plugins::manifest::Manifest;
+use popamp_plugins::manifest::{Manifest, Setting, SettingKind};
 use std::path::{Path, PathBuf};
 
 /// The plug-ins in the plug-ins folder and what became of each.
@@ -153,11 +153,16 @@ struct PluginRow {
     hosts: Vec<(String, bool)>,
     /// The field with the folders it may read, if it reads files.
     folders: Option<usize>,
-    fields: Vec<(String, usize)>,
+    fields: Vec<Field>,
     /// What only a plug-in that is on lets the user change.
     tunables: Vec<usize>,
     /// The lines with the commands it runs, shown on request.
     commands: Vec<usize>,
+    commands_shown: bool,
+    /// The controls on each of its tabs, Access last; none without tabs.
+    tabs: Vec<Vec<usize>>,
+    /// The tab shown.
+    tab: usize,
 }
 
 impl PluginRow {
@@ -167,6 +172,69 @@ impl PluginRow {
             form.set_disabled(i, !self.on);
         }
     }
+
+    /// Stores what is ticked and typed on its page.
+    fn store(&self, form: &Form<Act>, model: &mut Model) {
+        model.config.set_plugin_grant(&self.id, if self.on { &self.grant } else { "" });
+        let (off, on) = installed::stored_addresses(&self.hosts);
+        model.config.set_plugin_limit(&self.id, installed::HOSTS_OFF, &off);
+        model.config.set_plugin_limit(&self.id, installed::HOSTS_ON, &on);
+        if let Some(i) = self.folders {
+            model.config.set_plugin_limit(&self.id, installed::FOLDERS, form.text(i));
+        }
+        for f in &self.fields {
+            let (key, value) = (&f.setting.key, f.value(form));
+            match f.setting.kind {
+                SettingKind::Password => model.config.set_plugin_secret(&self.id, key, &value),
+                _ => model.config.set_plugin_value(&self.id, key, &value),
+            }
+        }
+    }
+
+    /// Shows tab `k` alone, the commands only if asked for.
+    fn show_tab(&mut self, form: &mut Form<Act>, k: usize) {
+        self.tab = k;
+        for (j, controls) in self.tabs.iter().enumerate() {
+            for &i in controls {
+                form.set_hidden(i, j != k || (!self.commands_shown && self.commands.contains(&i)));
+            }
+        }
+    }
+
+    fn show_commands(&mut self, form: &mut Form<Act>, on: bool) {
+        self.commands_shown = on;
+        match self.tabs.is_empty() {
+            true => self.commands.iter().for_each(|&i| form.set_hidden(i, !on)),
+            false => self.show_tab(form, self.tab),
+        }
+    }
+}
+
+/// A control of one of the plug-in's own settings.
+struct Field {
+    setting: Setting,
+    control: usize,
+    /// What it held when the page opened: a number that is not one keeps it.
+    before: String,
+}
+
+impl Field {
+    /// The value to store, as the control holds it.
+    fn value(&self, form: &Form<Act>) -> String {
+        let i = self.control;
+        match self.setting.kind {
+            SettingKind::Bool => form.checked(i).to_string(),
+            SettingKind::Choice => self.setting.options.get(form.choice(i)).cloned().unwrap_or_default(),
+            SettingKind::Number => number_in(form.text(i), &self.setting).unwrap_or_else(|| self.before.clone()),
+            SettingKind::Path | SettingKind::Text | SettingKind::Password => form.text(i).to_string(),
+        }
+    }
+}
+
+/// `text` as a number within the setting's bounds; none if it is none.
+fn number_in(text: &str, s: &Setting) -> Option<String> {
+    let n: f64 = text.trim().parse().ok().filter(|n: &f64| n.is_finite())?;
+    Some(n.clamp(s.min.unwrap_or(f64::MIN), s.max.unwrap_or(f64::MAX)).to_string())
 }
 
 /// Where the pages are laid out in the form: their left edge and width.
@@ -254,12 +322,16 @@ impl PluginPages {
                 }
             }
             Event::Toggled(Act::PluginCommands(n), on) => {
-                for row in self.rows.iter().filter(|r| r.plugin == n) {
-                    for &i in &row.commands {
-                        form.set_hidden(i, !on);
-                    }
+                for row in self.rows.iter_mut().filter(|r| r.plugin == n) {
+                    row.show_commands(form, on);
                 }
             }
+            Event::Picked(Act::PluginTab(n), k) => {
+                for row in self.rows.iter_mut().filter(|r| r.plugin == n) {
+                    row.show_tab(form, k);
+                }
+            }
+            Event::Toggled(Act::PluginSetting(_), _) => {}
             Event::Clicked(Act::PluginJournal(n)) => {
                 if let Some(id) = self.pages.get(n).and_then(|pg| pg.id.as_deref()) {
                     open_journal(model, id);
@@ -299,16 +371,7 @@ impl PluginPages {
         let removed = |row: &PluginRow| self.pages.get(row.plugin).is_some_and(|pg| model.plugins.removed.contains(&pg.dir));
         let kept: Vec<&PluginRow> = self.rows.iter().filter(|r| !removed(r)).collect();
         for row in kept {
-            model.config.set_plugin_grant(&row.id, if row.on { &row.grant } else { "" });
-            let (off, on) = installed::stored_addresses(&row.hosts);
-            model.config.set_plugin_limit(&row.id, installed::HOSTS_OFF, &off);
-            model.config.set_plugin_limit(&row.id, installed::HOSTS_ON, &on);
-            if let Some(i) = row.folders {
-                model.config.set_plugin_limit(&row.id, installed::FOLDERS, form.text(i));
-            }
-            for (key, i) in &row.fields {
-                model.config.set_plugin_value(&row.id, key, form.text(*i));
-            }
+            row.store(form, model);
         }
         let retry = model.plugins.list.iter().any(|p| match &p.state {
             State::Failed(..) => true,
@@ -322,7 +385,7 @@ impl PluginPages {
     fn state(&self, form: &Form<Act>) -> String {
         let text = |i: usize| form.text(i).to_string();
         let rows = self.rows.iter().map(|r| {
-            let fields: Vec<String> = r.fields.iter().map(|(_, i)| text(*i)).collect();
+            let fields: Vec<String> = r.fields.iter().map(|f| f.value(form)).collect();
             format!("{} {:?} {:?} {:?}", r.on, r.hosts, r.folders.map(text), fields)
         });
         rows.collect::<Vec<_>>().join("\n")
@@ -379,54 +442,132 @@ fn plugin_page(
         fields: Vec::new(),
         tunables: Vec::new(),
         commands: Vec::new(),
+        commands_shown: false,
+        tabs: Vec::new(),
+        tab: 0,
     };
-    (row.hosts, row.folders) = permissions(form, page, col, y, &mut row.tunables, n, m, config);
-    row.fields = settings_fields(form, page, col, y, &mut row.tunables, m, config);
-    if !m.permissions.exec.is_empty() {
-        let check = Widget::Check { label: tr!("plugins.showCommandsItRuns").into(), checked: false, action: Act::PluginCommands(n) };
-        form.add_on(page, col.at(HEADING, *y, 20), check);
-        *y += 22;
-        let mut below = *y;
-        for command in &m.permissions.exec {
-            for text in std::iter::once(command.text()).chain(command.limits()) {
-                row.commands.extend(lines(form, page, (col, BODY), &mut below, &text, true));
-            }
+    let tabs = m.tabs();
+    if tabs.is_empty() {
+        (row.hosts, row.folders) = permissions(form, page, col, y, &mut row.tunables, n, m, config);
+        let all: Vec<&Setting> = m.settings.iter().collect();
+        if !all.is_empty() {
+            let heading = Widget::Label { text: tr!("plugins.settings").into(), dim: false };
+            row.tunables.push(form.add_on(page, col.at(HEADING, *y, 20), heading));
+            *y += 24;
         }
-        for &i in &row.commands {
-            form.set_hidden(i, true);
-        }
+        row.fields = settings_fields(form, (page, col), y, &mut row.tunables, (n, m), &all, config);
+        commands(form, (page, col), y, n, m, &mut row);
+    } else {
+        tabbed(form, (page, col), y, (n, m), &tabs, config, &mut row);
     }
     row.grey_out(form);
     Some(row)
 }
 
-/// The fields of the plug-in's own settings, by key, under a heading.
+/// The settings on the plug-in's tabs and its permissions on Access, the
+/// last; all start at the same height, under the row of tabs.
+fn tabbed(
+    form: &mut Form<Act>,
+    (page, col): (usize, Column),
+    y: &mut i32,
+    (n, m): (usize, &Manifest),
+    tabs: &[&str],
+    config: &PluginConfig,
+    row: &mut PluginRow,
+) {
+    let labels = tabs.iter().map(|t| t.to_string()).chain([tr!("plugins.access").to_string()]).collect();
+    form.add_on(page, col.at(HEADING, *y, 24), Widget::Tabs { labels, selected: 0, action: Act::PluginTab(n) });
+    let top = *y + 34;
+    let mut bottom = top;
+    for &tab in tabs {
+        let (first, mut ty) = (form.count(), top);
+        let on_tab: Vec<&Setting> = m.settings.iter().filter(|s| s.tab.as_deref() == Some(tab)).collect();
+        let fields = settings_fields(form, (page, col), &mut ty, &mut row.tunables, (n, m), &on_tab, config);
+        row.fields.extend(fields);
+        row.tabs.push((first..form.count()).collect());
+        bottom = bottom.max(ty);
+    }
+    let (first, mut ty) = (form.count(), top);
+    (row.hosts, row.folders) = permissions(form, page, col, &mut ty, &mut row.tunables, n, m, config);
+    commands(form, (page, col), &mut ty, n, m, row);
+    row.tabs.push((first..form.count()).collect());
+    *y = bottom.max(ty);
+    row.show_tab(form, 0);
+}
+
+/// The tick that shows the commands it runs, and those, put away.
+fn commands(form: &mut Form<Act>, (page, col): (usize, Column), y: &mut i32, n: usize, m: &Manifest, row: &mut PluginRow) {
+    if m.permissions.exec.is_empty() {
+        return;
+    }
+    let check = Widget::Check { label: tr!("plugins.showCommandsItRuns").into(), checked: false, action: Act::PluginCommands(n) };
+    form.add_on(page, col.at(HEADING, *y, 20), check);
+    *y += 22;
+    let mut below = *y;
+    for command in &m.permissions.exec {
+        for text in std::iter::once(command.text()).chain(command.limits()) {
+            row.commands.extend(lines(form, page, (col, BODY), &mut below, &text, true));
+        }
+    }
+    for &i in &row.commands {
+        form.set_hidden(i, true);
+    }
+}
+
+/// The controls of `settings`, each by its type, at `y` down.
 fn settings_fields(
     form: &mut Form<Act>,
-    page: usize,
-    col: Column,
+    (page, col): (usize, Column),
     y: &mut i32,
     tunables: &mut Vec<usize>,
-    m: &Manifest,
+    (n, m): (usize, &Manifest),
+    settings: &[&Setting],
     config: &PluginConfig,
-) -> Vec<(String, usize)> {
-    if m.settings.is_empty() {
-        return Vec::new();
-    }
-    tunables.push(form.add_on(page, col.at(HEADING, *y, 20), Widget::Label { text: tr!("plugins.settings").into(), dim: false }));
-    *y += 24;
+) -> Vec<Field> {
     let mut fields = Vec::new();
-    for s in &m.settings {
-        tunables.push(form.add_on(page, Rect::new(col.x + BODY, *y + 2, 140, 24), Widget::Label { text: s.label.clone(), dim: false }));
-        let text = config.value(&m.id, &s.key).unwrap_or(&s.default).to_string();
-        let cursor = text.chars().count();
-        let field = form.add_on(page, col.at(BODY + 142, *y, 24), Widget::Input { text, cursor });
-        tunables.push(field);
-        fields.push((s.key.clone(), field));
+    for &s in settings {
+        let stored = match s.kind {
+            SettingKind::Password => config.secret(&m.id, &s.key),
+            _ => config.value(&m.id, &s.key),
+        };
+        let before = stored.unwrap_or(&s.default).to_string();
+        let control = setting_control(form, (page, col), *y, tunables, n, s, &before);
+        tunables.push(control);
+        fields.push(Field { setting: s.clone(), control, before });
         *y += 28;
     }
-    *y += 8;
+    if !settings.is_empty() {
+        *y += 8;
+    }
     fields
+}
+
+/// The control of setting `s` holding `value`: a check box, or a label
+/// and a field or drop-down.
+fn setting_control(
+    form: &mut Form<Act>,
+    (page, col): (usize, Column),
+    y: i32,
+    tunables: &mut Vec<usize>,
+    n: usize,
+    s: &Setting,
+    value: &str,
+) -> usize {
+    if s.kind == SettingKind::Bool {
+        let check = Widget::Check { label: s.label.clone(), checked: value == "true", action: Act::PluginSetting(n) };
+        return form.add_on(page, col.at(BODY, y + 2, 20), check);
+    }
+    tunables.push(form.add_on(page, Rect::new(col.x + BODY, y + 2, 140, 24), Widget::Label { text: s.label.clone(), dim: false }));
+    let r = col.at(BODY + 142, y, 24);
+    if s.kind == SettingKind::Choice {
+        let selected = s.options.iter().position(|o| o == value).unwrap_or(0);
+        return form.add_on(page, r, Widget::Choice { options: s.options.clone(), selected });
+    }
+    let field = form.add_on(page, r, Widget::Input { text: value.to_string(), cursor: value.chars().count() });
+    if s.kind == SettingKind::Password {
+        form.set_masked(field);
+    }
+    field
 }
 
 /// The block where the user narrows what plug-in number `n` may do: a
@@ -444,7 +585,7 @@ fn permissions(
     config: &PluginConfig,
 ) -> (Vec<(String, bool)>, Option<usize>) {
     let asks = &m.permissions;
-    if asks.exec.is_empty() && asks.net.is_empty() && asks.files.is_none() {
+    if asks.exec.is_empty() && asks.net.is_empty() && asks.files.is_none() && asks.stream.is_empty() {
         return (Vec::new(), None);
     }
     tunables.push(form.add_on(page, col.at(HEADING, *y, 20), Widget::Label { text: tr!("plugins.permissions").into(), dim: false }));
@@ -776,6 +917,92 @@ mod tests {
         p.form_mut().wheel(300, 100, -1000);
         let r = p.form().screen_rect(limit);
         assert!(r.y + r.h < ok.y, "scrolled into view: {r:?}");
+    }
+
+    const TYPED: &str = "id = \"t\"\nname = \"T\"\nversion = \"1\"\napi = \"1.2\"\nkind = \"dsp\"\n\
+        [[setting]]\nkey = \"password\"\nlabel = \"Password\"\ntype = \"password\"\n\
+        [[setting]]\nkey = \"format\"\nlabel = \"Format\"\ntype = \"choice\"\noptions = [\"mp3\", \"opus\"]\ndefault = \"mp3\"\n\
+        [[setting]]\nkey = \"bitrate\"\nlabel = \"Bitrate\"\ntype = \"number\"\nmin = 32\nmax = 320\ndefault = \"128\"\n\
+        [[setting]]\nkey = \"public\"\nlabel = \"Listed\"\ntype = \"bool\"\ndefault = \"false\"\n";
+
+    fn choices(p: &Panel) -> Vec<usize> {
+        controls(p).into_iter().filter(|&i| matches!(p.form().widget(i), Widget::Choice { .. })).collect()
+    }
+
+    /// Clicks into field `i` and types `text` at its end.
+    fn type_into(p: &mut Panel, m: &mut Model, i: usize, text: &str) {
+        let r = reach(p, m, i);
+        click(p, m, r);
+        type_text(p, m, text);
+    }
+
+    #[test]
+    fn each_type_of_setting_has_its_own_control_and_a_password_its_own_file() {
+        let mut m = with_plugins(&[("t", TYPED)], &[("t", "exec=;net=")]);
+        let mut p = Panel::open(PanelKind::Plugins, &m);
+        let [password, bitrate] = inputs(&p)[..] else { panic!("two fields: {:?}", labels(&p)) };
+        assert!(p.form().masked(password) && !p.form().masked(bitrate));
+        assert_eq!(p.form().text(bitrate), "128");
+        let format = choices(&p)[0];
+        assert!(matches!(p.form().widget(format), Widget::Choice { options, selected: 0 } if options == &["mp3", "opus"]));
+        type_into(&mut p, &mut m, password, "hackme");
+        type_into(&mut p, &mut m, bitrate, "0");
+        p.form_mut().set_choice(format, 1);
+        click_on(&mut p, &mut m, "[ ] Listed");
+        assert!(!press(&mut p, &mut m, Key::Enter));
+        let c = m.config.plugins();
+        assert_eq!((c.secret("t", "password"), c.value("t", "password")), (Some("hackme"), None));
+        assert_eq!(c.value("t", "bitrate"), Some("320"), "1280 is above its max");
+        assert_eq!((c.value("t", "format"), c.value("t", "public")), (Some("opus"), Some("true")));
+        let again = Panel::open(PanelKind::Plugins, &m);
+        assert_eq!(again.form().text(inputs(&again)[0]), "hackme");
+        assert_eq!(again.form().choice(choices(&again)[0]), 1);
+        assert!(labels(&again).contains(&"[x] Listed".to_string()));
+    }
+
+    #[test]
+    fn a_number_that_is_not_one_keeps_what_was_there() {
+        let mut m = with_plugins(&[("t", TYPED)], &[("t", "exec=;net=")]);
+        let mut p = Panel::open(PanelKind::Plugins, &m);
+        let bitrate = inputs(&p)[1];
+        type_into(&mut p, &mut m, bitrate, "k");
+        assert!(!press(&mut p, &mut m, Key::Enter));
+        assert_eq!(m.config.plugins().value("t", "bitrate"), Some("128"));
+    }
+
+    const TABBED: &str = "id = \"r\"\nname = \"R\"\nversion = \"1\"\napi = \"1.2\"\nkind = \"broadcast\"\n\
+        [permissions]\nnet = [\"a.invalid\"]\n\
+        [[setting]]\nkey = \"server\"\nlabel = \"Server\"\ntype = \"text\"\ntab = \"Server\"\n\
+        [[setting]]\nkey = \"bitrate\"\nlabel = \"Bitrate\"\ntype = \"number\"\nmin = 32\nmax = 320\ndefault = \"128\"\ntab = \"Sound\"\n";
+
+    /// Picks tab `k` of the tabs widget `i`.
+    fn pick_tab(p: &mut Panel, m: &mut Model, i: usize, k: i32) {
+        let r = reach(p, m, i);
+        let n = match p.form().widget(i) {
+            Widget::Tabs { labels, .. } => labels.len() as i32,
+            other => panic!("{other:?}"),
+        };
+        click(p, m, Rect { x: r.x + r.w * (2 * k + 1) / (2 * n) - 2, w: 4, ..r });
+    }
+
+    #[test]
+    fn settings_on_tabs_show_one_tab_at_a_time_and_access_comes_last() {
+        let mut m = with_plugins(&[("r", TABBED)], &[]);
+        let mut p = Panel::open(PanelKind::Plugins, &m);
+        let tabs = controls(&p).into_iter().find(|&i| matches!(p.form().widget(i), Widget::Tabs { .. })).expect("tabs");
+        let Widget::Tabs { labels: names, .. } = p.form().widget(tabs).clone() else { unreachable!() };
+        assert_eq!(names, ["Server", "Sound", "Access"]);
+        let [server, bitrate] = inputs(&p)[..] else { panic!("{:?}", labels(&p)) };
+        let host = find(&p, "[x] Connect to a.invalid");
+        reach(&mut p, &mut m, tabs);
+        let shown = |p: &Panel| [server, bitrate, host].map(|i| p.form().visible(i));
+        assert_eq!(shown(&p), [true, false, false]);
+        pick_tab(&mut p, &mut m, tabs, 1);
+        assert_eq!(shown(&p), [false, true, false]);
+        pick_tab(&mut p, &mut m, tabs, 2);
+        assert_eq!(shown(&p), [false, false, true]);
+        let (f, enabled) = (p.form(), find(&p, "[ ] Enabled"));
+        assert!(f.visible(enabled) && f.rect(enabled).y < f.rect(tabs).y, "the tick is above the tabs");
     }
 
     /// The question Remove asked, answered yes.

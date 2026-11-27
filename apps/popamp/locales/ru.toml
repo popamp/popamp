@@ -1155,6 +1155,8 @@ showCommandsItRuns = "Показать команды, которые он за�
 settings = "Настройки"
 # Permissions
 permissions = "Разрешения"
+# Access
+access = "Доступ"
 # Connect to {address} ({why})
 connectToAddressWhy = "Подключаться к {address} ({why})"
 # Connect to {address}

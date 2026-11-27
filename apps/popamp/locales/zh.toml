@@ -1155,6 +1155,8 @@ showCommandsItRuns = "查看它运行的命令"
 settings = "设置"
 # Permissions
 permissions = "权限"
+# Access
+access = "访问"
 # Connect to {address} ({why})
 connectToAddressWhy = "连接到 {address}（{why}）"
 # Connect to {address}

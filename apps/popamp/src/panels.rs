@@ -85,6 +85,12 @@ pub enum Act {
     /// Asks to remove plug-in `.0`.
     #[cfg(feature = "plugins")]
     PluginRemove(usize),
+    /// The tabs of plug-in `.0`'s settings.
+    #[cfg(feature = "plugins")]
+    PluginTab(usize),
+    /// A check box among plug-in `.0`'s settings; read on OK.
+    #[cfg(feature = "plugins")]
+    PluginSetting(usize),
 }
 
 impl PanelKind {
