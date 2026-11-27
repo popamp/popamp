@@ -1,6 +1,6 @@
 # Broadcasting and plug-in panels: design
 
-Status: **draft, 2026-11-15.** Step 1 built on branch `plugin-folders` (2026-11-27). Step 2's core is built on `broadcast-kind` (popamp) and `broadcast` (popamp-plugin-api), 2026-11-27: API 1.2, manifest, passwords, typed settings on tabs, the tap, the station thread with its button, `stream` connections (TCP, TLS, proxy) with the servers on Access, state, and `popamp_off_air`. The plug-in, [`plugin-onair`](https://github.com/popamp/plugin-onair) 0.1.0, is built too (local, 2026-11-27): Ogg Opus to Icecast 2.4+, tested live against Icecast 2.4.4 in a container.
+Status: **draft, 2026-11-15.** Step 1 built on branch `plugin-folders` (2026-11-27). Step 2's core is built on `broadcast-kind` (popamp) and `broadcast` (popamp-plugin-api), 2026-11-27: API 1.2, manifest, passwords, typed settings on tabs, the tap, the station thread with its button, `stream` connections (TCP, TLS, proxy) with the servers on Access, state, and `popamp_off_air`. The plug-in, [`plugin-onair`](https://github.com/popamp/plugin-onair) 0.1.0, is built too (local, 2026-11-27): Ogg Opus to Icecast 2.4+, tested live against Icecast 2.4.4 in a container. **Steps 3–5 are shelved** (2026-11-27); panels are to come with skins 2.0: see [Decision: stop after step 2](#decision-stop-after-step-2).
 
 Popamp should be able to run an internet radio station: send what it
 plays to an Icecast or SHOUTcast server, with a presenter speaking over
@@ -28,7 +28,83 @@ going on whatever the plug-in does.
 Five things are new in the core: a folder per plug-in, the `broadcast`
 kind with the tap and the connection, panels, the microphone, and
 jingles with the monitor output. They are built in that order, and each
-is useful without the next.
+is useful without the next. Only the first two are built; the rest are
+shelved, as the next section explains.
+
+## Decision: stop after step 2
+
+Decided 2026-11-27. Steps 1 and 2 stay: On Air sends the playlist to a
+server with nobody at the microphone, and that is a finished, useful
+thing. Steps 3–5 (panels, the microphone, jingles and the monitor
+output) are not built.
+
+**Why.** What steps 1 and 2 added to the core is general: the tap and
+the track call are what any broadcaster needs, inside the player or
+outside it; `stream` with its allowed servers and the settings on tabs
+serve every later plug-in. Steps 3–5 are not: a language for panel
+windows, new elements, a microphone with clock correction, a decoder
+for jingles and a second output. That grows a UI toolkit and a mixer in
+the core for one plug-in.
+
+A live show with a presenter is better done by a program of its own
+beside Popamp, a *companion*, as
+[popamp-albumlist](https://github.com/roberto1511/popamp-albumlist)
+already does for browsing albums. Programs for this exist (butt mixes a
+microphone and sends to Icecast or SHOUTcast). A companion gets from
+Popamp:
+
+- **Commands**: the command line (`popamp FILE…`, `popamp /ADD FILE…`).
+- **What plays and when it changes**: MPRIS on Linux
+  (`apps/popamp/src/media/mpris.rs`); the system media controls on
+  Windows (`smtc.rs`), which other programs can read; Now Playing on
+  macOS (`nowplaying.rs`), which other programs read only through a
+  private framework, so a Mac companion needs something else.
+- **The sound**: from the system, per program: PipeWire on Linux, WASAPI
+  process loopback on Windows 10 2004 and newer, Core Audio process taps
+  on macOS 14.2 and newer. This is the sound after Popamp's volume
+  control, unlike the tap.
+
+What wasm plug-ins remain for: what must live inside the player, such as
+decoders, visualizers that draw with each frame, sound processing, and
+the simple station of step 2, which runs the same on every system, as
+one file, and may connect only to the servers the user names.
+
+**What may come instead.** If companions need the sound before the
+volume control, the core can give it once, for all of them: a local
+output (a Unix socket, a named pipe on Windows) carrying the tap's
+blocks and the track changes. That is one small general facility, not
+panels; it waits until a companion asks for it. The command line and
+MPRIS should be described as a stable interface, with a page listing
+companions.
+
+**Panels come with skins 2.0.** The panel half of step 3 need not be a
+toolkit of its own. Scripted skins (2.x) already plan what a panel needs:
+windows of kind `docked` with named states, elements in TOML, handlers in
+Rhai, `player.value` / `player.text` / `player.run`, timers, and every
+`set` checked by the player. A plug-in's panel becomes a file in the skin
+format: its look in TOML and Rhai, sandboxed with no network or files;
+its behaviour stays in the wasm; the two meet only through names of
+values, texts and commands. For this, skins 2.0 must allow from the start:
+
+1. A plug-in ships its panel in the skin format. It shows in any skin;
+   a skin may restyle it by element id. (This replaces the rule below
+   that a panel's look is the plug-in's alone.)
+2. A plug-in publishes its values, texts and commands into the player's
+   names (`onair.status`, `onair.listeners`, `onair:start`), and skin
+   elements bind to them as they bind to the volume or the title.
+3. Among the window kinds, one for a plug-in's panel, counted in the
+   player's limit of extra windows.
+
+The scripted-skin design leaves out elements made by script and access
+to rows. A fixed grid of pads fits; a scrolling list (an on-air queue, a
+history) needs a list element that the player fills.
+
+Steps 4 and 5 stay shelved either way: the microphone, mixing jingles
+over the music, ducking and a second output are sound work in the core,
+which no panel provides.
+
+The sections for steps 3–5 below are kept as written, in case a panel or
+the microphone is wanted later.
 
 ## 1. A settings folder per plug-in
 
@@ -241,7 +317,9 @@ The encoder runs inside `feed`. Whether an MP3 encoder compiled to wasm
 keeps up on slow machines (a Raspberry Pi) must be measured; see Open
 questions.
 
-## 3. Plug-in panels
+## 3. Plug-in panels (shelved)
+
+*To come with skins 2.0 instead: see [Panels come with skins 2.0](#decision-stop-after-step-2).*
 
 A plug-in may have a window of its own, its panel, drawn by the core
 from a description and pictures the plug-in ships. **The panel's look
@@ -407,7 +485,7 @@ second and redraws what changed; a closed panel costs nothing. For a
 `feed`s, so the plug-in's state needs no locks. A slider being dragged
 sends at most one `panel_event` per frame.
 
-## 4. The microphone
+## 4. The microphone (shelved)
 
 `microphone = true` in `[broadcast]` asks for the permission
 **`audio_input`**: the plug-in hears the input device the user chooses
@@ -422,7 +500,7 @@ the music's rate, adjusting the ratio slowly to keep its queue near
 the plug-in mixes without timing of its own. Latency from voice to air
 stays under 100 ms. The plug-in only mixes, ducks and meters.
 
-## 5. Jingles and the presenter's headphones
+## 5. Jingles and the presenter's headphones (shelved)
 
 **Jingles.** A setting of type `audio-files` (new) lists files the user
 picks in the core's open dialog, one per slot, up to `jingles`. The core
@@ -467,7 +545,10 @@ chosen, `feed` returns nothing.
    types `bool`, `choice` and `number`. `plugin-onair` first version: music only,
    Ogg Opus, Icecast, started from the Plug-ins window. SHOUTcast takes
    MP3 or AAC, so it comes with the MP3 encoder.
-3. Panels with `knob` and `meter`, also in skins. The radio plug-in's
+Steps 3–5 are shelved (see [Decision: stop after step 2](#decision-stop-after-step-2)):
+
+3. Panels with `knob` and `meter`, also in skins (to come with skins
+   2.0 instead). The radio plug-in's
    panel: ON AIR, music fader, levels, time on air, listeners, status,
    the "dropping" light, the button to its settings (`plugin-settings`).
 4. Microphone: `audio_input`, the clock correction, voice fader and
@@ -498,6 +579,13 @@ build is unchanged.
 - **Ogg Opus in the core**: can Popamp play an Opus stream itself, for
   checking the station?
 - **The ARM build on 64-bit Raspberry Pi OS.**
+- **A local output for companions** (the tap and track changes on a
+  socket or named pipe): only if a companion needs the sound before the
+  volume control.
+- **Panels in skins 2.0**: a plug-in's panel in the skin format, the
+  plug-in's values, texts and commands in the player's names, a window
+  kind for panels, and a list element the player fills. To settle when
+  the scripted-skin design is fixed.
 - Whether more than one `broadcast` plug-in may run at a time (two
   servers at once). This draft says no; one plug-in can send to two
   servers instead.
