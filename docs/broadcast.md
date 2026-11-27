@@ -456,7 +456,7 @@ chosen, `feed` returns nothing.
 2. `broadcast` kind, API 1.2: the tap, `stream`, `password` settings,
    silence while stopped, settings on tabs with the Access tab, the
    types `bool`, `choice` and `number`. `plugin-radio` first version: music only,
-   MP3 or Opus, Icecast and SHOUTcast, started from the Plug-ins window.
+   Ogg Opus, Icecast and SHOUTcast, started from the Plug-ins window.
 3. Panels with `knob` and `meter`, also in skins. The radio plug-in's
    panel: ON AIR, music fader, levels, time on air, listeners, status,
    the "dropping" light, the button to its settings (`plugin-settings`).
@@ -472,7 +472,8 @@ build is unchanged.
 
 - **The MP3 encoder's licence.** LAME is LGPL; linked into a wasm
   module, the plug-in's repository must make relinking possible or
-  choose another encoder. To be decided before step 2.
+  choose another encoder. Decided 2026-11-27: the first `plugin-radio`
+  sends Ogg Opus only (BSD); MP3 comes later, its encoder still open.
 - **Encoder speed in wasm**, MP3 and Opus at 128 kbps stereo, on a
   Raspberry Pi: under 25% of one core is the target.
 - **SHOUTcast DNAS 2** with v1 sources (one password, port + 1), or v2

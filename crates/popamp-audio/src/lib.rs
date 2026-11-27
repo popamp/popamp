@@ -15,6 +15,7 @@ pub mod replaygain;
 pub mod source;
 pub mod stream;
 pub mod tags;
+pub mod tap;
 mod tracker;
 
 pub use decoder::{AudioSource, StreamInfo};
