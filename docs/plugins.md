@@ -162,12 +162,14 @@ formats and replaces none.
 
 The core checks the manifest strictly, like `skin.toml`: an unknown key
 or a missing file keeps the plug-in off, and the error is shown.
-Settings are stored in `popamp.ini` under `[plugin.<id>]`; the core draws
-their form, so plug-ins draw nothing. A plug-in reads them as its Extism
-configuration, by key, together with `popamp.proxy`, the user's proxy.
-The permissions the user allowed are stored under `[plugins]`, one line
-per plug-in; the plug-in is on while they match what its manifest asks
-for.
+Settings are stored in a folder per plug-in, `plugin-settings/<id>/` in
+the settings folder (`settings.ini`), never in `popamp.ini`; the core
+draws their form, so plug-ins draw nothing. A plug-in reads them as its
+Extism configuration, by key, together with `popamp.proxy`, the user's
+proxy. The permissions the user allowed and the limits are stored apart,
+in `access.ini` in the same folder; the plug-in is on while they match
+what its manifest asks for. Older versions kept all this in
+`popamp.ini`; it is moved out on the first start.
 
 `[source] hosts` says which locations a source takes: http(s) URLs on
 those hosts (`example.com` that host only, `*.example.com` its

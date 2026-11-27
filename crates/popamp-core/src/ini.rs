@@ -97,6 +97,22 @@ impl Ini {
         removed
     }
 
+    /// The names of the sections, in file order.
+    pub fn section_names(&self) -> impl Iterator<Item = &str> {
+        self.sections.iter().map(|s| s.name.as_str())
+    }
+
+    /// The keys and values of every section named `section`.
+    pub fn entries<'a>(&'a self, section: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> + 'a {
+        let named = move |s: &&Section| s.name.eq_ignore_ascii_case(section);
+        self.sections.iter().filter(named).flat_map(|s| s.entries.iter()).map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+
+    /// Removes every section named `section`.
+    pub fn remove_section(&mut self, section: &str) {
+        self.sections.retain(|s| !s.name.eq_ignore_ascii_case(section));
+    }
+
     pub fn to_string_pretty(&self) -> String {
         let mut out = String::new();
         for sec in &self.sections {

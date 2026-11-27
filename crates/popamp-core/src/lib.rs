@@ -12,6 +12,7 @@ pub mod library;
 pub mod meta;
 pub mod plain;
 pub mod playlist;
+pub mod plugin_store;
 pub mod plformats;
 pub mod replaygain;
 pub mod smart;
