@@ -1,6 +1,6 @@
 # Broadcasting and plug-in panels: design
 
-Status: **draft, 2026-11-15.** Step 1 built on branch `plugin-folders` (2026-11-27); the rest is not.
+Status: **draft, 2026-11-15.** Step 1 built on branch `plugin-folders` (2026-11-27). Step 2 under way on `broadcast-kind` (popamp) and `broadcast` (popamp-plugin-api): API 1.2, manifest, passwords, typed settings on tabs, the tap and the station thread with its button are built; the `stream` connection and state are not.
 
 Popamp should be able to run an internet radio station: send what it
 plays to an Icecast or SHOUTcast server, with a presenter speaking over

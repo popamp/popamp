@@ -7,10 +7,12 @@ use crate::panels::Act;
 use crate::widgets::{Event, Form, PageEntry, Rect, Widget, BUTTON};
 use popamp_audio::dsp::Effect;
 use popamp_audio::formats::Decoders;
+use popamp_audio::tap::Tap;
 use popamp_audio::EngineCmd;
 use popamp_core::config::PluginConfig;
+use popamp_plugins::broadcast::Station;
 use popamp_plugins::installed::{self, Installed, State};
-use popamp_plugins::manifest::{Manifest, Setting, SettingKind};
+use popamp_plugins::manifest::{Kind, Manifest, Setting, SettingKind};
 use std::path::{Path, PathBuf};
 
 /// The plug-ins in the plug-ins folder and what became of each.
@@ -21,6 +23,10 @@ pub struct Plugins {
     pub removed: Vec<PathBuf>,
     /// Requests to load the plug-ins; only the last one's answer counts.
     loads: u64,
+    /// The station on the air, if one is: the plug-in's id and its thread.
+    station: Option<(String, Station)>,
+    /// Stations put on the air so far; the last is the one on it.
+    pub stations: u64,
 }
 
 impl Model {
@@ -57,6 +63,11 @@ impl Model {
         self.push_engine_settings();
         self.sources.set_plugins(installed::sources(&list), self.decoders.clone());
         self.engine.send(EngineCmd::Effects(effects));
+        let still =
+            self.plugins.station.as_ref().is_some_and(|(id, _)| installed::broadcasts(&list).iter().any(|p| &p.manifest().id == id));
+        if !still {
+            self.stop_broadcast();
+        }
         self.plugins.list = list;
     }
 
@@ -107,6 +118,72 @@ impl Model {
 
     /// Says in the title display that a plug-in stopped, and why; the
     /// Plug-ins page says it too.
+    /// Whether broadcast plug-in `id` is on the air.
+    pub fn on_air(&self, id: &str) -> bool {
+        self.plugins.station.as_ref().is_some_and(|(on, _)| on == id)
+    }
+
+    /// Puts broadcast plug-in `id` on the air, or takes it off. One is on
+    /// the air at a time: another one goes off first.
+    pub fn toggle_broadcast(&mut self, id: &str) {
+        let was = self.on_air(id);
+        self.stop_broadcast();
+        if was {
+            return;
+        }
+        let Some(plugin) = installed::broadcasts(&self.plugins.list).into_iter().find(|p| p.manifest().id == id) else { return };
+        let air = match plugin.broadcaster() {
+            Ok(air) => air,
+            Err(why) => return self.flash(tr!("plugins.broadcastEnded", why)),
+        };
+        self.plugins.stations += 1;
+        let (n, events, tap) = (self.plugins.stations, self.events.clone(), Tap::new());
+        self.engine.send(EngineCmd::Tap(Some(tap.clone())));
+        let station = Station::start(
+            Box::new(air),
+            tap,
+            Box::new(move |why| {
+                events.send(AppEvent::BroadcastEnded(n, why));
+            }),
+        );
+        self.plugins.station = Some((id.to_string(), station));
+        if let Some(playing) = self.status.playing_id {
+            self.tell_station(playing);
+        }
+    }
+
+    /// Takes the station off the air, if one is on it.
+    fn stop_broadcast(&mut self) {
+        if self.plugins.station.take().is_some() {
+            self.engine.send(EngineCmd::Tap(None));
+        }
+    }
+
+    /// Station number `n` went off by itself: why, or `None` when it was asked to.
+    pub fn on_broadcast_ended(&mut self, n: u64, why: Option<String>) {
+        if n != self.plugins.stations || self.plugins.station.is_none() {
+            return;
+        }
+        self.stop_broadcast();
+        if let Some(why) = why {
+            log::warn!("broadcast stopped: {why}");
+            self.flash(tr!("plugins.broadcastEnded", why));
+        }
+    }
+
+    /// Tells the station on the air that entry `id` plays now.
+    pub(crate) fn tell_station(&mut self, id: u64) {
+        if self.plugins.station.is_none() {
+            return;
+        }
+        let Some(e) = self.entry_by_id(id) else { return };
+        let mut tags = e.meta.as_deref().map(popamp_plugins::host::tags_of).unwrap_or_default();
+        tags.title = tags.title.or_else(|| Some(e.display.clone()));
+        if let Some((_, station)) = &self.plugins.station {
+            station.track(tags);
+        }
+    }
+
     pub fn on_plugin_stopped(&mut self, id: &str, why: &str) {
         let name = self.plugins.list.iter().filter_map(Installed::manifest).find(|m| m.id == id).map_or(id, |m| m.name.as_str());
         log::warn!("plug-in {id} stopped: {why}");
@@ -163,6 +240,8 @@ struct PluginRow {
     tabs: Vec<Vec<usize>>,
     /// The tab shown.
     tab: usize,
+    /// The button that puts a broadcast plug-in on the air, while it is loaded.
+    on_air: Option<usize>,
 }
 
 impl PluginRow {
@@ -297,7 +376,8 @@ impl PluginPages {
             entries.push(PageEntry::under(page, &name));
             let (own, first, mut y) = (entries.len() - 1, form.count(), 10);
             let removable = p.dir.parent() == Some(own_dir.as_path());
-            rows.extend(plugin_page(form, (own, col), &mut y, (n, removable), p, &config));
+            let on_air = p.manifest().is_some_and(|m| model.on_air(&m.id));
+            rows.extend(plugin_page(form, (own, col), &mut y, (n, removable, on_air), p, &config));
             bottom = bottom.max(y);
             let id = p.manifest().map(|m| m.id.clone());
             pages.push(PluginPage { page: own, name, dir: p.dir.clone(), id, controls: first..form.count(), removed: false });
@@ -332,6 +412,7 @@ impl PluginPages {
                 }
             }
             Event::Toggled(Act::PluginSetting(_), _) => {}
+            Event::Clicked(Act::PluginBroadcast(n)) => self.toggle_broadcast(n, form, model),
             Event::Clicked(Act::PluginJournal(n)) => {
                 if let Some(id) = self.pages.get(n).and_then(|pg| pg.id.as_deref()) {
                     open_journal(model, id);
@@ -345,6 +426,15 @@ impl PluginPages {
             _ => return false,
         }
         true
+    }
+
+    /// Puts plug-in `n` on the air or takes it off, and says so on its button.
+    fn toggle_broadcast(&self, n: usize, form: &mut Form<Act>, model: &mut Model) {
+        let Some(row) = self.rows.iter().find(|r| r.plugin == n) else { return };
+        model.toggle_broadcast(&row.id);
+        if let Some(i) = row.on_air {
+            form.set_label(i, on_air_label(model.on_air(&row.id)));
+        }
     }
 
     /// Puts away the pages of the plug-ins removed since; `pages` is the
@@ -400,7 +490,7 @@ fn plugin_page(
     form: &mut Form<Act>,
     (page, col): (usize, Column),
     y: &mut i32,
-    (n, removable): (usize, bool),
+    (n, removable, on_air): (usize, bool, bool),
     p: &Installed,
     config: &PluginConfig,
 ) -> Option<PluginRow> {
@@ -445,7 +535,9 @@ fn plugin_page(
         commands_shown: false,
         tabs: Vec::new(),
         tab: 0,
+        on_air: None,
     };
+    row.on_air = on_air_button(form, (page, col), y, (n, p), on_air);
     let tabs = m.tabs();
     if tabs.is_empty() {
         (row.hosts, row.folders) = permissions(form, page, col, y, &mut row.tunables, n, m, config);
@@ -462,6 +554,33 @@ fn plugin_page(
     }
     row.grey_out(form);
     Some(row)
+}
+
+/// The button that puts plug-in `n` on the air, if it is a broadcast one
+/// and loaded.
+fn on_air_button(
+    form: &mut Form<Act>,
+    (page, col): (usize, Column),
+    y: &mut i32,
+    (n, p): (usize, &Installed),
+    on_air: bool,
+) -> Option<usize> {
+    let State::On(plugin) = &p.state else { return None };
+    if plugin.manifest().kind != Kind::Broadcast {
+        return None;
+    }
+    let r = Rect { w: 200, ..col.at(HEADING, *y, BUTTON.1) };
+    let i = form.add_on(page, r, Widget::Button { label: on_air_label(on_air), action: Act::PluginBroadcast(n), default: false });
+    *y += BUTTON.1 + 12;
+    Some(i)
+}
+
+/// What the button of a broadcast plug-in does now.
+fn on_air_label(on_air: bool) -> String {
+    match on_air {
+        true => tr!("plugins.stopBroadcasting").into(),
+        false => tr!("plugins.startBroadcasting").into(),
+    }
 }
 
 /// The settings on the plug-in's tabs and its permissions on Access, the
@@ -1082,6 +1201,57 @@ mod tests {
         click_on(&mut p, &mut m, "[ ] Enabled");
         assert!(!press(&mut p, &mut m, Key::Enter));
         assert_eq!(m.plugins.loads, loads + 1);
+    }
+
+    /// A model with the broadcast side of the test plug-in, allowed and loaded.
+    fn with_station(mode: &str) -> Model {
+        let mut m = Model::for_tests();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/popamp-plugins/tests/fixtures");
+        let dir = m.paths.plugins_dir().join("test-broadcast");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(fixtures.join("test-broadcast/plugin.toml"), dir.join("plugin.toml")).unwrap();
+        std::fs::copy(fixtures.join("test/plugin.wasm"), dir.join("plugin.wasm")).unwrap();
+        m.config.set_plugin_grant("test-broadcast", "exec=;net=");
+        m.config.set_plugin_value("test-broadcast", "mode", mode);
+        let list = installed::load_all(&m.paths.plugins_dirs(), &m.config.plugins(), &m.source_context(), &[]);
+        m.on_plugins(m.plugins.loads, list, Vec::new());
+        m
+    }
+
+    #[test]
+    fn a_broadcast_plugin_goes_on_the_air_from_its_page_and_off_again() {
+        let mut m = with_station("");
+        let mut p = Panel::open(PanelKind::Plugins, &m);
+        let button = |p: &Panel, label: &str| {
+            controls(p).into_iter().find(|&i| matches!(p.form().widget(i), Widget::Button { label: l, .. } if l == label))
+        };
+        let start = button(&p, "Start broadcasting").expect("a button to start");
+        let r = reach(&mut p, &mut m, start);
+        let press_button = |p: &mut Panel, m: &mut Model| {
+            p.form_mut().mouse_down(r.x + 2, r.y + 2, false);
+            let ev = p.form_mut().mouse_up(r.x + 2, r.y + 2);
+            assert!(p.handle(ev, m));
+        };
+        press_button(&mut p, &mut m);
+        assert!(m.on_air("test-broadcast"));
+        assert!(button(&p, "Stop broadcasting").is_some(), "the button says what it does now");
+        press_button(&mut p, &mut m);
+        assert!(!m.on_air("test-broadcast"));
+        assert!(button(&p, "Start broadcasting").is_some());
+    }
+
+    #[test]
+    fn a_station_that_goes_off_by_itself_says_why_and_an_old_one_is_not_heard() {
+        let mut m = with_station("");
+        m.toggle_broadcast("test-broadcast");
+        let first = m.plugins.stations;
+        m.toggle_broadcast("test-broadcast");
+        m.toggle_broadcast("test-broadcast");
+        m.on_broadcast_ended(first, None);
+        assert!(m.on_air("test-broadcast"), "the end of an earlier station");
+        m.on_broadcast_ended(m.plugins.stations, Some("no server".into()));
+        assert!(!m.on_air("test-broadcast"));
+        assert_eq!(m.transient.as_ref().map(|t| t.0.as_str()), Some("Broadcasting stopped: no server"));
     }
 
     #[test]

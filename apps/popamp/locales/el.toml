@@ -1157,6 +1157,12 @@ settings = "Ρυθμίσεις"
 permissions = "Δικαιώματα"
 # Access
 access = "Πρόσβαση"
+# Start broadcasting
+startBroadcasting = "Έναρξη μετάδοσης"
+# Stop broadcasting
+stopBroadcasting = "Διακοπή μετάδοσης"
+# Broadcasting stopped: {why}
+broadcastEnded = "Η μετάδοση σταμάτησε: {why}"
 # Connect to {address} ({why})
 connectToAddressWhy = "Σύνδεση με {address} ({why})"
 # Connect to {address}

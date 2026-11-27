@@ -1157,6 +1157,12 @@ settings = "Настройки"
 permissions = "Разрешения"
 # Access
 access = "Доступ"
+# Start broadcasting
+startBroadcasting = "Начать вещание"
+# Stop broadcasting
+stopBroadcasting = "Остановить вещание"
+# Broadcasting stopped: {why}
+broadcastEnded = "Вещание остановлено: {why}"
 # Connect to {address} ({why})
 connectToAddressWhy = "Подключаться к {address} ({why})"
 # Connect to {address}

@@ -91,6 +91,9 @@ pub enum Act {
     /// A check box among plug-in `.0`'s settings; read on OK.
     #[cfg(feature = "plugins")]
     PluginSetting(usize),
+    /// Puts broadcast plug-in `.0` on the air, or takes it off.
+    #[cfg(feature = "plugins")]
+    PluginBroadcast(usize),
 }
 
 impl PanelKind {

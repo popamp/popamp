@@ -2485,6 +2485,8 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Plugins(n, list, effects) => self.model.on_plugins(n, list, effects),
             #[cfg(feature = "plugins")]
             AppEvent::PluginStopped(id, why) => self.model.on_plugin_stopped(&id, &why),
+            #[cfg(feature = "plugins")]
+            AppEvent::BroadcastEnded(n, why) => self.model.on_broadcast_ended(n, why),
             #[cfg(feature = "visualizers")]
             AppEvent::VisualizerStopped(id, why) => {
                 self.close_visualizer();

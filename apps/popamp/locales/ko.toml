@@ -1157,6 +1157,12 @@ settings = "설정"
 permissions = "권한"
 # Access
 access = "접근"
+# Start broadcasting
+startBroadcasting = "방송 시작"
+# Stop broadcasting
+stopBroadcasting = "방송 중지"
+# Broadcasting stopped: {why}
+broadcastEnded = "방송이 중지됨: {why}"
 # Connect to {address} ({why})
 connectToAddressWhy = "{address}에 연결 ({why})"
 # Connect to {address}

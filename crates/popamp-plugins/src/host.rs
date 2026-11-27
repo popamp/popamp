@@ -699,6 +699,23 @@ pub fn playback_of(play: Play, programs: &Programs) -> Result<Playback, String> 
     })
 }
 
+/// What a broadcast plug-in is told of a track.
+pub fn tags_of(m: &TrackMeta) -> Tags {
+    Tags {
+        title: m.title.clone(),
+        artist: m.artist.clone(),
+        album: m.album.clone(),
+        year: m.year.clone(),
+        genre: m.genre.clone(),
+        comment: m.comment.clone(),
+        length_ms: m.length_ms,
+        bitrate_kbps: m.bitrate_kbps,
+        sample_rate: m.sample_rate,
+        channels: m.channels,
+        codec: m.codec.clone(),
+    }
+}
+
 pub fn meta_of(t: Tags) -> TrackMeta {
     TrackMeta {
         title: t.title,

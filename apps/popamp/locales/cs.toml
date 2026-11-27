@@ -1157,6 +1157,12 @@ settings = "Nastavení"
 permissions = "Oprávnění"
 # Access
 access = "Přístup"
+# Start broadcasting
+startBroadcasting = "Spustit vysílání"
+# Stop broadcasting
+stopBroadcasting = "Zastavit vysílání"
+# Broadcasting stopped: {why}
+broadcastEnded = "Vysílání zastaveno: {why}"
 # Connect to {address} ({why})
 connectToAddressWhy = "Připojení k {address} ({why})"
 # Connect to {address}

@@ -1157,6 +1157,12 @@ settings = "设置"
 permissions = "权限"
 # Access
 access = "访问"
+# Start broadcasting
+startBroadcasting = "开始广播"
+# Stop broadcasting
+stopBroadcasting = "停止广播"
+# Broadcasting stopped: {why}
+broadcastEnded = "广播已停止：{why}"
 # Connect to {address} ({why})
 connectToAddressWhy = "连接到 {address}（{why}）"
 # Connect to {address}

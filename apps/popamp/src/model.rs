@@ -68,6 +68,9 @@ pub enum AppEvent {
     /// A plug-in stopped after failing: its id, and the last failure.
     #[cfg(feature = "plugins")]
     PluginStopped(String, String),
+    /// Station number `.0` went off: why, or `None` when it was asked to.
+    #[cfg(feature = "plugins")]
+    BroadcastEnded(u64, Option<String>),
     /// A visualizer's window has to close: the plug-in's id, and why.
     #[cfg(feature = "visualizers")]
     VisualizerStopped(String, String),
@@ -573,7 +576,7 @@ impl Model {
     }
 
     /// The entry with `id` in either list.
-    fn entry_by_id(&mut self, id: u64) -> Option<&mut Entry> {
+    pub(crate) fn entry_by_id(&mut self, id: u64) -> Option<&mut Entry> {
         let in_playlist = self.playlist.index_of_id(id).is_some();
         if in_playlist {
             self.playlist.find_mut_by_id(id)
@@ -777,6 +780,8 @@ impl Model {
             let played = Played { at: history::now(), location: e.location.clone(), title: e.display.clone() };
             self.history.record(&self.paths.history_file(), played);
         }
+        #[cfg(feature = "plugins")]
+        self.tell_station(id);
         if autoload {
             if let Some(name) = file_name {
                 if let Some(p) = self.eq_auto.iter().find(|p| p.name.eq_ignore_ascii_case(&name)).cloned() {

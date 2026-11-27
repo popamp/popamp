@@ -1157,6 +1157,12 @@ settings = "Налаштування"
 permissions = "Дозволи"
 # Access
 access = "Доступ"
+# Start broadcasting
+startBroadcasting = "Почати мовлення"
+# Stop broadcasting
+stopBroadcasting = "Зупинити мовлення"
+# Broadcasting stopped: {why}
+broadcastEnded = "Мовлення зупинено: {why}"
 # Connect to {address} ({why})
 connectToAddressWhy = "З’єднання з {address} ({why})"
 # Connect to {address}

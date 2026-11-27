@@ -1157,6 +1157,12 @@ settings = "Instellingen"
 permissions = "Rechten"
 # Access
 access = "Toegang"
+# Start broadcasting
+startBroadcasting = "Uitzending starten"
+# Stop broadcasting
+stopBroadcasting = "Uitzending stoppen"
+# Broadcasting stopped: {why}
+broadcastEnded = "Uitzending gestopt: {why}"
 # Connect to {address} ({why})
 connectToAddressWhy = "Verbinden met {address} ({why})"
 # Connect to {address}

@@ -1157,6 +1157,12 @@ settings = "Ustawienia"
 permissions = "Uprawnienia"
 # Access
 access = "Dostęp"
+# Start broadcasting
+startBroadcasting = "Rozpocznij nadawanie"
+# Stop broadcasting
+stopBroadcasting = "Zatrzymaj nadawanie"
+# Broadcasting stopped: {why}
+broadcastEnded = "Nadawanie zatrzymane: {why}"
 # Connect to {address} ({why})
 connectToAddressWhy = "Łączenie z {address} ({why})"
 # Connect to {address}
