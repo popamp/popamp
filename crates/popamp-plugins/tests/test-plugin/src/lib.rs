@@ -20,6 +20,8 @@ extern "ExtismHost" {
     fn popamp_list(path: Json<String>) -> Json<Listing>;
     fn popamp_read(req: Json<ReadRequest>) -> Json<FileData>;
     fn popamp_input(req: Json<Range>) -> Vec<u8>;
+    fn popamp_state_get() -> String;
+    fn popamp_state_set(value: String);
 }
 
 fn path(location: &str) -> &str {
@@ -258,4 +260,16 @@ pub fn track(Json(_): Json<Tags>) -> FnResult<()> {
 #[plugin_fn]
 pub fn stop(_: Vec<u8>) -> FnResult<()> {
     Ok(())
+}
+
+/// Keeps its input with `popamp_state_set`; `recall` gives back what is kept.
+#[plugin_fn]
+pub fn remember(value: String) -> FnResult<()> {
+    unsafe { popamp_state_set(value)? };
+    Ok(())
+}
+
+#[plugin_fn]
+pub fn recall(_: Vec<u8>) -> FnResult<String> {
+    Ok(unsafe { popamp_state_get()? })
 }

@@ -22,7 +22,7 @@ use popamp_core::meta::TrackMeta;
 use popamp_core::plformats::Item;
 use popamp_plugin_api::{
     bytes_of, calls, config, host, samples_of, ExecOutput, ExecRequest, Feed, FileInfo, Format, HttpRequest, Play, Range, ReadRequest,
-    Stream, Tags, Track, Version, VERSION,
+    Stream, Tags, Track, Version, STATE_MAX, VERSION,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -80,6 +80,8 @@ pub struct Access {
     /// The folders it may read; see [`Closed`] for what stays shut.
     pub folders: Vec<PathBuf>,
     pub closed: Closed,
+    /// Where it keeps what [`host::STATE_SET`] gives; none keeps nothing.
+    pub state: Option<PathBuf>,
 }
 
 /// The commands a plug-in may run, and what the player fills in itself.
@@ -191,6 +193,8 @@ impl Plugin {
                 }),
                 function(host::READ, move |req: ReadRequest, _| folders.read(&req)),
                 Function::new(host::INPUT, [PTR], [PTR], UserData::new(()), input),
+                Function::new(host::STATE_GET, [], [PTR], UserData::new(access.state.clone()), state_get),
+                Function::new(host::STATE_SET, [PTR], [], UserData::new(access.state), state_set),
             ])
             .compile()
             .map_err(|e| format!("cannot compile {MODULE}: {e}"))?;
@@ -587,6 +591,29 @@ fn with_input<T>(file: &mut Option<File>, call: impl FnOnce() -> T) -> T {
     out
 }
 
+/// `popamp_state_get`: what the plug-in kept, `{}` when nothing.
+fn state_get(plugin: &mut CurrentPlugin, _: &[Val], outputs: &mut [Val], path: UserData<Option<PathBuf>>) -> Result<(), extism::Error> {
+    let path = path.get()?.lock().map_err(|_| extism::Error::msg("poisoned"))?.clone();
+    let kept = path.and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_else(|| "{}".into());
+    let handle = plugin.memory_new(kept)?;
+    outputs[0] = plugin.memory_to_val(handle);
+    Ok(())
+}
+
+/// `popamp_state_set`: keeps a JSON value of at most [`STATE_MAX`] bytes,
+/// written whole or not at all.
+fn state_set(plugin: &mut CurrentPlugin, inputs: &[Val], _: &mut [Val], path: UserData<Option<PathBuf>>) -> Result<(), extism::Error> {
+    let text: String = plugin.memory_get_val(&inputs[0])?;
+    if text.len() > STATE_MAX {
+        return Err(extism::Error::msg(format!("the state is longer than {STATE_MAX} bytes")));
+    }
+    serde_json::from_str::<serde_json::Value>(&text)?;
+    let path = path.get()?.lock().map_err(|_| extism::Error::msg("poisoned"))?.clone();
+    let path = path.ok_or_else(|| extism::Error::msg("this plug-in has nowhere to keep a state"))?;
+    popamp_core::config::write_atomic(&path, text.as_bytes())?;
+    Ok(())
+}
+
 /// `popamp_input`: a piece of the file being decoded on this thread, as
 /// raw bytes; a decoder reads its whole file this way.
 fn input(plugin: &mut CurrentPlugin, inputs: &[Val], outputs: &mut [Val], _: UserData<()>) -> Result<(), extism::Error> {
@@ -973,6 +1000,31 @@ default = "ffmpeg"
         std::fs::copy(fixtures.join("test/plugin.wasm"), dir.join("plugin.wasm")).unwrap();
         let values = HashMap::from([("mode".to_string(), mode.to_string())]);
         Arc::new(Plugin::load(&dir, &values, &Context::default(), Access::default()).unwrap())
+    }
+
+    #[test]
+    fn a_plugin_keeps_a_little_json_between_runs() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let root = std::env::temp_dir().join(format!("popamp-state-{}", std::process::id()));
+        let dir = root.join("test-broadcast");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(fixtures.join("test-broadcast/plugin.toml"), dir.join("plugin.toml")).unwrap();
+        std::fs::copy(fixtures.join("test/plugin.wasm"), dir.join("plugin.wasm")).unwrap();
+        let state = root.join("settings/test-broadcast/state.json");
+        let run = || {
+            let access = Access { state: Some(state.clone()), ..Access::default() };
+            let p = Plugin::load(&dir, &HashMap::new(), &Context::default(), access).unwrap();
+            extism::Plugin::new_from_compiled(&p.compiled).unwrap()
+        };
+        let mut first = run();
+        assert_eq!(first.call::<&str, &str>("recall", "").unwrap(), "{}", "nothing kept yet");
+        first.call::<&str, &str>("remember", r#"{"listeners":3}"#).unwrap();
+        let big = format!("\"{}\"", "x".repeat(STATE_MAX));
+        let too_long = first.call::<&str, &str>("remember", &big).unwrap_err();
+        assert!(format!("{too_long:#}").contains("longer than"), "{too_long:#}");
+        assert!(first.call::<&str, &str>("remember", "not json").is_err());
+        assert_eq!(run().call::<&str, &str>("recall", "").unwrap(), r#"{"listeners":3}"#, "the next run finds it");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

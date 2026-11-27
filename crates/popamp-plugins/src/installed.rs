@@ -160,6 +160,7 @@ fn access_of(m: &Manifest, config: &PluginConfig, journals: Option<&Path>, close
         hosts: addresses(m, config).into_iter().filter(|(_, open)| *open).map(|(a, _)| a).collect(),
         folders,
         closed: closed.clone(),
+        state: config.state_file(&m.id),
     }
 }
 

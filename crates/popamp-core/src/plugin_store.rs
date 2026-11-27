@@ -8,6 +8,7 @@
 //!                    no manifest or setting can name or read these
 //!     secrets.ini    settings of type password, under [secrets]; only the
 //!                    user may read it, and it is there only while one is set
+//!     state.json     what the plug-in keeps between runs, written by it
 //! ```
 //!
 //! Not `plugins/`: where settings and data share a folder (Windows, macOS,
@@ -72,29 +73,38 @@ fn is_id(id: &str) -> bool {
 /// Plug-in settings and the permissions the user allowed each plug-in: a
 /// copy for a loading thread.
 #[derive(Clone, Debug, Default)]
-pub struct PluginConfig(BTreeMap<String, Files>);
+pub struct PluginConfig {
+    /// The folder of the plug-ins' folders; empty in a config made for tests.
+    dir: PathBuf,
+    files: BTreeMap<String, Files>,
+}
 
 impl PluginConfig {
     /// The user's value for setting `key` of plug-in `id`.
     pub fn value(&self, id: &str, key: &str) -> Option<&str> {
-        self.0.get(id)?.settings.get("settings", key)
+        self.files.get(id)?.settings.get("settings", key)
+    }
+
+    /// Where plug-in `id` keeps its state; none without a settings folder.
+    pub fn state_file(&self, id: &str) -> Option<PathBuf> {
+        (!self.dir.as_os_str().is_empty() && is_id(id)).then(|| self.dir.join(id).join("state.json"))
     }
 
     /// The user's value for setting `key` of type password.
     pub fn secret(&self, id: &str, key: &str) -> Option<&str> {
-        self.0.get(id)?.secrets.get("secrets", key)
+        self.files.get(id)?.secrets.get("secrets", key)
     }
 
     /// How far the user narrowed what plug-in `id` may do. Apart from its
     /// settings, so that no manifest can write or read these.
     pub fn limit(&self, id: &str, key: &str) -> Option<&str> {
-        self.0.get(id)?.access.get("limits", key)
+        self.files.get(id)?.access.get("limits", key)
     }
 
     /// The permissions allowed to plug-in `id`, as the plug-in host writes
     /// them; empty when it is off.
     pub fn grant(&self, id: &str) -> &str {
-        self.0.get(id).and_then(|f| f.access.get("access", "grant")).unwrap_or("")
+        self.files.get(id).and_then(|f| f.access.get("access", "grant")).unwrap_or("")
     }
 }
 
@@ -116,7 +126,7 @@ impl PluginStore {
                 plugins.insert(id, Files::read(&entry.path()));
             }
         }
-        PluginStore { dir, plugins: PluginConfig(plugins), changed: BTreeSet::new() }
+        PluginStore { plugins: PluginConfig { dir: dir.clone(), files: plugins }, dir, changed: BTreeSet::new() }
     }
 
     /// Moves the plug-in sections of an old `popamp.ini` (`[plugin.<id>]`,
@@ -129,15 +139,15 @@ impl PluginStore {
         ids.extend(ini.section_names().filter_map(named("plugin.")));
         ids.extend(ini.section_names().filter_map(named("limits.")));
         for id in ids.into_iter().filter(|id| is_id(id)) {
-            if !self.plugins.0.contains_key(&id) {
+            if !self.plugins.files.contains_key(&id) {
                 let files = old_files(ini, &id);
                 if let Err(e) = files.write(&self.dir.join(&id)) {
                     log::warn!("plug-in {id}: cannot write its settings folder: {e}");
-                    self.plugins.0.insert(id.clone(), files);
+                    self.plugins.files.insert(id.clone(), files);
                     self.changed.insert(id);
                     continue;
                 }
-                self.plugins.0.insert(id.clone(), files);
+                self.plugins.files.insert(id.clone(), files);
             }
             ini.remove(OLD_GRANTS, &id);
             ini.remove_section(&format!("plugin.{id}"));
@@ -155,7 +165,7 @@ impl PluginStore {
 
     fn files(&mut self, id: &str) -> &mut Files {
         self.changed.insert(id.to_string());
-        self.plugins.0.entry(id.to_string()).or_default()
+        self.plugins.files.entry(id.to_string()).or_default()
     }
 
     pub fn set_value(&mut self, id: &str, key: &str, value: &str) {
@@ -181,7 +191,7 @@ impl PluginStore {
 
     /// Deletes plug-in `id`'s folder and all it held.
     pub fn forget(&mut self, id: &str) -> io::Result<()> {
-        self.plugins.0.remove(id);
+        self.plugins.files.remove(id);
         self.changed.remove(id);
         let folder = self.dir.join(id);
         match std::fs::remove_dir_all(&folder) {
@@ -195,7 +205,7 @@ impl PluginStore {
     pub fn save(&mut self) -> io::Result<()> {
         let mut first_error = Ok(());
         for id in std::mem::take(&mut self.changed) {
-            let Some(files) = self.plugins.0.get(&id) else { continue };
+            let Some(files) = self.plugins.files.get(&id) else { continue };
             if !is_id(&id) {
                 log::warn!("not saving settings of plug-in {id:?}: not an id");
             } else if let Err(e) = files.write(&self.dir.join(&id)) {
