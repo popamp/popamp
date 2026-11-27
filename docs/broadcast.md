@@ -207,6 +207,7 @@ Host functions:
 | `popamp_stream_write` | the handle, then raw bytes | how many were taken |
 | `popamp_stream_read` | the handle | what the server sent, at most 64 KiB, possibly none |
 | `popamp_stream_close` | the handle | none |
+| `popamp_off_air` | why, a text | none |
 
 The core makes the TCP or TLS connection through the user's proxy (a
 proxy that supports CONNECT); the plug-in speaks the protocol over it.
@@ -214,6 +215,11 @@ A write never blocks: the core keeps up to 2 s of data and takes fewer
 bytes when that is full. The plug-in skips data it cannot send, so a
 slow network costs gaps on air, not memory. Opening and closing are
 written to the journal; the data is not.
+
+A server answers after `start` has returned, and a connection can drop
+at any time; the plug-in then ends the broadcast itself with
+`popamp_off_air`, and the core stops the station and shows why. That is
+not a failure: the plug-in stays on.
 
 Title updates to Icecast (`/admin/metadata`) and SHOUTcast go through
 `popamp_http` as usual, to the same server under `net`.

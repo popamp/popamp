@@ -15,7 +15,8 @@ pub trait OnAir: Send {
     fn feed(&mut self, feed: &Feed) -> Result<(), String>;
     fn track(&mut self, tags: &Tags) -> Result<(), String>;
     fn stop(&mut self);
-    /// Why it was switched off after failing, if it was.
+    /// Why its station ends: the plug-in ended it, or was switched off
+    /// after failing.
     fn off(&self) -> Option<String>;
 }
 

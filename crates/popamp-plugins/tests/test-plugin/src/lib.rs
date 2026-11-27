@@ -26,6 +26,7 @@ extern "ExtismHost" {
     fn popamp_stream_read(handle: Json<u32>) -> Json<popamp_plugin_api::Received>;
     fn popamp_stream_close(handle: Json<u32>);
     fn popamp_state_set(value: String);
+    fn popamp_off_air(why: String);
 }
 
 fn path(location: &str) -> &str {
@@ -251,6 +252,10 @@ pub fn feed(input: Vec<u8>) -> FnResult<()> {
     let feed = popamp_plugin_api::Feed::from_bytes(&input).map_err(Error::msg)?;
     match config::get("mode")?.unwrap_or_default().as_str() {
         "trap" => panic!("a bug in the plug-in"),
+        "hang-up" => {
+            unsafe { popamp_off_air("the server hung up".into())? };
+            Ok(())
+        }
         _ if feed.music.is_empty() => Err(WithReturnCode::new(Error::msg("an empty feed"), 1)),
         _ => Ok(()),
     }
@@ -264,6 +269,13 @@ pub fn track(Json(_): Json<Tags>) -> FnResult<()> {
 #[plugin_fn]
 pub fn stop(_: Vec<u8>) -> FnResult<()> {
     Ok(())
+}
+
+/// Asks `popamp_off_air` outside a station.
+#[plugin_fn]
+pub fn off_air(_: String) -> FnResult<String> {
+    unsafe { popamp_off_air("done".into())? };
+    Ok(String::new())
 }
 
 /// Keeps its input with `popamp_state_set`; `recall` gives back what is kept.

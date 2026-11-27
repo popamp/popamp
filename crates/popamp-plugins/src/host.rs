@@ -209,6 +209,7 @@ impl Plugin {
                 Function::new(host::STREAM_CLOSE, [PTR], [], UserData::new(streams), stream_close),
                 Function::new(host::STATE_GET, [], [PTR], UserData::new(access.state.clone()), state_get),
                 Function::new(host::STATE_SET, [PTR], [], UserData::new(access.state), state_set),
+                Function::new(host::OFF_AIR, [PTR], [], UserData::new(matches!(manifest.kind, Kind::Broadcast)), off_air),
             ])
             .compile()
             .map_err(|e| format!("cannot compile {MODULE}: {e}"))?;
@@ -292,7 +293,7 @@ impl Plugin {
     /// An instance of a broadcast plug-in for the thread of its station.
     pub fn broadcaster(self: &Arc<Self>) -> Result<Broadcaster, String> {
         let instance = extism::Plugin::new_from_compiled(&self.compiled).map_err(|e| format!("{e:#}"))?;
-        Ok(Broadcaster { plugin: self.clone(), instance })
+        Ok(Broadcaster { plugin: self.clone(), instance, ended: None })
     }
 
     /// Calls `name` with `input` as JSON and reads its JSON answer.
@@ -513,9 +514,12 @@ impl Effect for Dsp {
 
 /// A broadcast plug-in as its station's thread runs it. Every call that
 /// fails counts: three in a row switch it off, and the station with it.
+/// The plug-in may also end its station itself, with `popamp_off_air`.
 pub struct Broadcaster {
     plugin: Arc<Plugin>,
     instance: extism::Plugin,
+    /// Why the plug-in ended its station with `popamp_off_air`.
+    ended: Option<String>,
 }
 
 impl Broadcaster {
@@ -523,8 +527,13 @@ impl Broadcaster {
         if self.plugin.is_off() {
             return Err(format!("plug-in {} is off after failing {FAILURES_TO_STOP} times", self.plugin.manifest.id));
         }
-        match self.instance.call::<&[u8], &[u8]>(name, input) {
-            Ok(_) => {
+        OFF_AIR.with(|o| o.borrow_mut().take());
+        let answer = self.instance.call::<&[u8], &[u8]>(name, input).map(|_| ());
+        if let Some(why) = OFF_AIR.with(|o| o.borrow_mut().take()) {
+            self.ended.get_or_insert(why);
+        }
+        match answer {
+            Ok(()) => {
                 self.plugin.failures.store(0, Ordering::Relaxed);
                 Ok(())
             }
@@ -556,7 +565,7 @@ impl crate::broadcast::OnAir for Broadcaster {
     }
 
     fn off(&self) -> Option<String> {
-        self.plugin.stopped_because()
+        self.ended.clone().or_else(|| self.plugin.stopped_because())
     }
 }
 
@@ -595,6 +604,8 @@ thread_local! {
     /// The file the decoder called on this thread plays: the call runs on
     /// the caller's thread, so `popamp_input` finds it here.
     static INPUT: RefCell<Option<File>> = const { RefCell::new(None) };
+    /// Why the broadcast plug-in called on this thread ends its station.
+    static OFF_AIR: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 /// Runs `call` with `file` readable through `popamp_input`.
@@ -648,6 +659,16 @@ fn state_set(plugin: &mut CurrentPlugin, inputs: &[Val], _: &mut [Val], path: Us
     let path = path.get()?.lock().map_err(|_| extism::Error::msg("poisoned"))?.clone();
     let path = path.ok_or_else(|| extism::Error::msg("this plug-in has nowhere to keep a state"))?;
     popamp_core::config::write_atomic(&path, text.as_bytes())?;
+    Ok(())
+}
+
+/// `popamp_off_air`: why the station ends, kept for its [`Broadcaster`].
+fn off_air(plugin: &mut CurrentPlugin, inputs: &[Val], _: &mut [Val], broadcast: UserData<bool>) -> Result<(), extism::Error> {
+    if !*broadcast.get()?.lock().map_err(|_| extism::Error::msg("poisoned"))? {
+        return Err(extism::Error::msg("only a broadcast plug-in ends a station"));
+    }
+    let why: String = plugin.memory_get_val(&inputs[0])?;
+    OFF_AIR.with(|o| *o.borrow_mut() = Some(why));
     Ok(())
 }
 
@@ -1103,6 +1124,21 @@ default = "ffmpeg"
         assert_eq!(air.off(), None);
         let refusing = test_broadcast("refuse").broadcaster().unwrap().start();
         assert_eq!(refusing.unwrap_err(), "no server");
+    }
+
+    #[test]
+    fn a_broadcast_plugin_ends_its_station_and_stays_on() {
+        use crate::broadcast::OnAir;
+        let plugin = test_broadcast("hang-up");
+        let mut air = plugin.broadcaster().unwrap();
+        air.start().unwrap();
+        assert_eq!(air.off(), None);
+        air.feed(&Feed { rate: 8_000, music: vec![0.0; 2] }).unwrap();
+        assert_eq!(air.off(), Some("the server hung up".into()));
+        assert!(!plugin.is_off(), "ending a station is not a failure");
+        let source = test_plugin(&[], Duration::from_secs(5));
+        let mut instance = extism::Plugin::new_from_compiled(&source.compiled).unwrap();
+        assert!(instance.call::<&str, &str>("off_air", "").is_err(), "only a broadcast plug-in ends a station");
     }
 
     #[test]
