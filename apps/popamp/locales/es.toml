@@ -471,6 +471,10 @@ chooseCoverPicture = "Elegir una imagen de carátula"
 removePlugIn = "Quitar plugin"
 # Remove the plug-in {name}?\n\nIts folder is deleted:\n{folder}
 removePlugInAsk = "¿Quitar el plugin {name}?\n\nSe borrará su carpeta:\n{folder}"
+# Plug-in settings
+forgetPlugIn = "Ajustes del plugin"
+# Also delete the settings of {name}?\n\nIf you keep them, the plug-in finds them again when you install it next time.
+forgetPlugInAsk = "¿Borrar también los ajustes de {name}?\n\nSi los conserva, el plugin los encontrará cuando lo vuelva a instalar."
 # New playlist
 newPlaylist = "Nueva lista"
 # Playlist name:

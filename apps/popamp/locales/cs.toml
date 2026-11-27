@@ -471,6 +471,10 @@ chooseCoverPicture = "Vyberte obrázek obalu"
 removePlugIn = "Odebrat zásuvný modul"
 # Remove the plug-in {name}?\n\nIts folder is deleted:\n{folder}
 removePlugInAsk = "Odebrat zásuvný modul {name}?\n\nJeho složka bude smazána:\n{folder}"
+# Plug-in settings
+forgetPlugIn = "Nastavení zásuvného modulu"
+# Also delete the settings of {name}?\n\nIf you keep them, the plug-in finds them again when you install it next time.
+forgetPlugInAsk = "Smazat také nastavení modulu {name}?\n\nPokud je ponecháte, modul je najde, až ho znovu nainstalujete."
 # New playlist
 newPlaylist = "Nový playlist"
 # Playlist name:

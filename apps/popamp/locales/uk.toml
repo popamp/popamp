@@ -471,6 +471,10 @@ chooseCoverPicture = "Виберіть зображення обкладинки
 removePlugIn = "Вилучити плагін"
 # Remove the plug-in {name}?\n\nIts folder is deleted:\n{folder}
 removePlugInAsk = "Вилучити плагін {name}?\n\nЙого теку буде видалено:\n{folder}"
+# Plug-in settings
+forgetPlugIn = "Налаштування плагіна"
+# Also delete the settings of {name}?\n\nIf you keep them, the plug-in finds them again when you install it next time.
+forgetPlugInAsk = "Видалити й налаштування плагіна {name}?\n\nЯкщо їх залишити, плагін знайде їх, коли ви встановите його знову."
 # New playlist
 newPlaylist = "Новий плейлист"
 # Playlist name:

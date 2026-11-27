@@ -471,6 +471,10 @@ chooseCoverPicture = "Choisir une image de pochette"
 removePlugIn = "Retirer le plug-in"
 # Remove the plug-in {name}?\n\nIts folder is deleted:\n{folder}
 removePlugInAsk = "Retirer le plug-in {name} ?\n\nSon dossier sera supprimé :\n{folder}"
+# Plug-in settings
+forgetPlugIn = "Réglages du plug-in"
+# Also delete the settings of {name}?\n\nIf you keep them, the plug-in finds them again when you install it next time.
+forgetPlugInAsk = "Supprimer aussi les réglages de {name} ?\n\nSi vous les gardez, le plug-in les retrouvera à sa prochaine installation."
 # New playlist
 newPlaylist = "Nouvelle liste"
 # Playlist name:

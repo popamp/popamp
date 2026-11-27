@@ -123,6 +123,12 @@ pub enum DialogKind {
         id: Option<String>,
         name: String,
     },
+    /// After a plug-in is removed, asks whether its settings go too.
+    #[cfg(feature = "plugins")]
+    ForgetPlugin {
+        id: String,
+        name: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -141,7 +147,8 @@ pub enum Request {
     Entry { title: String, text: String, initial: String },
     List { title: String, column: String, rows: Vec<String> },
     Info { title: String, text: String },
-    Question { title: String, text: String },
+    /// Yes or no; `default_no` makes No the button Enter presses.
+    Question { title: String, text: String, default_no: bool },
 }
 
 /// Parses `m:ss`, `h:mm:ss` or plain seconds.

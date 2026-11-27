@@ -151,7 +151,7 @@ mod system {
     use windows::Win32::UI::WindowsAndMessaging::{
         DialogBoxIndirectParamW, EndDialog, GetDlgItemTextW, MessageBoxW, SendDlgItemMessageW, SetDlgItemTextW, DLGTEMPLATE, IDYES,
         LBN_DBLCLK, LB_ADDSTRING, LB_ERR, LB_GETCURSEL, LB_SETCURSEL, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_SETFOREGROUND,
-        MB_YESNO, WM_COMMAND, WM_INITDIALOG,
+        MB_DEFBUTTON1, MB_DEFBUTTON2, MB_YESNO, WM_COMMAND, WM_INITDIALOG,
     };
 
     /// Runs `req`; the chosen values, or none when cancelled.
@@ -173,8 +173,9 @@ mod system {
                 message(title, text, MB_OK | MB_ICONINFORMATION);
                 Ok(vec![])
             }
-            Request::Question { title, text } => {
-                Ok(if message(title, text, MB_YESNO | MB_ICONQUESTION) == IDYES { vec!["yes".into()] } else { vec![] })
+            Request::Question { title, text, default_no } => {
+                let default = if *default_no { MB_DEFBUTTON2 } else { MB_DEFBUTTON1 };
+                Ok(if message(title, text, MB_YESNO | MB_ICONQUESTION | default) == IDYES { vec!["yes".into()] } else { vec![] })
             }
         };
         shown.unwrap_or_else(|e| {

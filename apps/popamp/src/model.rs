@@ -1046,8 +1046,15 @@ impl Model {
             },
             #[cfg(feature = "plugins")]
             DialogKind::RemovePlugin { dir, name, .. } => Request::Question {
+                default_no: false,
                 title: tr!("dialog.removePlugIn").into(),
                 text: tr!("dialog.removePlugInAsk", name, folder = dir.display()),
+            },
+            #[cfg(feature = "plugins")]
+            DialogKind::ForgetPlugin { name, .. } => Request::Question {
+                default_no: true,
+                title: tr!("dialog.forgetPlugIn").into(),
+                text: tr!("dialog.forgetPlugInAsk", name),
             },
             DialogKind::NewPlaylist => {
                 Request::Entry { title: tr!("dialog.newPlaylist").into(), text: tr!("dialog.playlistName").into(), initial: String::new() }
@@ -1058,10 +1065,12 @@ impl Model {
                 initial: self.library.plain.get(*index).map_or(String::new(), |l| l.name.clone()),
             },
             DialogKind::DeletePlaylist { index } => Request::Question {
+                default_no: false,
                 title: tr!("dialog.deletePlaylist").into(),
                 text: tr!("dialog.deletePlaylistAsk", name = self.library.plain.get(*index).map_or("", |l| l.name.as_str())),
             },
             DialogKind::WriteCover { image, paths } => Request::Question {
+                default_no: false,
                 title: tr!("dialog.writeCover").into(),
                 text: {
                     let name = |p: &str| popamp_core::library::file_name(p).to_string();
@@ -1073,6 +1082,7 @@ impl Model {
                 },
             },
             DialogKind::DeleteSmart { index } => Request::Question {
+                default_no: false,
                 title: tr!("dialog.deleteSmartPlaylist").into(),
                 text: tr!(
                     "dialog.deleteSmartPlaylistAsk",
@@ -1080,6 +1090,7 @@ impl Model {
                 ),
             },
             DialogKind::ConfirmPhysicalRemove { paths } => Request::Question {
+                default_no: false,
                 title: tr!("dialog.deleteFiles").into(),
                 text: trn!(paths.len(), "dialog.deleteFilesAsk", files = paths.iter().take(10).cloned().collect::<Vec<_>>().join("\n")),
             },
@@ -1252,9 +1263,15 @@ impl Model {
             // The File info window takes the picture (app.rs).
             DialogKind::PickCover { .. } => {}
             #[cfg(feature = "plugins")]
-            DialogKind::RemovePlugin { dir, id, .. } => {
+            DialogKind::RemovePlugin { dir, id, name } => {
                 if first.as_deref() == Some("yes") {
-                    self.remove_plugin(&dir, id.as_deref());
+                    self.remove_plugin(&dir, id.as_deref(), &name);
+                }
+            }
+            #[cfg(feature = "plugins")]
+            DialogKind::ForgetPlugin { id, .. } => {
+                if first.as_deref() == Some("yes") {
+                    self.forget_plugin(&id);
                 }
             }
             DialogKind::WriteCover { image, paths } => {

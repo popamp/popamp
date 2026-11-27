@@ -63,7 +63,7 @@ impl Model {
     /// Deletes a plug-in's folder, one in the user's plug-ins folder and
     /// nowhere else, and takes back its permission, so a new copy asks
     /// again. Loads the plug-ins anew.
-    pub fn remove_plugin(&mut self, dir: &Path, id: Option<&str>) {
+    pub fn remove_plugin(&mut self, dir: &Path, id: Option<&str>, name: &str) {
         if dir.parent() != Some(self.paths.plugins_dir().as_path()) {
             log::warn!("not removing {}: not in the plug-ins folder", dir.display());
             return;
@@ -73,11 +73,21 @@ impl Model {
             self.flash(tr!("plugins.cannotRemove", e));
             return;
         }
-        if let Some(id) = id {
-            self.config.set_plugin_grant(id, "");
-        }
         self.plugins.removed.push(dir.to_path_buf());
         self.load_plugins();
+        if let Some(id) = id {
+            self.config.set_plugin_grant(id, "");
+            self.request_dialog(DialogKind::ForgetPlugin { id: id.to_string(), name: name.to_string() });
+        }
+    }
+
+    /// Deletes a removed plug-in's settings folder: its settings, grant
+    /// and limits.
+    pub fn forget_plugin(&mut self, id: &str) {
+        if let Err(e) = self.config.forget_plugin(id) {
+            log::warn!("cannot delete the settings of plug-in {id}: {e}");
+            self.flash(tr!("plugins.cannotRemove", e));
+        }
     }
 
     /// The visual plug-ins that are on, to open from the menu.
@@ -799,15 +809,37 @@ mod tests {
         assert_eq!(m.config.plugins().grant("yt"), "", "OK does not allow it again");
     }
 
+    /// Removes YT, answering the second question, about its settings.
+    fn remove_yt(forget: bool) -> Model {
+        let mut m = with_plugins(&[("yt", YT)], &[("yt", &grant_of(YT))]);
+        m.config.set_plugin_value("yt", "format", "worst");
+        m.config.save().unwrap();
+        m.request_dialog(DialogKind::RemovePlugin { dir: m.paths.plugins_dir().join("yt"), id: Some("yt".into()), name: "YT".into() });
+        answer_yes(&mut m);
+        let Some(UiReq::Dialog(kind, Request::Question { text, default_no, .. })) = m.ui.pop() else { panic!("no second question") };
+        assert!(text.starts_with("Also delete the settings of YT?") && default_no, "{text}");
+        m.on_dialog(crate::dialogs::DialogResult { kind, values: if forget { vec!["yes".into()] } else { vec![] } });
+        m
+    }
+
+    #[test]
+    fn a_removed_plugins_settings_go_only_when_the_user_says_so() {
+        let m = remove_yt(false);
+        assert_eq!(m.config.plugins().value("yt", "format"), Some("worst"), "kept for a new copy");
+        let m = remove_yt(true);
+        assert_eq!(m.config.plugins().value("yt", "format"), None);
+        assert!(!m.paths.config_dir.join("plugin-settings").join("yt").exists());
+    }
+
     #[test]
     fn a_folder_outside_the_users_plugins_folder_is_never_removed() {
         let mut m = with_plugins(&[], &[]);
         let elsewhere = m.paths.plugins_dir().parent().unwrap().join("elsewhere");
         std::fs::create_dir_all(&elsewhere).unwrap();
-        m.remove_plugin(&elsewhere, None);
+        m.remove_plugin(&elsewhere, None, "");
         assert!(elsewhere.exists());
         std::fs::create_dir_all(m.paths.plugins_dir()).unwrap();
-        m.remove_plugin(&m.paths.plugins_dir(), None);
+        m.remove_plugin(&m.paths.plugins_dir(), None, "");
         assert!(m.paths.plugins_dir().exists(), "nor the plug-ins folder itself");
     }
 
