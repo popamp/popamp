@@ -10,7 +10,7 @@ use popamp_audio::formats::Decoders;
 use popamp_audio::source::{Context, Sources};
 use popamp_audio::{Engine, EngineCmd, EngineEvent, EqSettings, PlayState, ReplayGainSettings, StreamInfo};
 use popamp_core::atf::Format;
-use popamp_core::config::{BarEdge, Config, Paths, Settings, DEFAULT_READ_AHEAD_MB};
+use popamp_core::config::{BarEdge, Config, Paths, Settings, DEFAULT_READ_AHEAD_MB, DEFAULT_STREAM_BUFFER_S};
 use popamp_core::eqf::{self, Preset};
 use popamp_core::history::{self, History, Played};
 use popamp_core::meta::TrackMeta;
@@ -368,6 +368,7 @@ impl Model {
             decoders: self.decoders.clone(),
             scanned: self.scanned.clone(),
             read_ahead_mb: NonZeroU32::new(self.settings().read_ahead_mb).unwrap_or(DEFAULT_READ_AHEAD_MB),
+            stream_buffer_s: NonZeroU32::new(self.settings().stream_buffer_s).unwrap_or(DEFAULT_STREAM_BUFFER_S),
         }
     }
 

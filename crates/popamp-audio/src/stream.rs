@@ -1,7 +1,9 @@
 //! HTTP / SHOUTcast / Icecast streams with inline ICY metadata.
 
+use crate::prefetch::Prefetch;
 use parking_lot::Mutex;
 use std::io::{self, Read};
+use std::num::NonZeroU32;
 use std::sync::Arc;
 use symphonia::core::io::{MediaSource, ReadOnlySource};
 
@@ -67,7 +69,8 @@ pub fn parse_stream_title(meta: &[u8]) -> Option<String> {
 pub type Opened = (Box<dyn MediaSource>, Option<&'static str>, StreamHeaders, TitleSlot);
 
 /// Connects to `url`. Returns a media source, an extension hint and headers.
-pub fn open(url: &str, proxy: &str) -> Result<Opened, String> {
+/// `buffer_s` seconds are gathered before it plays.
+pub fn open(url: &str, proxy: &str, buffer_s: NonZeroU32) -> Result<Opened, String> {
     let mut builder = ureq::AgentBuilder::new()
         .timeout_connect(std::time::Duration::from_secs(10))
         .timeout_read(std::time::Duration::from_secs(20))
@@ -106,8 +109,22 @@ pub fn open(url: &str, proxy: &str) -> Result<Opened, String> {
         }),
     };
     let title: TitleSlot = Arc::new(Mutex::new(None));
-    let reader = IcyReader { inner: resp.into_reader(), metaint, until_meta: metaint, title: title.clone() };
+    // Titles are read from the bytes as they play, not as they arrive.
+    let ahead = read_ahead(resp.into_reader(), headers.bitrate, buffer_s);
+    let reader = IcyReader { inner: ahead, metaint, until_meta: metaint, title: title.clone() };
     Ok((Box::new(ReadOnlySource::new(reader)), ext, headers, title))
+}
+
+/// Seconds read ahead at most (or two buffers, if more), filled when the
+/// server sends faster than it plays (many send a burst on connecting).
+const READ_AHEAD_S: usize = 30;
+/// Guessed when the server does not say its bitrate.
+const DEFAULT_KBPS: u32 = 128;
+
+fn read_ahead(inner: impl Read + Send + 'static, kbps: Option<u32>, buffer_s: NonZeroU32) -> Prefetch {
+    let bytes_per_s = kbps.unwrap_or(DEFAULT_KBPS).clamp(32, 1536) as usize * 1000 / 8;
+    let buffer_s = buffer_s.get() as usize;
+    Prefetch::spawn(inner, bytes_per_s * READ_AHEAD_S.max(2 * buffer_s), bytes_per_s * buffer_s)
 }
 
 /// An HTTP client for small downloads, through `proxy` when set.
@@ -171,5 +188,38 @@ mod tests {
         r.read_to_end(&mut out).unwrap();
         assert_eq!(out, b"abcdefghij");
         assert_eq!(title.lock().as_deref(), Some("X"));
+    }
+
+    /// A connection that sends `n` bytes, then stays silent.
+    struct Stalls(usize);
+
+    impl Read for Stalls {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.0 == 0 {
+                std::thread::park();
+                return Ok(0);
+            }
+            let n = buf.len().min(self.0);
+            self.0 -= n;
+            Ok(n)
+        }
+    }
+
+    /// Whether a stream that sent `sent` bytes starts playing.
+    fn plays_after(sent: usize, kbps: u32, buffer_s: u32) -> bool {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut ahead = read_ahead(Stalls(sent), Some(kbps), NonZeroU32::new(buffer_s).unwrap());
+            let _ = tx.send(ahead.read(&mut [0u8; 64]).is_ok());
+        });
+        rx.recv_timeout(std::time::Duration::from_millis(300)).unwrap_or(false)
+    }
+
+    #[test]
+    fn a_stream_plays_once_the_set_seconds_are_gathered() {
+        // 32 kbps is 4000 bytes a second.
+        assert!(!plays_after(3 * 4000 - 1, 32, 3));
+        assert!(plays_after(3 * 4000, 32, 3));
+        assert!(plays_after(4000, 32, 1));
     }
 }

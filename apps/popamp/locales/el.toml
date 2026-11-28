@@ -889,6 +889,8 @@ forgotMissing = ["Ξεχάστηκαν οι αναπαραγωγές και οι
   outputBufferMs = "Ενδιάμεση μνήμη εξόδου (ms)"
   # Read-ahead buffer (MB)
   readAheadMb = "Προσωρινή μνήμη προανάγνωσης (MB)"
+  # Stream buffer (s)
+  streamBufferS = "Προσωρινή μνήμη ροής (s)"
   # HTTP proxy
   httpProxy = "Διακομιστής μεσολάβησης HTTP"
   # MIDI SoundFont
@@ -913,6 +915,8 @@ forgotMissing = ["Ξεχάστηκαν οι αναπαραγωγές και οι
   scanEveryRange = "Σάρωση κάθε: 1 έως {max} λεπτά"
   # Read-ahead buffer: 1 to {max} MB
   readAheadRange = "Προσωρινή μνήμη προανάγνωσης: 1 έως {max} MB"
+  # Stream buffer: 1 to {max} seconds
+  streamBufferRange = "Προσωρινή μνήμη ροής: 1 έως {max} δευτερόλεπτα"
   # Title format: must not be empty
   titleFormatEmpty = "Μορφή τίτλου: δεν μπορεί να είναι κενή"
   # MIDI SoundFont: no such file (leave it empty for the system's)

@@ -889,6 +889,8 @@ forgotMissing = ["Dimenticati ascolti e voti di {n} file mancante.", "Dimenticat
   outputBufferMs = "Buffer di uscita (ms)"
   # Read-ahead buffer (MB)
   readAheadMb = "Buffer di lettura anticipata (MB)"
+  # Stream buffer (s)
+  streamBufferS = "Buffer dello stream (s)"
   # HTTP proxy
   httpProxy = "Proxy HTTP"
   # MIDI SoundFont
@@ -913,6 +915,8 @@ forgotMissing = ["Dimenticati ascolti e voti di {n} file mancante.", "Dimenticat
   scanEveryRange = "Analizza ogni: da 1 a {max} minuti"
   # Read-ahead buffer: 1 to {max} MB
   readAheadRange = "Buffer di lettura anticipata: da 1 a {max} MB"
+  # Stream buffer: 1 to {max} seconds
+  streamBufferRange = "Buffer dello stream: da 1 a {max} secondi"
   # Title format: must not be empty
   titleFormatEmpty = "Formato del titolo: non può essere vuoto"
   # MIDI SoundFont: no such file (leave it empty for the system's)

@@ -889,6 +889,8 @@ forgotMissing = ["Забуто прослуховування й оцінки {n
   outputBufferMs = "Буфер виводу (мс)"
   # Read-ahead buffer (MB)
   readAheadMb = "Буфер читання (МБ)"
+  # Stream buffer (s)
+  streamBufferS = "Буфер потоку (с)"
   # HTTP proxy
   httpProxy = "HTTP-проксі"
   # MIDI SoundFont
@@ -913,6 +915,8 @@ forgotMissing = ["Забуто прослуховування й оцінки {n
   scanEveryRange = "Сканувати кожні: від 1 до {max} хвилин"
   # Read-ahead buffer: 1 to {max} MB
   readAheadRange = "Буфер читання: від 1 до {max} МБ"
+  # Stream buffer: 1 to {max} seconds
+  streamBufferRange = "Буфер потоку: від 1 до {max} секунд"
   # Title format: must not be empty
   titleFormatEmpty = "Формат назви: не може бути порожнім"
   # MIDI SoundFont: no such file (leave it empty for the system's)

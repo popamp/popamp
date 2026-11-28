@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Internet radio no longer breaks off on a slow connection.** A stream
+  is now read ahead by a thread of its own; it starts playing once a few
+  seconds are gathered, and after a stall that used them up it gathers
+  them again instead of stuttering. How many seconds is set in
+  Preferences > Internet > Stream buffer (s): 2 by default, up to 60.
+
 - **A shaded equalizer pulls the playlist under it up** while the media
   library is docked beside them (as Arrange windows leaves it): the
   library, which stays put, held the playlist in place. A window now

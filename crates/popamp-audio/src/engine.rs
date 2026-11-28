@@ -1139,7 +1139,7 @@ pub(crate) fn open_playback(playback: Playback, location: &str, start_ms: u64, c
             Ok((Box::new(src), meta, None, None, start_ms))
         }
         Playback::Http(url) => {
-            let (src, ext, headers, title) = stream::open(&url, &cx.proxy)?;
+            let (src, ext, headers, title) = stream::open(&url, &cx.proxy, cx.stream_buffer_s)?;
             let (mut dec, mut meta) = Decoder::open_source(src, ext, false)?;
             dec.name_songs_in(title.clone());
             if meta.title.is_none() {
