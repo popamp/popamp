@@ -20,7 +20,7 @@ use crate::win_slot::WinSlot;
 use popamp_audio::PlayState;
 use popamp_core::config::BarEdge;
 use popamp_core::Command;
-use popamp_skin::layout::{Dim, Mode, Paint, Placement, Shape, WindowKey};
+use popamp_skin::layout::{Dim, Mode, Paint, Placement, Shape};
 use popamp_skin::textcfg::region_mask;
 use popamp_skin::CursorKind;
 use popamp_skin::{Bitmap, Picture};
@@ -867,7 +867,7 @@ impl App {
             }
             w.shape_sig = Some(sig);
             let mode = def.map(|d| d.mode(crate::bind::view(&self.model, k)));
-            let mask = shape.zip(mode).and_then(|(s, mode)| shape_mask(&self.model, k.def(), mode, s, w.size, scale));
+            let mask = shape.zip(mode).and_then(|(s, mode)| shape_mask(&self.model, k, mode, s, w.size, scale));
             if let Some(Err(e)) = w.window.top().map(|top| self.platform.set_shape(top, mask.as_ref(), size)) {
                 log::debug!("shape: {e}");
             }
@@ -2718,8 +2718,8 @@ fn menu_origin(at: (i32, i32), size: (i32, i32), monitor: Screen, flip: bool) ->
 }
 
 /// The pixels of a window `size` skin pixels big that `shape` shows.
-fn shape_mask(model: &Model, key: WindowKey, mode: &Mode, shape: &Shape, size: (i32, i32), scale: Scale) -> Option<Mask> {
-    let (w, h, skin) = (size.0, size.1, model.skin_of(key));
+fn shape_mask(model: &Model, key: WinSlot, mode: &Mode, shape: &Shape, size: (i32, i32), scale: Scale) -> Option<Mask> {
+    let (w, h, skin) = (size.0, size.1, model.skin_of(key.def()));
     match shape {
         Shape::Polygons(polys) => Some(Mask { w, h, on: region_mask(polys, w, h), scale }),
         Shape::Picture(Paint { picture: Picture::Svg(id), src, .. }) => {

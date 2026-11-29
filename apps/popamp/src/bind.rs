@@ -10,7 +10,8 @@ use popamp_core::text::format_duration_ms;
 use popamp_core::Command;
 use popamp_skin::layout::{Cond, Dim, Flag, MenuRef, Placement, Text, Value, View, WindowKey};
 
-pub fn flag(model: &Model, f: Flag) -> bool {
+/// Whether `f` holds for an element in window `key`.
+pub fn flag(model: &Model, key: WinSlot, f: Flag) -> bool {
     let s = model.settings();
     let sh = model.engine.shared();
     let state = sh.state();
@@ -31,14 +32,15 @@ pub fn flag(model: &Model, f: Flag) -> bool {
         Flag::DoubleSize => s.dsize,
         Flag::EqOn => s.use_eq,
         Flag::EqAutoload => s.autoload_eq,
+        Flag::Shaded => shaded(model, key),
     }
 }
 
-pub fn holds(model: &Model, c: Cond, width: i32) -> bool {
+pub fn holds(model: &Model, key: WinSlot, c: Cond, width: i32) -> bool {
     match c {
         Cond::Always => true,
-        Cond::If(f) => flag(model, f),
-        Cond::Unless(f) => !flag(model, f),
+        Cond::If(f) => flag(model, key, f),
+        Cond::Unless(f) => !flag(model, key, f),
         Cond::MinWidth(w) => width >= w,
     }
 }
@@ -450,7 +452,7 @@ mod tests {
         let mut m = Model::for_tests();
         assert!(!shown(&m, WinSlot::Library), "closed until asked for");
         m.exec(Command::ToggleLibraryWindow);
-        assert!(shown(&m, WinSlot::Library) && flag(&m, Flag::LibraryWindow));
+        assert!(shown(&m, WinSlot::Library) && flag(&m, WinSlot::Main, Flag::LibraryWindow));
         let start = window_size(&m, WinSlot::Library);
         assert!(resize(&mut m, WinSlot::Library, start, 30, 0, Dim::snap));
         assert_eq!(window_size(&m, WinSlot::Library), (start.0 + 25, start.1), "in the frame's steps");
@@ -459,9 +461,23 @@ mod tests {
     }
 
     #[test]
+    fn shaded_is_the_state_of_the_window_asking() {
+        let mut m = Model::for_tests();
+        m.settings_mut().pe_ws = true;
+        assert!(flag(&m, WinSlot::Playlist, Flag::Shaded), "the shaded playlist");
+        assert!(!flag(&m, WinSlot::Main, Flag::Shaded) && !flag(&m, WinSlot::Eq, Flag::Shaded), "not the others");
+        assert!(!flag(&m, WinSlot::Library, Flag::Shaded), "a window without a shade view never is");
+    }
+
+    #[test]
     fn stopped_player_shows_no_play_details() {
         let m = Model::for_tests();
-        assert!(flag(&m, Flag::Stopped) && !flag(&m, Flag::Seekable) && !flag(&m, Flag::Stereo) && !flag(&m, Flag::Mono));
+        assert!(
+            flag(&m, WinSlot::Main, Flag::Stopped)
+                && !flag(&m, WinSlot::Main, Flag::Seekable)
+                && !flag(&m, WinSlot::Main, Flag::Stereo)
+                && !flag(&m, WinSlot::Main, Flag::Mono)
+        );
         assert_eq!(text(&m, Text::Kbps), None);
         assert_eq!(text(&m, Text::ShortTime), None);
         assert_eq!(value(&m, Value::Position), None);

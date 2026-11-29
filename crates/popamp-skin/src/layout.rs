@@ -452,6 +452,9 @@ pub struct Title {
     pub letters: Look,
     /// How far from the bar's left and right ends its buttons reach.
     pub reach: [i32; 2],
+    /// Whether the bar has the window's name in its middle; a shade bar
+    /// has none, and its left fill runs on up to its right buttons.
+    pub named: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -576,6 +579,8 @@ pub enum Flag {
     DoubleSize,
     EqOn,
     EqAutoload,
+    /// The window the element is in shows its shade view.
+    Shaded,
 }
 
 /// A number the player shows and lets the user change.

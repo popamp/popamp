@@ -16,7 +16,7 @@ use popamp_audio::PlayState;
 use popamp_core::text::format_duration_ms;
 use popamp_core::Command;
 use popamp_skin::layout::{
-    Action, Align, Element, EmptyPress, Fill, Kind, Look, MenuRef, Mode, PopupItem, Slider, Text, Value, View, Wheel, WindowDef, WindowKey,
+    Action, Align, Element, EmptyPress, Fill, Kind, Look, MenuRef, Mode, PopupItem, Slider, Text, Value, View, Wheel, WindowDef,
 };
 use popamp_skin::sprites::{eq as e, Rect};
 use popamp_skin::{Bitmap, CursorKind, Sheet};
@@ -117,7 +117,7 @@ impl SkinWin {
         c.mode.elements.iter().enumerate().rev().find_map(|(i, el)| {
             let r = el.at.resolve(c.w, c.h);
             let on_shape = || el.hit.as_ref().is_none_or(|p| self.skin(model).opaque(p, x - r.x, y - r.y));
-            let takes = el.interactive() && bind::holds(model, el.show, c.w) && r.contains(x, y) && on_shape();
+            let takes = el.interactive() && bind::holds(model, self.key, el.show, c.w) && r.contains(x, y) && on_shape();
             takes.then_some(i)
         })
     }
@@ -440,7 +440,7 @@ impl SkinWin {
         let active = active || !model.settings().dim_inactive;
         let pressed = self.pressed_index(model);
         for (i, el) in c.mode.elements.iter().enumerate() {
-            if !bind::holds(model, el.show, c.w) {
+            if !bind::holds(model, self.key, el.show, c.w) {
                 continue;
             }
             let r = el.at.resolve(c.w, c.h);
@@ -448,7 +448,7 @@ impl SkinWin {
             let skin = self.skin(model);
             match &el.kind {
                 Kind::Image { look, fill, lit } => {
-                    let on = lit.is_some_and(|f| bind::flag(model, f));
+                    let on = lit.is_some_and(|f| bind::flag(model, self.key, f));
                     if let Some(p) = look.pick(on, false, active) {
                         draw_paint(b, skin, p, r, *fill);
                     }
@@ -459,7 +459,7 @@ impl SkinWin {
                     }
                 }
                 Kind::Toggle { look, flag, .. } => {
-                    if let Some(p) = look.pick(bind::flag(model, *flag), held, active) {
+                    if let Some(p) = look.pick(bind::flag(model, self.key, *flag), held, active) {
                         draw_paint(b, skin, p, r, Fill::Once);
                     }
                 }
@@ -843,15 +843,15 @@ fn thumb_offset(s: &Slider, r: Rect, v: i64, min: i64, max: i64) -> i32 {
 /// a window shown at `shown`: its images, and the list, vis and EQ graph,
 /// which paint all of their rectangle. The images are drawn on black and on
 /// white: a pixel they cover comes out (nearly) the same on both.
-pub fn image_mask(model: &Model, key: WindowKey, mode: &Mode, size: (i32, i32), drawn: Scale, shown: Scale) -> Mask {
+pub fn image_mask(model: &Model, key: WinSlot, mode: &Mode, size: (i32, i32), drawn: Scale, shown: Scale) -> Mask {
     let (w, h) = size;
     let paint = |bg: u32| {
         let mut bitmap = Bitmap::new(drawn.px(w), drawn.px(h), bg);
         let mut b = Canvas::new(&mut bitmap, drawn);
-        for el in mode.elements.iter().filter(|el| bind::holds(model, el.show, w)) {
+        for el in mode.elements.iter().filter(|el| bind::holds(model, key, el.show, w)) {
             let r = el.at.resolve(w, h);
             match &el.kind {
-                Kind::Image { look: Look { normal: Some(p), .. }, fill, .. } => draw_paint(&mut b, model.skin_of(key), *p, r, *fill),
+                Kind::Image { look: Look { normal: Some(p), .. }, fill, .. } => draw_paint(&mut b, model.skin_of(key.def()), *p, r, *fill),
                 Kind::List | Kind::Library { .. } | Kind::Vis | Kind::EqGraph => b.fill(r.x, r.y, r.w, r.h, 0x808080),
                 _ => {}
             }
@@ -930,6 +930,7 @@ pub(crate) fn run(key: WinSlot, model: &mut Model, c: Command) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use popamp_skin::layout::WindowKey;
 
     #[test]
     fn a_skin_without_a_plugin_frame_has_the_built_in_skin_draw_it() {
@@ -974,7 +975,7 @@ mod tests {
         assert_eq!(at(&m, 180, 27), C::SongName);
         assert_eq!(at(&m, 50, 97), C::Normal);
         m.settings_mut().windowshade = true;
-        assert_eq!(at(&m, 9, 5), C::MMenu);
+        assert_eq!(at(&m, 9, 5), C::MainMenu, "the same button on the shade bar");
         assert_eq!(at(&m, 100, 5), C::WSNormal);
     }
 
@@ -1068,7 +1069,7 @@ mod tests {
         m.skin = popamp_skin::vector::load(&files, None).unwrap();
         let mode = &m.skin.layout.window(WindowKey::Main).unwrap().normal;
         let x2 = Scale::new(200, popamp_core::config::Scaling::Sharp);
-        let mask = image_mask(&m, WindowKey::Main, mode, (40, 20), x2, x2);
+        let mask = image_mask(&m, WinSlot::Main, mode, (40, 20), x2, x2);
         assert_eq!((mask.w, mask.h), (80, 40), "drawn at screen size");
         let on = |x: i32, y: i32| mask.on[(y * mask.w + x) as usize];
         assert!(on(20, 20) && on(60, 20), "the middles of both tiles");

@@ -114,6 +114,7 @@ named!(
         Flag::DoubleSize,
         Flag::EqOn,
         Flag::EqAutoload,
+        Flag::Shaded,
     ]
 );
 named!(

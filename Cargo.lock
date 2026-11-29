@@ -3189,7 +3189,7 @@ dependencies = [
 [[package]]
 name = "popamp-skin-default"
 version = "1.0.0"
-source = "git+https://github.com/popamp/popamp-skin-default?branch=plugin-frame#11532fd7f8df76eb381b6883b95e81c635c7b977"
+source = "git+https://github.com/popamp/popamp-skin-default?branch=plugin-frame#5a620184f1cbf3951316315a734ba326bd3c9ef3"
 
 [[package]]
 name = "popamp-visual"

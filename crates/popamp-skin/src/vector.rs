@@ -32,7 +32,16 @@ pub(crate) fn load_onto(base: Skin, files: &HashMap<String, Vec<u8>>, colors: Op
     check_head(text)?;
     let file: SkinFile = toml::from_str(text).map_err(|e| at(text, e.span(), e.message()))?;
     let palette = Palette::read(&file.colors, colors).map_err(|(span, msg)| at(text, Some(span), &msg))?;
-    let mut build = Builder { text, files, skin: base, svg_ids: HashMap::new(), bars: HashMap::new(), css: palette.css(), palette };
+    let mut build = Builder {
+        text,
+        files,
+        skin: base,
+        svg_ids: HashMap::new(),
+        bars: HashMap::new(),
+        shade_bars: HashMap::new(),
+        css: palette.css(),
+        palette,
+    };
     build.skin.name = file.meta.name.clone();
     build.skin.color_sets = build.palette.sets.clone();
     build.skin.color_set = build.palette.chosen;
@@ -45,6 +54,7 @@ pub(crate) fn load_onto(base: Skin, files: &HashMap<String, Vec<u8>>, colors: Op
     build.shapes(&file.shapes)?;
     build.texts(&file)?;
     build.bars(&file.bars)?;
+    build.shade_bars(&file.shade_bars)?;
     for w in &file.windows {
         build.window(w)?;
     }
@@ -110,6 +120,9 @@ struct SkinFile {
     /// Title bars, by name, for the windows to show.
     #[serde(default)]
     bars: HashMap<String, Spanned<BarFile>>,
+    /// The bars shaded windows are, by name.
+    #[serde(default)]
+    shade_bars: HashMap<String, Spanned<ShadeBarFile>>,
     playlist: Option<PlaylistFile>,
     vis: Option<VisFile>,
     #[serde(default, rename = "window")]
@@ -166,6 +179,20 @@ struct BarFile {
     right_fill: Option<PairFile>,
     right_buttons: Option<PairFile>,
     right: Option<PairFile>,
+}
+
+/// A shaded window's bar: its pieces from left to right, and what it shows.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShadeBarFile {
+    height: i32,
+    left: Option<PairFile>,
+    left_buttons: Option<PairFile>,
+    fill: Option<PairFile>,
+    right_buttons: Option<PairFile>,
+    right: Option<PairFile>,
+    #[serde(default, rename = "element")]
+    elements: Vec<Spanned<ElementFile>>,
 }
 
 /// The end of the title bar a button is placed from.
@@ -242,6 +269,10 @@ struct WindowFile {
     shade: Option<ModeFile>,
     /// The main window as a bar, which the user can switch to.
     bar: Option<Spanned<ModeFile>>,
+    /// The buttons on the window's title bar and shade bar, placed from
+    /// their corners.
+    #[serde(default, rename = "bar_button")]
+    bar_buttons: Vec<Spanned<ElementFile>>,
 }
 
 #[derive(Deserialize)]
@@ -250,7 +281,8 @@ struct ModeFile {
     /// The screen edge a bar is at by default; for `[window.bar]` only.
     edge: Option<Spanned<N<BarEdge>>>,
     size: [i32; 2],
-    /// Makes the window resizable in these steps.
+    /// Makes the window resizable in these steps; a step of 0 keeps that
+    /// side fixed.
     resize_step: Option<[i32; 2]>,
     cursor: Option<N<CursorKind>>,
     /// A picture whose opaque part is the visible window.
@@ -260,6 +292,8 @@ struct ModeFile {
     see_through: bool,
     /// The title bar along the top, one of `[bars]`, by name.
     title_bar: Option<Spanned<String>>,
+    /// The bar a shaded window is, one of `[shade_bars]`, by name.
+    shade_bar: Option<Spanned<String>>,
     /// A picture of the window's name for its title bar.
     title_letters: Option<PairFile>,
     #[serde(default, rename = "element")]
@@ -297,6 +331,8 @@ struct ElementFile {
     track: Option<Spanned<FramesFile>>,
     thumb: Option<LookFile>,
     thumb_len: Option<i32>,
+    /// Thumbs for the lower, middle and upper third of the range.
+    thumb_thirds: Option<[Spanned<PaintFile>; 3]>,
     live: Option<bool>,
     reset: Option<i64>,
     wheel_step: Option<i64>,
@@ -350,6 +386,7 @@ impl ElementFile {
             ("track", self.track.is_some()),
             ("thumb", self.thumb.is_some()),
             ("thumb_len", self.thumb_len.is_some()),
+            ("thumb_thirds", self.thumb_thirds.is_some()),
             ("live", self.live.is_some()),
             ("reset", self.reset.is_some()),
             ("wheel_step", self.wheel_step.is_some()),
@@ -375,9 +412,23 @@ const KINDS: &[(&str, &[&str])] = &[
     ("button", &["normal", "pressed", "inactive", "click", "shift", "ctrl", "press", "menu_press", "menu_release", "corner", "gap"]),
     (
         "toggle",
-        &["normal", "pressed", "on", "on_pressed", "flag", "click", "shift", "ctrl", "press", "menu_press", "menu_release", "corner"],
+        &[
+            "normal",
+            "pressed",
+            "on",
+            "on_pressed",
+            "flag",
+            "click",
+            "shift",
+            "ctrl",
+            "press",
+            "menu_press",
+            "menu_release",
+            "corner",
+            "gap",
+        ],
     ),
-    ("slider", &["value", "vertical", "track", "thumb", "thumb_len", "live", "reset", "wheel_step", "detent"]),
+    ("slider", &["value", "vertical", "track", "thumb", "thumb_len", "thumb_thirds", "live", "reset", "wheel_step", "detent"]),
     ("text", &["text"]),
     ("marquee", &["area", "double"]),
     ("clock", &["align", "font_size"]),
@@ -504,6 +555,8 @@ struct Builder<'a> {
     svg_ids: HashMap<String, u16>,
     /// The file's title bars, by name, and their heights.
     bars: HashMap<String, (Title, i32)>,
+    /// The file's shade bars, by name: the bar, its height and its elements.
+    shade_bars: HashMap<String, (Title, i32, Vec<Element>)>,
     palette: Palette,
     /// The colour set as a style sheet for the pictures.
     css: Option<String>,
@@ -639,7 +692,9 @@ impl Builder<'_> {
             classic.ok_or(format!("{name}: there is no classic window to add a bar to"))?.bar = bar;
             return Ok(());
         };
-        let mut normal = self.mode(normal)?;
+        self.check_bar_buttons(w)?;
+        let buttons = &w.bar_buttons;
+        let mut normal = self.mode(normal, ViewOf::Normal, buttons)?;
         let placement = w.placement.map_or(Placement::Free, |p| p.0);
         if let Placement::Bar(_) = placement {
             if w.key.0 != WindowKey::Main {
@@ -651,7 +706,7 @@ impl Builder<'_> {
             key: w.key.0,
             placement,
             normal,
-            shade: w.shade.as_ref().map(|m| self.mode(m)).transpose()?,
+            shade: w.shade.as_ref().map(|m| self.mode(m, ViewOf::Shade, buttons)).transpose()?,
             bar,
             empty_press: w.empty_press.map_or(EmptyPress::Move, |e| e.0),
             wheel: match w.wheel_scrolls_list {
@@ -701,25 +756,51 @@ impl Builder<'_> {
             return fail("this window is always a bar by its `placement`; describe the bar in `normal`");
         }
         let edge = b.get_ref().edge.as_ref().map_or(BarEdge::Bottom, |e| e.get_ref().0);
-        Ok(Bar { edge, mode: spanning_the_screen(self.view(b.get_ref())?) })
+        Ok(Bar { edge, mode: spanning_the_screen(self.view(b.get_ref(), ViewOf::Bar, &[])?) })
+    }
+
+    /// Each bar button has a `corner`, and some view has a bar to show it.
+    fn check_bar_buttons(&self, w: &WindowFile) -> Result<(), String> {
+        let Some(first) = w.bar_buttons.first() else { return Ok(()) };
+        if let Some(b) = w.bar_buttons.iter().find(|b| b.get_ref().corner.is_none()) {
+            return Err(at(self.text, Some(b.span()), "a bar button needs a `corner`: the end of the bar it is placed from"));
+        }
+        let barred = |m: &Option<ModeFile>| m.as_ref().is_some_and(|m| m.title_bar.is_some() || m.shade_bar.is_some());
+        if !barred(&w.normal) && !barred(&w.shade) {
+            return Err(at(self.text, Some(first.span()), "bar buttons go on a `title_bar` or `shade_bar`, and the window has neither"));
+        }
+        Ok(())
     }
 
     /// A normal or shade mode, which has no screen edge.
-    fn mode(&mut self, m: &ModeFile) -> Result<Mode, String> {
+    fn mode(&mut self, m: &ModeFile, of: ViewOf, buttons: &[Spanned<ElementFile>]) -> Result<Mode, String> {
         match &m.edge {
             Some(e) => Err(at(self.text, Some(e.span()), "`edge` is for `[window.bar]` only")),
-            None => self.view(m),
+            None => self.view(m, of, buttons),
         }
     }
 
-    fn view(&mut self, m: &ModeFile) -> Result<Mode, String> {
+    /// A view's elements: its bar and what the bar shows, the view's own,
+    /// then the window's bar buttons on the bar.
+    fn view(&mut self, m: &ModeFile, of: ViewOf, buttons: &[Spanned<ElementFile>]) -> Result<Mode, String> {
+        // A step of 0 keeps that side as it is.
         let dim = |i: usize| match m.resize_step {
-            Some(step) => Dim::Free { min: m.size[i], step: step[i] },
-            None => Dim::Fixed(m.size[i]),
+            Some(step) if step[i] > 0 => Dim::Free { min: m.size[i], step: step[i] },
+            _ => Dim::Fixed(m.size[i]),
         };
-        let mut elements: Vec<Element> = m.elements.iter().map(|e| self.element(e)).collect::<Result<_, _>>()?;
-        if let Some(bar) = self.title_bar(m)? {
-            elements.insert(0, bar);
+        let bar = self.view_bar(m, of, buttons)?;
+        let barred = bar.is_some();
+        let mut elements = bar.unwrap_or_default();
+        for e in &m.elements {
+            if e.get_ref().corner.is_some() {
+                return Err(at(self.text, Some(e.span()), "`corner` is for `[[window.bar_button]]`, the buttons on the window's bars"));
+            }
+            elements.push(self.element(e)?);
+        }
+        if barred {
+            for b in buttons {
+                elements.push(self.element(b)?);
+            }
         }
         let shape = match (self.paint(m.shape.as_ref()).map_err(|e| at(self.text, e.span, &e.msg))?, m.see_through) {
             (Some(_), true) => return Err(at(self.text, m.shape.as_ref().map(|s| s.span()), "use `shape` or `see_through`, not both")),
@@ -791,7 +872,13 @@ impl Builder<'_> {
         let value = f.value.ok_or("a slider needs a `value`")?.0;
         let vertical = f.vertical.unwrap_or(false);
         let thumb = self.thumb(f)?;
-        let thumb_size = thumb.normal.map_or(0, |p| if vertical { p.src.h } else { p.src.w });
+        let thumb_thirds = match &f.thumb_thirds {
+            Some([a, b, c]) if f.thumb.is_none() => Some([self.paint_of(a)?, self.paint_of(b)?, self.paint_of(c)?]),
+            Some(_) => return Err("give a slider `thumb` or `thumb_thirds`, not both".into()),
+            None => None,
+        };
+        let sized = thumb.normal.or(thumb_thirds.map(|t| t[0]));
+        let thumb_size = sized.map_or(0, |p| if vertical { p.src.h } else { p.src.w });
         let track = match &f.track {
             Some(t) => Some(self.frames(t)?),
             None => None,
@@ -806,7 +893,7 @@ impl Builder<'_> {
             reset: f.reset,
             wheel: f.wheel_step.unwrap_or(0),
             detent: f.detent.unwrap_or(0),
-            thumb_thirds: None,
+            thumb_thirds,
         })
     }
 
@@ -828,6 +915,7 @@ impl Builder<'_> {
                 right_fill: pair(&f.right_fill)?,
                 right_buttons: pair(&f.right_buttons)?,
                 right: pair(&f.right)?,
+                named: true,
                 ..Title::default()
             };
             self.bars.insert(name.clone(), (title, f.height));
@@ -835,39 +923,75 @@ impl Builder<'_> {
         Ok(())
     }
 
-    /// The mode's title bar as its first element, across its top: the
-    /// shared bar it names, with its own letters and its buttons' reach.
-    fn title_bar(&mut self, m: &ModeFile) -> Result<Option<Element>, String> {
-        let cornered = || m.elements.iter().find(|e| e.get_ref().corner.is_some());
-        let Some(name) = &m.title_bar else {
-            if let Some(e) = cornered() {
-                return Err(at(self.text, Some(e.span()), "`corner` places a button on the window's `title_bar`, and it has none"));
+    fn shade_bars(&mut self, bars: &HashMap<String, Spanned<ShadeBarFile>>) -> Result<(), String> {
+        for (name, b) in bars {
+            let f = b.get_ref();
+            let fail = |x: Fault| at(self.text, x.span.or(Some(b.span())), &x.msg);
+            if f.height <= 0 {
+                return Err(fail("a bar's `height` is above 0".into()));
             }
-            if m.title_letters.is_some() {
-                return Err(at(self.text, None, "`title_letters` go with a `title_bar`"));
+            let mut pair = |p: &Option<PairFile>| self.pair(p.as_ref()).map_err(fail);
+            let bar = Title {
+                left: pair(&f.left)?,
+                left_buttons: pair(&f.left_buttons)?,
+                left_fill: pair(&f.fill)?,
+                right_buttons: pair(&f.right_buttons)?,
+                right: pair(&f.right)?,
+                ..Title::default()
+            };
+            let mut elements = Vec::new();
+            for e in &f.elements {
+                if e.get_ref().corner.is_some() {
+                    return Err(at(self.text, Some(e.span()), "`corner` is for `[[window.bar_button]]`, the buttons on the window's bars"));
+                }
+                elements.push(self.element(e)?);
             }
-            return Ok(None);
+            self.shade_bars.insert(name.clone(), (bar, f.height, elements));
+        }
+        Ok(())
+    }
+
+    /// The bar a view shows across its top, with what a shade bar shows on
+    /// it, and as far from its ends as the window's bar buttons reach: a
+    /// normal view's title bar with the window's name, or a shade view's
+    /// shade bar.
+    fn view_bar(&mut self, m: &ModeFile, of: ViewOf, buttons: &[Spanned<ElementFile>]) -> Result<Option<Vec<Element>>, String> {
+        let fail = |span: Option<std::ops::Range<usize>>, msg: &str| Err(at(self.text, span, msg));
+        if m.title_letters.is_some() && m.title_bar.is_none() {
+            return fail(None, "`title_letters` go with a `title_bar`");
+        }
+        let (mut bar, height, shown) = match (of, &m.title_bar, &m.shade_bar) {
+            (_, None, None) => return Ok(None),
+            (ViewOf::Normal, Some(name), None) => {
+                let Some(&(mut bar, height)) = self.bars.get(name.get_ref()) else {
+                    return fail(Some(name.span()), &unknown("bar", "bars", name.get_ref(), self.bars.keys()));
+                };
+                bar.letters = self.pair(m.title_letters.as_ref()).map_err(|x| at(self.text, x.span, &x.msg))?;
+                (bar, height, Vec::new())
+            }
+            (ViewOf::Shade, None, Some(name)) => {
+                let Some((bar, height, shown)) = self.shade_bars.get(name.get_ref()).cloned() else {
+                    return fail(Some(name.span()), &unknown("shade bar", "shade_bars", name.get_ref(), self.shade_bars.keys()));
+                };
+                (bar, height, shown)
+            }
+            (_, Some(name), None) => return fail(Some(name.span()), "`title_bar` is for `[window.normal]`"),
+            (_, None, Some(name)) => return fail(Some(name.span()), "`shade_bar` is for `[window.shade]`"),
+            (_, Some(name), Some(_)) => return fail(Some(name.span()), "a view shows a `title_bar` or a `shade_bar`, not both"),
         };
-        let Some(&(mut title, height)) = self.bars.get(name.get_ref()) else {
-            let mut names: Vec<_> = self.bars.keys().map(String::as_str).collect();
-            names.sort();
-            let known =
-                if names.is_empty() { "the skin has no `[bars]`".into() } else { format!("it can be one of: {}", names.join(", ")) };
-            return Err(at(self.text, Some(name.span()), &format!("unknown bar `{}`; {known}", name.get_ref())));
-        };
-        title.letters = self.pair(m.title_letters.as_ref()).map_err(|x| at(self.text, x.span, &x.msg))?;
-        for e in &m.elements {
-            let f = e.get_ref();
+        for b in buttons {
+            let f = b.get_ref();
             if let (Some(corner), Some([x, _, w, _])) = (f.corner, f.rect) {
                 // The gap on the bar's inner side of the button: its right
                 // one at the left corner, its left one at the right.
                 let inner = f.gap.map_or(0, |g| g.sides()[1 - corner as usize]);
-                let end = &mut title.reach[corner as usize];
+                let end = &mut bar.reach[corner as usize];
                 *end = (*end).max(x + w + inner);
             }
         }
         let at = Place { left: Pos::Start(0), top: Pos::Start(0), right: Pos::End(0), bottom: Pos::Start(height) };
-        Ok(Some(Element { at, kind: Kind::Title(Box::new(title)), show: Cond::Always, cursor: None, tip: None, menu: None, hit: None }))
+        let bar = Element { at, kind: Kind::Title(Box::new(bar)), show: Cond::Always, cursor: None, tip: None, menu: None, hit: None };
+        Ok(Some(std::iter::once(bar).chain(shown).collect()))
     }
 
     fn pair(&mut self, p: Option<&PairFile>) -> Result<Look, Fault> {
@@ -900,6 +1024,10 @@ impl Builder<'_> {
         })
     }
 
+    fn paint_of(&mut self, p: &Spanned<PaintFile>) -> Result<Paint, Fault> {
+        Ok(self.paint(Some(p))?.expect("a picture"))
+    }
+
     fn paint(&mut self, p: Option<&Spanned<PaintFile>>) -> Result<Option<Paint>, Fault> {
         let Some(p) = p else { return Ok(None) };
         let (file, area, offset) = match p.get_ref() {
@@ -925,6 +1053,24 @@ impl Builder<'_> {
         };
         let (w, h) = self.skin.svgs.size(id).unwrap_or_default();
         Ok((id, (w.ceil() as i32, h.ceil() as i32)))
+    }
+}
+
+/// Which view of its window a mode is: what bars it may show.
+#[derive(Clone, Copy)]
+enum ViewOf {
+    Normal,
+    Shade,
+    Bar,
+}
+
+/// `unknown bar `x`; it can be one of: a, b`.
+fn unknown<'a>(what: &str, table: &str, name: &str, known: impl Iterator<Item = &'a String>) -> String {
+    let mut names: Vec<_> = known.map(String::as_str).collect();
+    names.sort();
+    match names.is_empty() {
+        true => format!("unknown {what} `{name}`; the skin has no `[{table}]`"),
+        false => format!("unknown {what} `{name}`; it can be one of: {}", names.join(", ")),
     }
 }
 
@@ -1537,33 +1683,129 @@ edges = [4, 14, \"end-4\", \"end-4\"]
     }
 
     #[test]
-    fn buttons_are_placed_from_a_corner_of_the_title_bar_and_widen_its_button_field() {
+    fn bar_buttons_are_placed_from_a_corner_of_the_bar_and_widen_its_button_field() {
         let button = |corner: &str, rect: &str| {
-            format!("\n[[window.normal.element]]\ntype = \"button\"\ncorner = \"{corner}\"\nrect = {rect}\nclick = \"close-window\"\n")
+            format!("\n[[window.bar_button]]\ntype = \"button\"\ncorner = \"{corner}\"\nrect = {rect}\nclick = \"close-window\"\n")
         };
-        let mode = [button("right", "[2, 3, 9, 9]"), button("right", "[12, 3, 9, 9]"), button("left", "[1, 2, 6, 10]")].concat();
-        let s = barred("", &mode).unwrap();
+        let buttons = [button("right", "[2, 3, 9, 9]"), button("right", "[12, 3, 9, 9]"), button("left", "[1, 2, 6, 10]")].concat();
+        let s = barred("", &buttons).unwrap();
         let (_, t) = plugin_title(&s);
         assert_eq!(t.reach, [7, 21], "as far as the farthest button from each end");
-        let gapped = mode
+        let gapped = buttons
             .replace("rect = [12, 3, 9, 9]", "rect = [12, 3, 9, 9]\ngap = [4, 1]")
             .replace("rect = [1, 2, 6, 10]", "rect = [1, 2, 6, 10]\ngap = 3");
         assert_eq!(plugin_title(&barred("", &gapped).unwrap()).1.reach, [10, 25], "with the gap on the bar's inner side of each");
         assert!(barred("", &gapped.replace("gap = 3", "gap = -3")).is_err());
-        let loose = "\n[[window.normal.element]]\ntype = \"button\"\nrect = [1, 2, 6, 10]\ngap = 3\nclick = \"close-window\"\n";
-        assert!(barred("", loose).err().unwrap().contains("`corner`"), "a gap only beside a corner button");
-        let places: Vec<_> =
-            s.layout.window(WindowKey::Plugin).unwrap().normal.elements[1..4].iter().map(|e| e.at.resolve(100, 60)).collect();
+        let elements = &s.layout.window(WindowKey::Plugin).unwrap().normal.elements;
+        assert!(matches!(elements[1].kind, Kind::Content), "the view's own elements before the bar buttons");
+        let places: Vec<_> = elements[2..5].iter().map(|e| e.at.resolve(100, 60)).collect();
         assert_eq!(
             places,
             [Rect { x: 89, y: 3, w: 9, h: 9 }, Rect { x: 79, y: 3, w: 9, h: 9 }, Rect { x: 1, y: 2, w: 6, h: 10 }],
-            "the right corner's buttons counted from the window's right end"
+            "the right corner's buttons counted from the window's right end, on top of the rest"
         );
         assert!(barred("", &button("right", "[-1, 3, 9, 9]")).is_err(), "no button past the bar's end");
         let edged = button("left", "[1, 2, 6, 10]").replace("rect = [1, 2, 6, 10]", "edges = [1, 2, 7, 12]");
-        assert!(barred("", &edged).is_err(), "a corner button has a rect");
+        assert!(barred("", &edged).is_err(), "a bar button has a rect");
+        let cornerless = button("left", "[1, 2, 6, 10]").replace("corner = \"left\"\n", "");
+        assert!(barred("", &cornerless).err().unwrap().contains("needs a `corner`"));
+        let in_view = "\n[[window.normal.element]]\ntype = \"button\"\ncorner = \"left\"\nrect = [1, 2, 6, 10]\nclick = \"close-window\"\n";
+        assert!(barred("", in_view).err().unwrap().contains("`[[window.bar_button]]`"), "a corner only for a bar button");
+        let loose = "\n[[window.normal.element]]\ntype = \"button\"\nrect = [1, 2, 6, 10]\ngap = 3\nclick = \"close-window\"\n";
+        assert!(barred("", loose).err().unwrap().contains("`corner`"), "a gap only beside a corner button");
         let bare = skin(&format!("{HEAD}[[window]]\nkey = \"plugin\"\nnormal.size = [100, 60]\n{}", button("left", "[1, 2, 6, 10]")));
-        assert!(bare.err().unwrap().contains("title_bar"), "a corner needs a bar");
+        assert!(bare.err().unwrap().contains("title_bar"), "bar buttons need a bar");
+    }
+
+    #[test]
+    fn a_shade_view_may_keep_its_height_and_a_slider_may_have_a_thumb_by_third() {
+        let thirds = "\n[[shade_bars.slim.element]]\ntype = \"slider\"\nvalue = \"volume\"\nrect = [60, 4, 97, 7]\n\
+            thumb_thirds = [{ file = \"play.svg\", area = [0, 0, 3, 7] }, { file = \"play.svg\", area = [3, 0, 3, 7] }, \
+            { file = \"play.svg\", area = [6, 0, 3, 7] }]\n";
+        let text = shaded_text("").replacen("\n[[window]]", &format!("{thirds}\n[[window]]"), 1);
+        let text = text.replacen("size = [275, 14]", "size = [275, 14]\nresize_step = [25, 0]", 1);
+        let s = skin(&text).unwrap();
+        let shade = s.layout.window(WindowKey::Main).unwrap().shade.clone().unwrap();
+        assert_eq!((shade.width, shade.height), (Dim::Free { min: 275, step: 25 }, Dim::Fixed(14)), "a step of 0 keeps that side");
+        let Some(Kind::Slider(slider)) = shade.elements.iter().map(|e| &e.kind).find(|k| matches!(k, Kind::Slider(_))) else {
+            panic!("the slider")
+        };
+        assert_eq!(slider.thumb_thirds.map(|t| t.map(|p| p.src.x)), Some([0, 3, 6]));
+        assert_eq!(slider.thumb_len, 3, "as long as its thumbs");
+        let both = text.replacen("thumb_thirds", "thumb = { normal = \"play.svg\" }\nthumb_thirds", 1);
+        assert!(skin(&both).err().unwrap().contains("not both"));
+    }
+
+    /// A main window with a title bar and a shade bar, and `extra` added.
+    fn shaded_main(extra: &str) -> Result<Skin, String> {
+        skin(&shaded_text(extra))
+    }
+
+    fn shaded_text(extra: &str) -> String {
+        let pic = |x: i32| format!("{{ normal = {{ file = \"play.svg\", area = [{x}, 0, 4, 14] }} }}");
+        format!(
+            "{HEAD}
+[bars.thin]
+height = 14
+
+[shade_bars.slim]
+height = 14
+left = {}
+fill = {}
+right = {}
+
+[[shade_bars.slim.element]]
+type = \"text\"
+text = \"short-time\"
+edges = [\"center-12\", 4, \"center+13\", 10]
+
+[[window]]
+key = \"main\"
+
+[window.normal]
+size = [275, 116]
+title_bar = \"thin\"
+
+[window.shade]
+size = [275, 14]
+shade_bar = \"slim\"
+
+[[window.bar_button]]
+type = \"toggle\"
+corner = \"right\"
+rect = [12, 3, 9, 9]
+gap = [4, 0]
+flag = \"shaded\"
+normal = {{ file = \"play.svg\", area = [0, 0, 9, 9] }}
+on = {{ file = \"play.svg\", area = [9, 0, 9, 9] }}
+click = \"toggle-windowshade\"
+{extra}",
+            pic(0),
+            pic(4),
+            pic(8)
+        )
+    }
+
+    #[test]
+    fn a_shaded_window_is_its_shade_bar_with_the_same_bar_buttons() {
+        let s = shaded_main("").unwrap();
+        let main = s.layout.window(WindowKey::Main).unwrap();
+        let shade = main.shade.as_ref().unwrap();
+        let Kind::Title(bar) = &shade.elements[0].kind else { panic!("the shade bar first") };
+        assert!(!bar.named, "a shade bar has no name in it");
+        assert_eq!([bar.left, bar.left_fill, bar.right].map(|l| l.normal.map(|p| p.src.x)), [Some(0), Some(4), Some(8)]);
+        assert_eq!(bar.reach, [0, 25], "the window's bar buttons widen its field too");
+        assert!(matches!(shade.elements[1].kind, Kind::Text(Text::ShortTime)), "then what the shade bar shows");
+        assert_eq!(shade.elements[1].at.resolve(275, 14), Rect { x: 125, y: 4, w: 25, h: 6 });
+        let toggles = |m: &Mode| m.elements.iter().filter(|e| matches!(e.kind, Kind::Toggle { flag: Flag::Shaded, .. })).count();
+        assert_eq!((toggles(&main.normal), toggles(shade)), (1, 1), "one button on both bars");
+        let Kind::Title(title) = &main.normal.elements[0].kind else { panic!("the title bar first") };
+        assert!(title.named && title.reach == [0, 25]);
+        let fault = |from: &str, to: &str| skin(&shaded_text("").replacen(from, to, 1)).err().unwrap_or_default();
+        assert!(fault("shade_bar = \"slim\"", "shade_bar = \"fat\"").contains("unknown shade bar `fat`; it can be one of: slim"));
+        assert!(fault("title_bar = \"thin\"", "shade_bar = \"slim\"").contains("`shade_bar` is for `[window.shade]`"));
+        assert!(fault("shade_bar = \"slim\"", "title_bar = \"thin\"").contains("`title_bar` is for `[window.normal]`"));
+        assert!(fault("text = \"short-time\"", "text = \"short-time\"\ncorner = \"left\"").contains("`[[window.bar_button]]`"));
     }
 
     #[test]

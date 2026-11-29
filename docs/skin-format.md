@@ -170,33 +170,89 @@ right_buttons = { normal = { file = "bar.svg", area = [21, 0, 4, 14] } }
 right = { normal = { file = "bar.svg", area = [25, 0, 6, 14] } }
 ```
 
-A window shows a bar across its top, as high as the bar, under its
-elements, and brings its own name: a picture of it in `title_letters`, or
-else the player writes it as `[title]` says.
+A window's normal view shows a title bar across its top, as high as the
+bar, under its elements, and brings its own name: a picture of it in
+`title_letters`, or else the player writes it as `[title]` says.
 
 ```toml
 [window.normal]
 size = [275, 116]
 title_bar = "title"
 title_letters = { normal = "main/name.svg", inactive = "main/name-dull.svg" }   # optional
-
-[[window.normal.element]]
-type = "button"
-corner = "right"             # placed from the bar's right end
-rect = [2, 3, 9, 9]          # 2 from the end to the button's right side
-gap = [4, 0]                 # optional room beside it: left, right (or one number for both)
-click = "close-window"
 ```
 
-The bar has no buttons of its own: they are the window's `button` and
-`toggle` elements with a `corner`. Their `rect` is placed from that end
-of the bar: its first number is the distance from the bar's end to the
-button's side nearest it. A button's `gap` is room it keeps beside it, in
-pixels; on the side toward the bar's middle it counts as the button's.
-The farthest a corner's buttons and their gaps reach is where the title
-keeps away from, and the button field there covers what the corner's
-picture does not, so a gap shows the field between the button and the
-fill.
+## `[shade_bars]`: shaded windows
+
+A shaded window is its shade bar, described once and named by the
+window's shade view. Its pieces are a title bar's ends without the title:
+`left`, `left_buttons`, `fill` (repeated from the left buttons to the
+right ones), `right_buttons` and `right`. Its elements are what the
+shaded window shows, placed in the bar like any element, from its left
+end, its right end (`"end-20"`) or its middle (`"center-12"`):
+
+```toml
+[shade_bars.main]
+height = 14
+left = { normal = { file = "shade.svg", area = [0, 0, 2, 14] } }
+fill = { normal = { file = "shade.svg", area = [2, 0, 8, 14] } }
+right = { normal = { file = "shade.svg", area = [10, 0, 2, 14] } }
+
+[[shade_bars.main.element]]
+type = "drag"
+edges = [0, 0, "end", 14]
+double = "toggle-windowshade"
+
+[[shade_bars.main.element]]
+type = "text"
+text = "short-time"
+edges = ["center-12", 4, "center+13", 10]
+
+[[window]]
+key = "main"
+
+[window.shade]
+size = [275, 14]
+shade_bar = "main"
+```
+
+A shade view may add elements of its own after the bar's. `title_bar`
+goes in `[window.normal]` only and `shade_bar` in `[window.shade]` only.
+
+## Bar buttons
+
+A bar has no buttons of its own: they are the window's, in
+`[[window.bar_button]]`, each a `button` or `toggle` with a `corner`, and
+they show on the window's title bar and on its shade bar, at the same
+place, over the rest:
+
+```toml
+[[window.bar_button]]
+type = "toggle"
+corner = "right"             # placed from the bar's right end
+rect = [12, 3, 9, 9]         # 12 from the end to the button's right side
+gap = [4, 0]                 # optional room beside it: left, right (or one number for both)
+flag = "shaded"              # Shade, and Unshade while the window is shaded
+normal = { file = "buttons.svg", area = [0, 0, 9, 9] }
+on = { file = "buttons.svg", area = [9, 0, 9, 9] }
+click = "toggle-windowshade"
+
+[[window.bar_button]]
+type = "button"
+corner = "right"
+rect = [2, 3, 9, 9]
+normal = { file = "buttons.svg", area = [18, 0, 9, 9] }
+click = "exit"
+```
+
+A bar button's `rect` is placed from its corner's end of the bar: its
+first number is the distance from the bar's end to the button's side
+nearest it. Its `gap` is room it keeps beside it, in pixels; on the side
+toward the bar's middle it counts as the button's. The farthest a
+corner's buttons and their gaps reach is where the title keeps away from,
+and the button field there covers what the corner's picture does not, so
+a gap shows the field between the button and the fill. A button only for
+one view says so with `show = "shaded"` or `hide = "shaded"`. `corner` is
+for bar buttons only.
 
 ## `[playlist]`
 
@@ -281,7 +337,8 @@ wheel_volume = 8             # volume change per mouse wheel step
 
 [window.normal]
 size = [275, 116]
-# resize_step = [25, 29]     # makes the window resizable in these steps
+# resize_step = [25, 29]     # makes the window resizable in these steps;
+                             # a step of 0 keeps that side fixed
 cursor = "normal"            # the default mouse cursor (see Words)
 shape = "shape.svg"          # optional window shape, stretched over the window
 # see_through = true         # or: the window shows only where its images,
@@ -336,7 +393,7 @@ its close button does). A plug-in window has no shade view and is no
 bar. In a skin without a `plugin` window, classic skins included, the
 player's built-in skin draws the plug-in windows, with its own pictures
 and letters, whatever skin the player wears. The `plugin` window,
-`[bars]` and `corner` come with Popamp 1.3.0; a skin that has them sets
+`[bars]`, `[shade_bars]` and bar buttons come with Popamp 1.3.0; a skin that has them sets
 `min_popamp = "1.3.0"`.
 
 `[window.shade]` describes the shade mode the same way. Elements are drawn
@@ -416,9 +473,9 @@ hit = "play.svg"       # only the round part is the button
 |---|---|---|
 | `image` | A picture | `normal`, `on` (while `lit` holds), `inactive` (window not focused), `fill` (`once` or `tile`), `lit` |
 | `drag` | Moves the window | `double` (command on double click) |
-| `button` | A push button | `normal`, `pressed`, `inactive`, what it does, `corner` (`left` or `right`: its `rect` is placed from that end of the title bar, see `[bars]`) and `gap` |
-| `toggle` | A button showing a state | `normal`, `pressed`, `on`, `on_pressed`, `flag`, what it does, `corner` and `gap` |
-| `slider` | A slider | `value`, `vertical`, `track`, `thumb`, `thumb_len`, `live`, `reset`, `wheel_step`, `detent` |
+| `button` | A push button | `normal`, `pressed`, `inactive`, what it does, and on the window's bars `corner` and `gap` (see Bar buttons) |
+| `toggle` | A button showing a state | `normal`, `pressed`, `on`, `on_pressed`, `flag`, what it does, and on the window's bars `corner` and `gap` |
+| `slider` | A slider | `value`, `vertical`, `track`, `thumb` or `thumb_thirds` (three thumbs, for the lower, middle and upper third of the range), `thumb_len`, `live`, `reset`, `wheel_step`, `detent` |
 | `text` | A text | `text` |
 | `marquee` | The scrolling song title | `area` (the text's place inside the element; all of it when left out), `double` |
 | `clock` | The play time | `align` (`left`, `center` or `right`: where a `[clock]` font's time sits across the element; `left` when left out), `font_size` |
@@ -492,7 +549,7 @@ A wrong word is reported with the list of right ones.
 - **Player states** (`flag`, `lit`, `show`, `hide`): `playing`, `paused`,
   `stopped`, `seekable`, `stereo`, `mono`, `shuffle`, `repeat`,
   `eq-window`, `playlist-window`, `library-window`, `always-on-top`, `double-size`, `eq-on`,
-  `eq-autoload`.
+  `eq-autoload`, `shaded` (the window the element is in is shaded).
 - **Values:** `volume`, `balance`, `position`, `preamp`, `eq-band-1` to
   `eq-band-10`.
 - **Texts:** `kbps`, `khz`, `short-time`, `title`, `playlist-time`,
