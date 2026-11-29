@@ -121,8 +121,8 @@ are taken from a system font that has them.
 
 ## `[title]`: window names
 
-How the player writes a window's name in a `title` element's title (a
-plug-in window's, say): in a font, like `[text]`, or with a picture of letters
+How the player writes a window's name on its title bar (a plug-in
+window's, say): in a font, like `[text]`, or with a picture of letters
 laid out as the classic `text` sheet (5 by 6 cells, letters only, on a
 transparent ground):
 
@@ -136,21 +136,63 @@ or `font` (optional), `size` and `color` as in `[text]`. A name with a
 character the letters lack, and a skin without `[title]`, are written in
 the playlist's font.
 
-A title bar in a `title` element, the corners and the fills with two
-rules, the title's edges as the gap between the rules and the name:
+## `[bars]`: title bars
+
+A title bar is described once and the windows show it by its name; a skin
+whose windows have bars of two heights describes two. Its pieces, from
+left to right, each as wide as its picture, with `normal` and `inactive`
+(the window unfocused) pictures:
+
+- `left` and `right`: the corners at the bar's ends;
+- `left_buttons` and `right_buttons`: the button fields, laid beside the
+  corners under the window's corner buttons where these reach past the
+  corner. Leave them out and the fills go on under the buttons;
+- `left_fill` and `right_fill`: repeated up to the title;
+- `title_left` and `title_right`: the title's edges;
+- `title_back`: repeated under the window's name.
+
+The title is the window's name, as wide as the name; the title's block
+(its edges and the name) is centred in the bar, kept clear of the corners
+and their buttons and cut to the room between them. A piece left out is
+not drawn. Two rules along a bar, the title's edges the gap between the
+rules and the name:
 
 ```toml
-[[window.normal.element]]
-type = "title"
-edges = [0, 0, "end", 14]
+[bars.title]
+height = 14
 left = { normal = { file = "bar.svg", area = [0, 0, 9, 14] }, inactive = { file = "bar.svg", area = [0, 15, 9, 14] } }
 left_fill = { normal = { file = "bar.svg", area = [9, 0, 8, 14] } }
 title_left = { normal = { file = "bar.svg", area = [17, 0, 3, 14] } }
 title_back = { normal = { file = "bar.svg", area = [20, 0, 1, 14] } }
 title_right = { normal = { file = "bar.svg", area = [17, 0, 3, 14] } }
 right_fill = { normal = { file = "bar.svg", area = [9, 0, 8, 14] } }
-right = { normal = { file = "bar.svg", area = [21, 0, 25, 14] } }
+right_buttons = { normal = { file = "bar.svg", area = [21, 0, 4, 14] } }
+right = { normal = { file = "bar.svg", area = [25, 0, 6, 14] } }
 ```
+
+A window shows a bar across its top, as high as the bar, under its
+elements, and brings its own name: a picture of it in `title_letters`, or
+else the player writes it as `[title]` says.
+
+```toml
+[window.normal]
+size = [275, 116]
+title_bar = "title"
+title_letters = { normal = "main/name.svg", inactive = "main/name-dull.svg" }   # optional
+
+[[window.normal.element]]
+type = "button"
+corner = "right"             # placed from the bar's right end
+rect = [2, 3, 9, 9]          # 2 from the end to the button's right side
+click = "close-window"
+```
+
+The bar has no buttons of its own: they are the window's `button` and
+`toggle` elements with a `corner`. Their `rect` is placed from that end
+of the bar: its first number is the distance from the bar's end to the
+button's side nearest it. The farthest a corner's buttons reach is where
+the title keeps away from, and the button field there covers what the
+corner's picture does not.
 
 ## `[playlist]`
 
@@ -283,14 +325,14 @@ does; the player draws it every frame while its visualizer moves.
 
 The `plugin` window is the frame of every plug-in window: a plug-in's
 panel and a visualizer's picture are shown in its one `content` element,
-and its `title` element (or `window-title` text) shows the panel's
+and its title bar (or `window-title` text) shows the panel's
 title or the visualizer's name. A button with `click = "close-window"`
 closes the window it is in (in the main window it leaves the player, as
 its close button does). A plug-in window has no shade view and is no
 bar. In a skin without a `plugin` window, classic skins included, the
 player's built-in skin draws the plug-in windows, with its own pictures
-and letters, whatever skin the player wears. The `plugin` window and
-the `title` element come with Popamp 1.3.0; a skin that has them sets
+and letters, whatever skin the player wears. The `plugin` window,
+`[bars]` and `corner` come with Popamp 1.3.0; a skin that has them sets
 `min_popamp = "1.3.0"`.
 
 `[window.shade]` describes the shade mode the same way. Elements are drawn
@@ -370,11 +412,10 @@ hit = "play.svg"       # only the round part is the button
 |---|---|---|
 | `image` | A picture | `normal`, `on` (while `lit` holds), `inactive` (window not focused), `fill` (`once` or `tile`), `lit` |
 | `drag` | Moves the window | `double` (command on double click) |
-| `button` | A push button | `normal`, `pressed`, `inactive`, and what it does |
-| `toggle` | A button showing a state | `normal`, `pressed`, `on`, `on_pressed`, `flag`, and what it does |
+| `button` | A push button | `normal`, `pressed`, `inactive`, what it does, and `corner` (`left` or `right`: its `rect` is placed from that end of the title bar, see `[bars]`) |
+| `toggle` | A button showing a state | `normal`, `pressed`, `on`, `on_pressed`, `flag`, what it does, and `corner` |
 | `slider` | A slider | `value`, `vertical`, `track`, `thumb`, `thumb_len`, `live`, `reset`, `wheel_step`, `detent` |
 | `text` | A text | `text` |
-| `title` | A window's title bar with its name, in seven pieces from left to right: `left` (the corner at its left end), `left_fill` (repeated up to the title), `title_left` (the title's left edge), the title, `title_right`, `right_fill` and `right` (the corner at its right end). Each piece is as wide as its picture and takes `normal` and `inactive`; a piece left out is not drawn. The title is the `letters` picture of the name, or else the name written as `[title]` says, as wide as the name, over `title_back` repeated under it. The title's block (its edges and the title) is centred in the element, kept clear of the corners and cut to the room between them | `left`, `left_fill`, `title_left`, `title_back`, `title_right`, `right_fill`, `right`, `letters` |
 | `marquee` | The scrolling song title | `area` (the text's place inside the element; all of it when left out), `double` |
 | `clock` | The play time | `align` (`left`, `center` or `right`: where a `[clock]` font's time sits across the element; `left` when left out), `font_size` |
 | `vis` | Spectrum analyzer or oscilloscope | |

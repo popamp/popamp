@@ -431,22 +431,27 @@ pub enum Kind {
     Title(Box<Title>),
 }
 
-/// A window's title bar in seven pieces, left to right, each with an
+/// A window's title bar in nine pieces, left to right, each with an
 /// inactive look; every piece is as wide as its picture. The corners
 /// sit at the bar's ends and the title in its middle, between its two
-/// edges; the fills are repeated across the rest. The title is `letters`,
-/// a picture of the name, or else the name written in the skin's title
-/// font, with `back` repeated under it.
+/// edges; the fills are repeated across the rest. Where the buttons at a
+/// corner reach past it, that end's button field is repeated under them.
+/// The title is `letters`, a picture of the name, or else the name written
+/// in the skin's title font, with `back` repeated under it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Title {
     pub left: Look,
+    pub left_buttons: Look,
     pub left_fill: Look,
     pub title_left: Look,
     pub back: Look,
     pub title_right: Look,
     pub right_fill: Look,
+    pub right_buttons: Look,
     pub right: Look,
     pub letters: Look,
+    /// How far from the bar's left and right ends its buttons reach.
+    pub reach: [i32; 2],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

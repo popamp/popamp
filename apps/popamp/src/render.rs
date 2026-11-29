@@ -49,8 +49,9 @@ pub fn draw_paint(b: &mut Canvas, skin: &Skin, p: Paint, r: Rect, fill: Fill) {
     }
 }
 
-/// A window's title bar, its seven pieces across `area` (the title
-/// element): the corners at its ends, the title in the middle between its
+/// A window's title bar, its nine pieces across `area` (the title
+/// element): the corners at its ends, the button fields beside them where
+/// the buttons reach past the corners, the title in the middle between its
 /// two edges, and the fills between. The title is as wide as the title's
 /// picture of letters, or else `name` written in the skin's title font
 /// (the playlist's when it has none), with its back tiled under it.
@@ -63,14 +64,18 @@ pub fn title(b: &mut Canvas, skin: &Skin, fonts: &mut Fonts, area: Rect, name: O
         (None, Some(name)) => title_width(b, skin, fonts, name),
         (None, None) => 0,
     };
-    let spans = bar_spans(area, [width(&t.left), width(&t.title_left), inner, width(&t.title_right), width(&t.right)]);
+    let end = |corner: &Look, field: &Look, reach: i32| BarEnd { corner: width(corner), reach, field: pick(field).is_some() };
+    let ends = [end(&t.left, &t.left_buttons, t.reach[0]), end(&t.right, &t.right_buttons, t.reach[1])];
+    let spans = bar_spans(area, ends, [width(&t.title_left), inner, width(&t.title_right)]);
     let pieces = [
         (&t.left, Fill::Once),
+        (&t.left_buttons, Fill::Tile),
         (&t.left_fill, Fill::Tile),
         (&t.title_left, Fill::Once),
         (&t.back, Fill::Tile),
         (&t.title_right, Fill::Once),
         (&t.right_fill, Fill::Tile),
+        (&t.right_buttons, Fill::Tile),
         (&t.right, Fill::Once),
     ];
     for ((look, fill), r) in pieces.into_iter().zip(spans) {
@@ -79,30 +84,59 @@ pub fn title(b: &mut Canvas, skin: &Skin, fonts: &mut Fonts, area: Rect, name: O
         }
     }
     match (letters, name) {
-        (Some(p), _) => draw_paint(b, skin, p, spans[3], Fill::Once),
-        (None, Some(name)) => write_title(b, skin, fonts, spans[3], name, active),
+        (Some(p), _) => draw_paint(b, skin, p, spans[4], Fill::Once),
+        (None, Some(name)) => write_title(b, skin, fonts, spans[4], name, active),
         (None, None) => {}
     }
 }
 
-/// Where a title bar's seven pieces go in `area`, from the widths of its
-/// corners, the title's edges and the title: the title's block centred in
-/// the bar but clear of the corners, and cut to the room between them.
-fn bar_spans(area: Rect, [left, title_left, inner, title_right, right]: [i32; 5]) -> [Rect; 7] {
+/// One end of a title bar: its corner's width, how far from the end the
+/// buttons there reach, and whether it has a button field to lay under
+/// them past the corner; without one the fill goes on under them.
+#[derive(Clone, Copy)]
+struct BarEnd {
+    corner: i32,
+    reach: i32,
+    field: bool,
+}
+
+impl BarEnd {
+    /// How far from the end the title keeps away.
+    fn clear(self) -> i32 {
+        self.corner.max(self.reach)
+    }
+
+    /// How far from the end the fill starts.
+    fn fill_from(self) -> i32 {
+        if self.field {
+            self.clear()
+        } else {
+            self.corner
+        }
+    }
+}
+
+/// Where a title bar's nine pieces go in `area`, from its two ends and the
+/// widths of the title's edges and the title: the title's block centred in
+/// the bar but clear of the corners and their buttons, and cut to the room
+/// between them.
+fn bar_spans(area: Rect, [l, r]: [BarEnd; 2], [title_left, inner, title_right]: [i32; 3]) -> [Rect; 9] {
     let end = area.x + area.w;
-    let inner = inner.min((area.w - left - right - title_left - title_right).max(0));
+    let (from, to) = (area.x + l.clear(), end - r.clear());
+    let inner = inner.min((to - from - title_left - title_right).max(0));
     let block = title_left + inner + title_right;
-    let from = area.x + left;
-    let x = (area.x + (area.w - block) / 2).min(end - right - block).max(from);
+    let x = (area.x + (area.w - block) / 2).min(to - block).max(from);
     let span = |x0: i32, x1: i32| Rect { x: x0, w: (x1 - x0).max(0), ..area };
     [
-        span(area.x, from),
-        span(from, x),
+        span(area.x, area.x + l.corner),
+        span(area.x + l.corner, area.x + l.fill_from()),
+        span(area.x + l.fill_from(), x),
         span(x, x + title_left),
         span(x + title_left, x + title_left + inner),
         span(x + title_left + inner, x + block),
-        span(x + block, end - right),
-        span(end - right, end),
+        span(x + block, end - r.fill_from()),
+        span(end - r.fill_from(), end - r.corner),
+        span(end - r.corner, end),
     ]
 }
 
@@ -261,24 +295,49 @@ pub fn time_digits(b: &mut Canvas, skin: &Skin, secs: Option<u64>, negative: boo
 mod tests {
     use super::*;
 
+    fn ends(left: i32, right: i32) -> [BarEnd; 2] {
+        [BarEnd { corner: left, reach: 0, field: true }, BarEnd { corner: right, reach: 0, field: true }]
+    }
+
+    fn xs(spans: [Rect; 9]) -> [(i32, i32); 9] {
+        spans.map(|r| (r.x, r.w))
+    }
+
     #[test]
     fn a_title_bar_centres_its_title_between_its_edges_and_fills_up_to_its_corners() {
         let area = Rect { x: 10, y: 0, w: 100, h: 14 };
-        let xs = |spans: [Rect; 7]| spans.map(|r| (r.x, r.w));
         assert_eq!(
-            xs(bar_spans(area, [6, 3, 20, 4, 25])),
-            [(10, 6), (16, 30), (46, 3), (49, 20), (69, 4), (73, 12), (85, 25)],
+            xs(bar_spans(area, ends(6, 25), [3, 20, 4])),
+            [(10, 6), (16, 0), (16, 30), (46, 3), (49, 20), (69, 4), (73, 12), (85, 0), (85, 25)],
             "the title's block, 27 wide, centred in the bar"
         );
         assert_eq!(
-            xs(bar_spans(area, [6, 3, 90, 4, 25])),
-            [(10, 6), (16, 0), (16, 3), (19, 62), (81, 4), (85, 0), (85, 25)],
+            xs(bar_spans(area, ends(6, 25), [3, 90, 4])),
+            [(10, 6), (16, 0), (16, 0), (16, 3), (19, 62), (81, 4), (85, 0), (85, 0), (85, 25)],
             "a long title is cut to the room between the corners"
         );
         assert_eq!(
-            xs(bar_spans(area, [6, 3, 10, 4, 70])),
-            [(10, 6), (16, 7), (23, 3), (26, 10), (36, 4), (40, 0), (40, 70)],
+            xs(bar_spans(area, ends(6, 70), [3, 10, 4])),
+            [(10, 6), (16, 0), (16, 7), (23, 3), (26, 10), (36, 4), (40, 0), (40, 0), (40, 70)],
             "with a wide corner the title keeps clear of it"
+        );
+    }
+
+    #[test]
+    fn buttons_past_a_corner_get_its_button_field_under_them_and_the_title_keeps_clear() {
+        let area = Rect { x: 0, y: 0, w: 100, h: 14 };
+        let [left, right] = ends(6, 10);
+        let fielded = [BarEnd { reach: 4, ..left }, BarEnd { reach: 40, ..right }];
+        assert_eq!(
+            xs(bar_spans(area, fielded, [2, 30, 2])),
+            [(0, 6), (6, 0), (6, 20), (26, 2), (28, 30), (58, 2), (60, 0), (60, 30), (90, 10)],
+            "a button inside its corner needs no field; the right one's 30 past the corner, the title pushed left"
+        );
+        let bare = [left, BarEnd { reach: 40, field: false, ..right }];
+        assert_eq!(
+            xs(bar_spans(area, bare, [2, 30, 2]))[6..],
+            [(60, 30), (90, 0), (90, 10)],
+            "without a field picture the fill goes on under the buttons"
         );
     }
 
