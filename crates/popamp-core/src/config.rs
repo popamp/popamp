@@ -129,6 +129,11 @@ pub const MAX_RESCAN_MINUTES: u32 = 24 * 60;
 /// How far ahead a played file is read, in megabytes.
 pub const DEFAULT_READ_AHEAD_MB: std::num::NonZeroU32 = std::num::NonZeroU32::new(2).unwrap();
 pub const MAX_READ_AHEAD_MB: u32 = 1024;
+
+/// Seconds of an internet stream gathered before it plays, and again
+/// after the connection stalled long enough to use them up.
+pub const DEFAULT_STREAM_BUFFER_S: std::num::NonZeroU32 = std::num::NonZeroU32::new(2).unwrap();
+pub const MAX_STREAM_BUFFER_S: u32 = 60;
 /// The window sizes offered, in percent.
 pub const ZOOMS: [i32; 7] = [100, 125, 150, 175, 200, 250, 300];
 
@@ -227,6 +232,9 @@ settings! {
     /// How far ahead a played file is read, so a busy disk does not
     /// break the sound.
     read_ahead_mb: u32 = DEFAULT_READ_AHEAD_MB.get(),
+    /// Seconds of internet radio gathered ahead, so a slow connection
+    /// does not break the sound.
+    stream_buffer_s: u32 = DEFAULT_STREAM_BUFFER_S.get(),
     fade_ms: u32 = 1000,
     /// How long one track fades into the next, 0 = gapless.
     crossfade_ms: u32 = 0,
@@ -361,6 +369,7 @@ impl Settings {
         self.sa = self.sa.clamp(0, 2);
         self.buffer_ms = self.buffer_ms.clamp(40, 2000);
         self.read_ahead_mb = self.read_ahead_mb.clamp(1, MAX_READ_AHEAD_MB);
+        self.stream_buffer_s = self.stream_buffer_s.clamp(1, MAX_STREAM_BUFFER_S);
         self.crossfade_ms = self.crossfade_ms.min(10_000);
         self.listen_percent = self.listen_percent.clamp(50, 100) / 5 * 5;
         self.ml_rescan_minutes = self.ml_rescan_minutes.clamp(1, MAX_RESCAN_MINUTES);
