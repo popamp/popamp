@@ -41,10 +41,18 @@ pub enum WindowKey {
     Playlist,
     /// The media library.
     Library,
+    /// The frame of every plug-in window, a panel's or a visualizer's;
+    /// there may be many such windows, and none of them is in [`ALL`].
+    ///
+    /// [`ALL`]: WindowKey::ALL
+    Plugin,
 }
 
 impl WindowKey {
+    /// The player's own windows, one of each.
     pub const ALL: [WindowKey; 4] = [WindowKey::Main, WindowKey::Eq, WindowKey::Playlist, WindowKey::Library];
+    /// Every window a skin describes.
+    pub const DESCRIBED: [WindowKey; 5] = [WindowKey::Main, WindowKey::Eq, WindowKey::Playlist, WindowKey::Library, WindowKey::Plugin];
 
     /// The key's place in [`WindowKey::ALL`].
     pub fn index(self) -> usize {
@@ -417,6 +425,8 @@ pub enum Kind {
     },
     /// Resizes the window.
     Resize,
+    /// Where a plug-in window shows its panel or its visualizer.
+    Content,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -570,6 +580,8 @@ pub enum Text {
     LibraryTitle,
     /// How many tracks the media library shows, or how its scan goes.
     LibraryStatus,
+    /// The name of a plug-in window: its panel's title or its visualizer's.
+    WindowTitle,
 }
 
 /// A menu the player builds.

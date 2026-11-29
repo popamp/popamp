@@ -1367,6 +1367,8 @@ impl Model {
                 self.quit = true;
                 self.ui.push(UiReq::Quit);
             }
+            // Translated by the window the element is in.
+            C::CloseWindow => {}
             C::Play => self.play(),
             C::Pause => self.pause_toggle(),
             C::PlayPause => match self.state() {

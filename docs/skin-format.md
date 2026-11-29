@@ -193,7 +193,7 @@ Colour sets came in Popamp 1.0.0, so a skin with them sets
 
 ```toml
 [[window]]
-key = "main"                 # main, eq, playlist or library
+key = "main"                 # main, eq, playlist, library or plugin
 placement = "free"           # free (moves the docked group), docked,
                              # bar-top or bar-bottom (main window only)
 empty_press = "move"         # nothing, move or move-if-easy
@@ -247,6 +247,17 @@ The library has no shade mode. It can be maximized over its monitor:
 `drag` element without a `double` of its own does the same. The window
 may carry a visualizer (`vis`) and the transport, as the main window
 does; the player draws it every frame while its visualizer moves.
+
+The `plugin` window is the frame of every plug-in window: a plug-in's
+panel and a visualizer's picture are shown in its one `content` element,
+and its `window-title` text is the panel's title or the visualizer's
+name. A button with `click = "close-window"` closes the window it is in
+(in the main window it leaves the player, as its close button does). A
+plug-in window has no shade view and is no bar. A skin without a
+`plugin` window gets one made of its playlist's frame: its corners,
+sides and bottom without the buttons, the name in the top, a close
+button and the resize grip. The `plugin` window comes with the release
+after Popamp 1.3.0; a skin that has one sets `min_popamp` to it.
 
 `[window.shade]` describes the shade mode the same way. Elements are drawn
 in the order they are listed; the mouse goes to the last one under it.
@@ -338,6 +349,7 @@ hit = "play.svg"       # only the round part is the button
 | `library` | The media library's content: views, search, artists, albums, track table and buttons, in the playlist's font and `[playlist]` colours, with a scroll bar for each list | `thumb` |
 | `popup` | A button opening a column of picture buttons | `item` (each with `normal`, `pressed` and what it does), `bar`, `above` |
 | `resize` | Resizes the window | |
+| `content` | Where a plug-in window shows its panel or visualizer; once, in the `plugin` window only | |
 
 What a button does is one of:
 
@@ -396,7 +408,7 @@ A wrong word is reported with the list of right ones.
   `toggle-playlist-window`, `toggle-library-window`, `toggle-library-maximize`,
   `library-play` (the track picked in the library),
   `toggle-windowshade`,
-  `minimize`, `exit`.
+  `minimize`, `exit`, `close-window` (the window the element is in).
 - **Player states** (`flag`, `lit`, `show`, `hide`): `playing`, `paused`,
   `stopped`, `seekable`, `stereo`, `mono`, `shuffle`, `repeat`,
   `eq-window`, `playlist-window`, `library-window`, `always-on-top`, `double-size`, `eq-on`,
@@ -404,7 +416,8 @@ A wrong word is reported with the list of right ones.
 - **Values:** `volume`, `balance`, `position`, `preamp`, `eq-band-1` to
   `eq-band-10`.
 - **Texts:** `kbps`, `khz`, `short-time`, `title`, `playlist-time`,
-  `playlist-clock`, `library-title`, `library-status`.
+  `playlist-clock`, `library-title`, `library-status`, `window-title`
+  (the name of a plug-in window).
 - **Menus:** `main`, `options`, `vis`, `eq-presets`, `playlist-row`,
   `playlist-misc`, `playlist-sort`, `playlist-remove-misc`, `library`, and the
   button menus `previous`, `play`, `pause`, `stop`, `next`, `eject`,

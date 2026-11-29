@@ -11,7 +11,7 @@ use popamp_core::Command;
 const SLIDER_THUMB_BELOW: i32 = 422;
 
 pub fn layout(volume_h: i32, balance_h: i32) -> Layout {
-    Layout { windows: vec![main_window(volume_h, balance_h), eq_window(), playlist_window(), library_window()] }
+    Layout { windows: vec![main_window(volume_h, balance_h), eq_window(), playlist_window(), library_window(), plugin_window()] }
 }
 
 fn at(pos: (i32, i32), w: i32, h: i32) -> Place {
@@ -569,6 +569,49 @@ fn library_window() -> WindowDef {
     }
 }
 
+/// The frame of plug-in windows in the playlist editor's frame: its top
+/// without the title picture, the window's name in the middle of it, its
+/// sides, and its bottom without any of its buttons. The plug-in shows
+/// in the middle.
+fn plugin_window() -> WindowDef {
+    let bottom_left = Rect { w: 12, ..p::BOTTOM_LEFT };
+    let grip = Rect { x: p::BOTTOM_RIGHT.x + p::BOTTOM_RIGHT.w - 20, w: 20, ..p::BOTTOM_RIGHT };
+    let v = vec![
+        piece(Start(0), Start(0), pair_look(p::TOP_LEFT), 25, 20),
+        Element::new(
+            span(Start(25), Start(0), End(-25), Start(20)),
+            Kind::Image { look: pair_look(p::TOP_TILE), fill: Fill::Tile, lit: None },
+        ),
+        piece(End(-25), Start(0), pair_look(p::TOP_RIGHT), 25, 20),
+        Element::new(span(Start(25), Start(7), End(-25), Start(13)), Kind::Text(Text::WindowTitle)),
+        tiles(span(Start(0), Start(20), Start(12), End(-38)), p::LEFT_TILE),
+        tiles(span(End(-20), Start(20), End(0), End(-38)), p::RIGHT_TILE),
+        tiles(span(Start(12), End(-38), End(-20), End(0)), p::BOTTOM_TILE),
+        piece(Start(0), End(-38), Look::plain(paint(Sheet::PlEdit, bottom_left)), 12, 38),
+        piece(End(-20), End(-38), Look::plain(paint(Sheet::PlEdit, grip)), 20, 38),
+        Element::new(span(Start(0), Start(0), End(0), Start(20)), Kind::Drag { double: None }).cursor(C::PTBar),
+        button(span(End(-11), Start(3), End(-2), Start(12)), pl_overlay(p::CLOSE_PRESSED), Action::click(Command::CloseWindow))
+            .cursor(C::PClose),
+        Element::new(span(Start(12), Start(20), End(-20), End(-38)), Kind::Content),
+        Element::new(span(End(-20), End(-20), End(0), End(0)), Kind::Resize).cursor(C::PSize),
+    ];
+    WindowDef {
+        key: WindowKey::Plugin,
+        placement: Placement::Docked,
+        normal: Mode {
+            width: Dim::Free { min: 125, step: p::STEP.0 },
+            height: Dim::Free { min: 87, step: p::STEP.1 },
+            cursor: C::PNormal,
+            elements: v,
+            shape: None,
+        },
+        shade: None,
+        bar: None,
+        empty_press: EmptyPress::Nothing,
+        wheel: Wheel::ScrollList,
+    }
+}
+
 /// The small transport buttons drawn in the playlist frame's bottom right;
 /// `play` is what its Play runs.
 fn mini_transport(play: Command) -> impl Iterator<Item = Element> {
@@ -676,6 +719,22 @@ mod tests {
             })
             .collect();
         assert_eq!(thumbs, [false, true]);
+    }
+
+    #[test]
+    fn a_plugin_window_is_framed_like_the_playlist_and_closes_itself() {
+        let l = layout(433, 433);
+        let def = l.window(WindowKey::Plugin).unwrap();
+        assert_eq!(def.placement, Placement::Docked);
+        for (w, h) in [(125, 87), (300, 232)] {
+            let at = |x, y| hit(&def.normal, w, h, x, y).map(|e| e.kind.clone());
+            assert!(matches!(at(w - 7, 6), Some(Kind::Button { action: Action::Click { plain: Command::CloseWindow, .. }, .. })));
+            assert!(matches!(at(40, 5), Some(Kind::Drag { .. })));
+            assert!(matches!(at(w / 2, h / 2), Some(Kind::Content)));
+            assert!(matches!(at(w - 5, h - 5), Some(Kind::Resize)));
+        }
+        let title = def.normal.elements.iter().find(|e| matches!(e.kind, Kind::Text(Text::WindowTitle)));
+        assert!(title.is_some(), "its name in the top");
     }
 
     #[test]

@@ -15,7 +15,8 @@ use popamp_audio::PlayState;
 use popamp_core::text::format_duration_ms;
 use popamp_core::Command;
 use popamp_skin::layout::{
-    Action, Align, Element, EmptyPress, Fill, Kind, Look, MenuRef, Mode, Paint, PopupItem, Slider, Value, View, Wheel, WindowDef, WindowKey,
+    Action, Align, Element, EmptyPress, Fill, Kind, Look, MenuRef, Mode, Paint, PopupItem, Slider, Text, Value, View, Wheel, WindowDef,
+    WindowKey,
 };
 use popamp_skin::sprites::{eq as e, Rect};
 use popamp_skin::{Bitmap, CursorKind, Sheet, Skin};
@@ -37,6 +38,8 @@ pub struct SkinWin {
     list: ListState,
     /// The open popup: (view, element index), and the item under the mouse.
     popup: Option<((View, usize), Option<usize>)>,
+    /// A plug-in window's name, for `window-title`.
+    pub title: Option<String>,
 }
 
 #[derive(Default)]
@@ -78,6 +81,7 @@ impl SkinWin {
             last_scroll: Instant::now(),
             list: ListState::default(),
             popup: None,
+            title: None,
         }
     }
 
@@ -351,16 +355,16 @@ impl SkinWin {
     pub fn library_middle(&mut self, model: &mut Model, x: i32, y: i32) -> bool {
         let Some(at) = self.library_place(model) else { return false };
         let Some(c) = model.library.press_middle(at, x, y) else { return false };
-        model.exec(c);
+        run(self.key, model, c);
         true
     }
 
     /// A key for the library; false when it has no use for it.
     pub fn library_key(&mut self, model: &mut Model, key: crate::widgets::Key, shift: bool) -> bool {
         let Some(at) = self.library_place(model) else { return false };
-        let (used, run) = model.library.key(at, key, shift);
-        if let Some(c) = run {
-            model.exec(c);
+        let (used, cmd) = model.library.key(at, key, shift);
+        if let Some(c) = cmd {
+            run(self.key, model, c);
         }
         used
     }
@@ -403,8 +407,8 @@ impl SkinWin {
     fn run_popup_item(&mut self, model: &mut Model, item: PopupItem, ev: &Input) -> Out {
         self.close_popup();
         match item.action {
-            Action::Click { plain, shift, ctrl } => model.exec(clicked(plain, shift, ctrl, ev)),
-            Action::Press(c) => model.exec(c),
+            Action::Click { plain, shift, ctrl } => run(self.key, model, clicked(plain, shift, ctrl, ev)),
+            Action::Press(c) => run(self.key, model, c),
             Action::MenuOnPress(menu) | Action::MenuOnRelease(menu) => return Out::Menu(bind::menu(model, menu)),
             Action::Nothing => {}
         }
@@ -456,7 +460,11 @@ impl SkinWin {
                 }
                 Kind::Slider(s) => self.draw_slider(model, b, s, r, held),
                 Kind::Text(t) => {
-                    if let Some(text) = bind::text(model, *t) {
+                    let text = match t {
+                        Text::WindowTitle => self.title.clone(),
+                        t => bind::text(model, *t),
+                    };
+                    if let Some(text) = text {
                         render::text(b, skin, fonts, r, &text, 0);
                     }
                 }
@@ -483,7 +491,8 @@ impl SkinWin {
                         draw_paint(b, skin, p, Rect { y: r.y + ty, ..r }, Fill::Once);
                     }
                 }
-                Kind::Drag { .. } | Kind::Resize | Kind::Popup { .. } => {}
+                // The panel or visualizer is drawn in it by its window.
+                Kind::Drag { .. } | Kind::Resize | Kind::Popup { .. } | Kind::Content => {}
             }
         }
         self.draw_popup(model, b);
@@ -601,14 +610,14 @@ impl SkinWin {
         match el.kind {
             Kind::Drag { double } => {
                 if let (true, Some(c)) = (ev.double, double) {
-                    model.exec(c);
+                    run(self.key, model, c);
                     return Out::None;
                 }
                 Out::BeginMove
             }
             Kind::Button { action, .. } | Kind::Toggle { action, .. } => match action {
                 Action::Press(c) => {
-                    model.exec(c);
+                    run(self.key, model, c);
                     Out::Redraw
                 }
                 Action::MenuOnPress(menu) => Out::Menu(bind::menu(model, menu)),
@@ -632,7 +641,7 @@ impl SkinWin {
             }
             Kind::Marquee { double, .. } => {
                 if let (true, Some(c)) = (ev.double, double) {
-                    model.exec(c);
+                    run(self.key, model, c);
                     return Out::None;
                 }
                 self.marquee_drag = Some((ev.x, self.marquee_offset));
@@ -649,7 +658,7 @@ impl SkinWin {
             Kind::Library { thumb } => {
                 let re = model.library.press(place(model, r, &thumb), ev.x, ev.y, ev.shift, ev.ctrl, ev.double);
                 if let Some(c) = re.run {
-                    model.exec(c);
+                    run(self.key, model, c);
                 }
                 if !re.capture {
                     return Out::Redraw;
@@ -748,7 +757,7 @@ impl SkinWin {
         match el.kind {
             Kind::Library { thumb } => {
                 if let Some(c) = model.library.release(place(model, r, &thumb), ev.x, ev.y) {
-                    model.exec(c);
+                    run(self.key, model, c);
                 }
                 model.keep_library_layout();
                 Out::Redraw
@@ -766,7 +775,7 @@ impl SkinWin {
             }
             Kind::Button { action, .. } | Kind::Toggle { action, .. } if over => match action {
                 Action::Click { plain, shift, ctrl } => {
-                    model.exec(clicked(plain, shift, ctrl, ev));
+                    run(self.key, model, clicked(plain, shift, ctrl, ev));
                     Out::Redraw
                 }
                 Action::MenuOnRelease(menu) => Out::Menu(bind::menu(model, menu)),
@@ -903,10 +912,41 @@ fn marquee_rect(area: Option<Rect>, r: Rect) -> Rect {
     area.map_or(r, |a| Rect { x: r.x + a.x, y: r.y + a.y, ..a })
 }
 
+/// Runs a skin element's command in the window `key`: `close-window`
+/// closes that window, the main one by leaving the player as its close
+/// button does.
+fn run(key: WindowKey, model: &mut Model, c: Command) {
+    let c = match (c, key) {
+        (Command::CloseWindow, WindowKey::Main) => Command::Exit,
+        (Command::CloseWindow, WindowKey::Eq) => Command::ToggleEqWindow,
+        (Command::CloseWindow, WindowKey::Playlist) => Command::TogglePlaylistWindow,
+        (Command::CloseWindow, WindowKey::Library) => Command::ToggleLibraryWindow,
+        // A plug-in window is closed by the window itself.
+        (Command::CloseWindow, WindowKey::Plugin) => return,
+        (c, _) => c,
+    };
+    model.exec(c);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use popamp_skin::CursorKind as C;
+
+    #[test]
+    fn close_window_closes_the_window_its_element_is_in() {
+        let mut m = Model::for_tests();
+        m.settings_mut().eq_open = true;
+        m.settings_mut().ml_open = true;
+        run(WindowKey::Eq, &mut m, Command::CloseWindow);
+        assert!(!m.settings().eq_open && m.settings().ml_open);
+        run(WindowKey::Library, &mut m, Command::CloseWindow);
+        assert!(!m.settings().ml_open);
+        run(WindowKey::Plugin, &mut m, Command::CloseWindow);
+        assert!(!m.quit, "a plug-in window closes itself");
+        run(WindowKey::Main, &mut m, Command::CloseWindow);
+        assert!(m.quit, "as the main window's close button");
+    }
 
     fn input(x: i32, y: i32) -> Input {
         Input { x, y, right: false, shift: false, ctrl: false, double: false }

@@ -96,6 +96,8 @@ pub fn text(model: &Model, t: Text) -> Option<String> {
         }),
         Text::LibraryTitle => Some(tr!("player.mediaLibrary").into()),
         Text::LibraryStatus => Some(model.library.status().to_uppercase()),
+        // The window knows its own name.
+        Text::WindowTitle => None,
     }
 }
 
@@ -185,7 +187,7 @@ pub fn shaded(model: &Model, key: WindowKey) -> bool {
         WindowKey::Main => s.windowshade,
         WindowKey::Eq => s.eq_ws,
         WindowKey::Playlist => s.pe_ws,
-        WindowKey::Library => false,
+        WindowKey::Library | WindowKey::Plugin => false,
     }
 }
 
@@ -195,6 +197,8 @@ pub fn title(key: WindowKey) -> &'static str {
         WindowKey::Eq => tr!("window.popampEqualizer"),
         WindowKey::Playlist => tr!("window.popampPlaylistEditor"),
         WindowKey::Library => tr!("window.popampMediaLibrary"),
+        // Named by its plug-in.
+        WindowKey::Plugin => "Popamp",
     }
 }
 
@@ -206,6 +210,8 @@ pub fn shown(model: &Model, key: WindowKey) -> bool {
         WindowKey::Eq => s.eq_open,
         WindowKey::Playlist => s.pe_open,
         WindowKey::Library => s.ml_open,
+        // Opened one by one, by their plug-ins.
+        WindowKey::Plugin => false,
     };
     open && model.skin.layout.window(key).is_some()
 }
@@ -217,6 +223,8 @@ pub fn position(model: &Model, key: WindowKey) -> (i32, i32) {
         WindowKey::Eq => (s.eq_wx, s.eq_wy),
         WindowKey::Playlist => (s.pe_wx, s.pe_wy),
         WindowKey::Library => (s.ml_wx, s.ml_wy),
+        // Each plug-in window keeps its own place.
+        WindowKey::Plugin => (0, 0),
     }
 }
 
@@ -232,6 +240,7 @@ pub fn set_position(model: &mut Model, key: WindowKey, p: (i32, i32)) {
         WindowKey::Eq => (s.eq_wx, s.eq_wy) = p,
         WindowKey::Playlist => (s.pe_wx, s.pe_wy) = p,
         WindowKey::Library => (s.ml_wx, s.ml_wy) = p,
+        WindowKey::Plugin => {}
     }
 }
 

@@ -303,6 +303,7 @@ const KINDS: &[(&str, &[&str])] = &[
     ("list-scroll", &["thumb"]),
     ("popup", &["item", "bar"]),
     ("resize", &[]),
+    ("content", &[]),
 ];
 
 #[derive(Deserialize, Default)]
@@ -453,7 +454,7 @@ impl Builder<'_> {
             let window = key.and_then(|k| self.skin.layout.windows.iter().position(|w| w.key == k));
             let Some(window) = window else {
                 return Err(fail(&format!(
-                    "unknown window `{name}`; it can be main, eq, playlist, library, or one of the first three with _shade"
+                    "unknown window `{name}`; it can be main, eq, playlist, library, plugin, or one of the first three with _shade"
                 )));
             };
             let paint = self.paint(Some(file)).map_err(|e| at(self.text, e.span, &e.msg))?.map(Shape::Picture);
@@ -542,6 +543,7 @@ impl Builder<'_> {
                 _ => Wheel::Volume(w.wheel_volume.unwrap_or(8)),
             },
         };
+        Self::check_content(&def)?;
         if def.key == WindowKey::Library {
             // Every skin's library maximizes on a double click on its
             // title bar, where the skin left that open.
@@ -554,6 +556,23 @@ impl Builder<'_> {
         self.skin.layout.windows.retain(|old| old.key != def.key);
         self.skin.layout.windows.push(def);
         Ok(())
+    }
+
+    /// Only the `plugin` window has a `content` element, one in its normal
+    /// view, and it has neither a shade view nor a bar.
+    fn check_content(def: &WindowDef) -> Result<(), String> {
+        let count = |m: &Mode| m.elements.iter().filter(|e| matches!(e.kind, Kind::Content)).count();
+        let name = def.key.name();
+        let elsewhere = def.shade.as_ref().map_or(0, count) + def.bar.as_ref().map_or(0, |b| count(&b.mode));
+        match (def.key, count(&def.normal)) {
+            (WindowKey::Plugin, _) if def.shade.is_some() || def.bar.is_some() || matches!(def.placement, Placement::Bar(_)) => {
+                Err(format!("{name}: a plug-in window has no shade view and is no bar"))
+            }
+            (WindowKey::Plugin, 1) => Ok(()),
+            (WindowKey::Plugin, _) => Err(format!("{name}: a plug-in window has one `content` element, where the plug-in shows")),
+            (_, 0) if elsewhere == 0 => Ok(()),
+            _ => Err(format!("{name}: `content` is for the `plugin` window only")),
+        }
     }
 
     /// The bar view of a window that is also described as a window.
@@ -620,6 +639,7 @@ impl Builder<'_> {
             "eq-graph" => Kind::EqGraph,
             "list" => Kind::List,
             "library" => Kind::Library { thumb: self.thumb(f)? },
+            "content" => Kind::Content,
             _ => Kind::Resize,
         })
     }
@@ -1202,9 +1222,60 @@ text = \"library-status\"
         let own = s.layout.window(WindowKey::Library).unwrap();
         assert_eq!(own.normal.elements.len(), 3);
         assert_eq!(own.normal.elements[0].menu, Some(MenuRef::Library));
-        assert_eq!(s.layout.windows.len(), 4, "in place of the built-in one");
+        assert_eq!(s.layout.windows.len(), 5, "in place of the built-in one");
         let e = skin(&format!("{HEAD}\n[[window]]\nkey = \"library\"\nnormal.size = [9, 9]\n\n[[window.normal.element]]\ntype = \"library\"\nrect = [0, 0, 9, 9]\nthumb = {{ normal = \"play.svg\" }}\n"));
         let thumbed = e.unwrap().layout.window(WindowKey::Library).unwrap().normal.elements[0].kind.clone();
         assert!(matches!(thumbed, Kind::Library { thumb } if thumb.normal.is_some()), "its lists' scroll thumb");
+    }
+
+    const PLUGIN: &str = "
+[[window]]
+key = \"plugin\"
+placement = \"docked\"
+normal.size = [100, 60]
+normal.resize_step = [10, 10]
+
+[[window.normal.element]]
+type = \"text\"
+rect = [5, 2, 80, 8]
+text = \"window-title\"
+
+[[window.normal.element]]
+type = \"button\"
+rect = [80, 0, 23, 18]
+normal = \"play.svg\"
+click = \"close-window\"
+
+[[window.normal.element]]
+type = \"content\"
+edges = [4, 14, \"end-4\", \"end-4\"]
+";
+
+    #[test]
+    fn a_skin_can_draw_the_frame_of_plugin_windows_or_gets_the_playlists() {
+        let without = skin(HEAD).unwrap();
+        let built_in = without.layout.window(WindowKey::Plugin).unwrap();
+        assert!(built_in.normal.elements.iter().any(|e| matches!(e.kind, Kind::Content)), "the playlist's frame stands in");
+        let s = skin(&format!("{HEAD}{PLUGIN}")).unwrap();
+        let own = s.layout.window(WindowKey::Plugin).unwrap();
+        let kinds: Vec<_> = own.normal.elements.iter().map(|e| e.kind.clone()).collect();
+        assert!(matches!(kinds[0], Kind::Text(Text::WindowTitle)));
+        assert!(matches!(kinds[1], Kind::Button { action: Action::Click { plain: Command::CloseWindow, .. }, .. }));
+        assert!(matches!(kinds[2], Kind::Content));
+        assert_eq!(s.layout.windows.len(), 5, "in place of the built-in one");
+    }
+
+    #[test]
+    fn content_is_once_in_the_plugin_window_and_nowhere_else() {
+        let none = PLUGIN.replace("type = \"content\"", "type = \"drag\"");
+        let one = "plugin: a plug-in window has one `content` element, where the plug-in shows";
+        assert_eq!(skin(&format!("{HEAD}{none}")).err().unwrap(), one);
+        let two = format!("{PLUGIN}\n[[window.normal.element]]\ntype = \"content\"\nrect = [0, 0, 9, 9]\n");
+        assert_eq!(skin(&format!("{HEAD}{two}")).err().unwrap(), one);
+        let shaded = format!("{PLUGIN}\n[window.shade]\nsize = [100, 14]\n");
+        assert_eq!(skin(&format!("{HEAD}{shaded}")).err().unwrap(), "plugin: a plug-in window has no shade view and is no bar");
+        let main =
+            "\n[[window]]\nkey = \"main\"\nnormal.size = [9, 9]\n\n[[window.normal.element]]\ntype = \"content\"\nrect = [0, 0, 9, 9]\n";
+        assert_eq!(skin(&format!("{HEAD}{main}")).err().unwrap(), "main: `content` is for the `plugin` window only");
     }
 }

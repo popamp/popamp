@@ -58,7 +58,7 @@ macro_rules! named {
 }
 
 named!(Command, "command", Command::ALL);
-named!(WindowKey, "window", WindowKey::ALL);
+named!(WindowKey, "window", WindowKey::DESCRIBED);
 named!(BarEdge, "edge", [BarEdge::Top, BarEdge::Bottom]);
 named!(Fill, "fill", [Fill::Once, Fill::Tile]);
 named!(Align, "alignment", [Align::Left, Align::Center, Align::Right]);
@@ -83,7 +83,17 @@ impl Named for Placement {
 named!(
     Text,
     "text",
-    [Text::Kbps, Text::Khz, Text::ShortTime, Text::Title, Text::PlaylistTime, Text::PlaylistClock, Text::LibraryTitle, Text::LibraryStatus]
+    [
+        Text::Kbps,
+        Text::Khz,
+        Text::ShortTime,
+        Text::Title,
+        Text::PlaylistTime,
+        Text::PlaylistClock,
+        Text::LibraryTitle,
+        Text::LibraryStatus,
+        Text::WindowTitle
+    ]
 );
 named!(
     Flag,
