@@ -1,0 +1,363 @@
+# Plug-in events and panels
+
+*A proposal, not built yet (2026-11-29). It extends [plugins.md](plugins.md)
+and takes the panel file from the broadcast plan (`docs/broadcast.md` on
+branch `broadcast-kind`, "Panels come with skins 2.0"). It comes as
+plug-in API 1.3, in the next player release. The decisions taken are at
+the end.*
+
+A plug-in today is called only when the player needs it: a source when a
+link is opened, a decoder for each block. It hears nothing else and draws
+nothing; the core draws its settings form. Two things are missing for a
+whole class of plug-ins, lyrics being the first:
+
+- **Events.** A lyrics plug-in must learn that a new track started. A
+  broadcast panel must learn that a button was pressed.
+- **A window of its own.** A plug-in should be able to say "a box of
+  text lines with a scroll bar", fill it, and say which line is lit,
+  without drawing anything itself.
+
+## The rule: one call per event, no shuttling
+
+The easy way to add both makes the player and the plug-in pass a task
+back and forth: the plug-in asks the player to fetch a text, the player
+fetches it and hands it back, the plug-in says what to show, the player
+asks what to light... Every feature adds more such calls, and a rich
+panel would need dozens. This design has none:
+
+1. **A plug-in lives as long as it is on.** It keeps its state in its
+   own memory between calls (Extism keeps an instance's memory), so the
+   player never holds the plug-in's data for it or hands it back.
+2. **The player calls in once per event.** During that call the plug-in
+   uses host functions, which answer at once from the plug-in's point
+   of view: `popamp_http` already works this way. The waiting is done
+   by the plug-in's own thread, never by the player's.
+3. **What the plug-in shows goes out with `popamp_publish`**, during
+   the call. The player collects all of it and applies it when the call
+   returns, with one redraw. Nothing is polled. (This replaces the
+   broadcast plan's `panel_state`, which the core called 30 times a
+   second.)
+4. **The look is data, written once.** The panel is a file in the skin
+   format. The plug-in never touches an element: it publishes values,
+   flags, texts and lines under its own words, and elements bind to
+   those words, as skin elements bind to `volume` or `title`.
+5. **Whatever changes every frame is the player's job.** The plug-in
+   says *when* each line is sung. The player knows the position and
+   lights the line and scrolls to it. The plug-in is not called 60
+   times a second.
+
+So the lyrics plug-in works like this:
+
+```
+the player                          the plug-in (its own thread)
+──────────                          ────────────────────────────
+track starts ──── on_track(t) ────▶ popamp_http("lrclib.net/api/get?…")
+                                    parse the LRC
+                                    popamp_publish(lines with times)
+             ◀─── returns ─────────
+applies it, redraws once
+every frame: lights the line at the position (no call)
+```
+
+A complicated panel gets more events (a press, a slider moved), but
+each one is still one call in and one batch out.
+
+## Events
+
+A plug-in names the events it wants in its manifest. The player calls
+only those, and a plug-in that names none costs nothing.
+
+```toml
+[events]
+listen = ["track", "state"]
+```
+
+| Event | Export | Input | When |
+|---|---|---|---|
+| — | `on_load` | `{}` | once, after the plug-in is turned on; also after its settings change |
+| `track` | `on_track` | the track, below | a new track becomes audible, and once on load if one plays |
+| `state` | `on_state` | `{"state": "playing"}` (`paused`, `stopped`) | play, pause, stop |
+| `seek` | `on_seek` | `{"ms": 61000}` | the user moved the position |
+| — | `on_command` | `{"command": "reload"}` | an element ran `plugin:reload` |
+| — | `on_value` | `{"value": "font-size", "to": 0.4}` | a slider or knob bound to `plugin:font-size` moved, at most once per frame |
+| — | `on_timer` | `{"id": "fade"}` | a timer the plug-in set ran out |
+| — | `on_panel` | `{"open": true}` | its panel was opened or closed |
+
+A handler is an export with a fixed name, not a callback the plug-in
+registers (`player.on("track", f)`):
+
+- wasm has no closures to hand to the host. A callback would be an index
+  into the plug-in's function table plus data each language keeps its
+  own way, and Extism calls exports by name.
+- The player reads the manifest without running the plug-in, so it
+  knows beforehand whether a plug-in needs a thread and which events to
+  send.
+- A plug-in that listens to `track` and has no `on_track` export is
+  refused when installed, saying so. A callback nobody registered would
+  just be silent.
+- A skin script uses the same names: `fn on_track(t)` in Rhai.
+
+Listening cannot be turned on and off at run time. If a plug-in ever
+needs that, a `popamp_listen` can be added.
+
+The track a plug-in gets:
+
+```json
+{ "id": 42, "title": "Song", "artist": "Band", "album": "Album",
+  "length_ms": 215000, "stream": false, "stream_title": null }
+```
+
+It gets the tags and not the file's path or name: a path says a lot
+about the user (their name, their folders), and a plug-in with `net`
+could send it away. A plug-in that may not read files has no use for
+their names. Only a plug-in with `files = "read"` also gets
+`"location"`. For a
+stream, `stream_title` follows the station's ICY title, and an
+`on_track` comes again each time that title changes.
+
+## Threads and time limits
+
+- **Each plug-in with events has a thread of its own.** Its events wait
+  in a queue and run one at a time, so a plug-in needs no locks. No
+  event runs on the audio, engine or UI thread.
+- **Only the newest of a kind waits.** A queued `on_track` is replaced
+  by a newer one, and so are `on_value` and `on_seek`. Three skips in a
+  second mean one call, for the last track.
+- **What comes too late is dropped.** If the track has changed by the
+  time an `on_track` call returns, the player throws away what that call
+  published. A slow lyrics site can never put the old song's words over
+  the new one, and the plug-in does not have to check.
+- **Limits** are those of a source call: 60 s per call, 64 MiB of
+  memory. A call that traps or runs out of time fails, and three
+  failures in a row switch the plug-in off until the user presses OK in
+  Preferences. An error the plug-in returns itself ("no lyrics found")
+  is not a failure.
+
+## Host functions
+
+The ones a plug-in has today stay (`popamp_http`, `popamp_now`, and
+`popamp_list` and `popamp_read` with `files`). New:
+
+| Function | Input | Does |
+|---|---|---|
+| `popamp_publish` | `{"texts": {…}, "flags": {…}, "values": {…}, "lines": {…}}` | sets the plug-in's words; applied when the call returns |
+| `popamp_timer` | `{"id": "fade", "after_ms": 500}` or `"every_ms"` | sets a timer, at least 100 ms; the same `id` replaces it |
+| `popamp_cancel_timer` | `{"id": "fade"}` | |
+| `popamp_store_get` / `popamp_store_set` | `{"key": "…"}` / `{"key": "…", "value": "…"}` | a small store of its own, at most 1 MiB in all, kept in the plug-in's settings folder (branch `plugin-folders`); a lyrics cache, say |
+| `popamp_open_panel` | `{}` | opens its panel; only during `on_command`, so a plug-in cannot pop windows up by itself |
+
+`popamp_publish` checks each word against those the panel declared
+(`[words]` in `panel.toml`) and each value against its type: a value is
+0.0 to 1.0, a text is one line of at most 1000 characters, lines are at
+most 5000. A wrong word or value fails the publish with a message saying
+which, and the plug-in may go on.
+
+## The panel
+
+A plug-in may have one panel. The manifest says so:
+
+```toml
+[panel]
+file = "panel/panel.toml"
+title = "Lyrics"                 # its menu item and window name
+```
+
+**A panel docks** to the main window, the playlist and the library, and
+moves with them, as they do with each other (under Wayland, an
+`xdg_popup` of the main window, as the skins 2.0 `docked` windows).
+Arrange windows leaves panels where they are: with five or six plug-in
+panels open there is no good place to decide for each, so the user
+places them.
+
+**Text size.** The player has a text size of its own, in Preferences,
+for the playlist and the library (users have asked for it; it may come
+before panels do). Each plug-in whose panel has text (a `text` or
+`lines` element) gets its own text size too, since lyrics want large
+letters and most panels do not:
+
+- The player adds two items to that plug-in's settings form by itself;
+  the plug-in declares nothing. They are shown apart from the
+  plug-in's own settings:
+  - **Follow the player's text size**, a checkbox, on by default;
+  - **Text size**, which can be changed once the checkbox is off.
+- While the box is checked, the panel takes the player's size, and a
+  change there reaches every such panel at once, so ten panels with
+  text need no ten changes.
+- The size is kept by the player with the plug-in's other settings. A
+  plug-in does not get it and is not called when it changes: the player
+  lays the text out again by itself.
+
+`panel.toml` is the broadcast plan's panel file: the language of a
+skin's own windows ([skin-format.md](skin-format.md)), one window, its
+`[words]` at the top, and words of its own plug-in written
+`plugin:<word>`. Two things are new.
+
+**A panel may come without pictures.** Then the player draws its frame
+and its elements in the current skin's playlist font and colours, as it
+draws the library for a skin that has none. A lyrics panel then looks
+like part of every skin, and its author draws nothing. A panel with its
+own SVGs keeps its own look, as the broadcast plan says.
+
+**The `lines` element:** a box of text lines with a scroll bar.
+
+| `type` | What it is | Its keys |
+|---|---|---|
+| `lines` | Text lines with a scroll bar; the line at the play position is lit | `lines` (the word it shows), `align` (`left`, `center`), `follow` (scroll to the lit line; on by default), `thumb` |
+
+The plug-in publishes lines as a list:
+
+```json
+{ "lines": { "lyrics": [
+    { "text": "First line", "at_ms": 12000 },
+    { "text": "Second line", "at_ms": 15500,
+      "words": [ { "at_ms": 15500, "len": 7 }, { "at_ms": 16200, "len": 4 } ] },
+    { "text": "" }
+] } }
+```
+
+- A line with `at_ms` is lit from that time until the next line's. With
+  `words`, the lit part grows word by word (`len` in characters), for
+  karaoke.
+- Lines without times are plain text: nothing is lit and the box
+  scrolls only by hand.
+- The player lights from its own position every frame, and after a
+  seek too. The plug-in is not called for any of it.
+- Turning the mouse wheel over the box stops following until the lit
+  line is in sight again or the track changes.
+
+What is lit is decided by the times the plug-in gave. A plug-in that
+wants other rules (a line lit early for a fast reader, say) gives other
+times. It does not light lines by itself.
+
+## Kinds
+
+A plug-in whose only job is a panel with events has the new kind
+`panel`. The other kinds may add `[events]` and `[panel]` too: a
+`broadcast` plug-in gets its desk this way, a `dsp` one its knobs.
+
+## Example: lyrics from LRCLIB
+
+[LRCLIB](https://lrclib.net) is a free lyrics database with timed (LRC)
+lyrics and an open API with no key. (Its API is to be checked before the
+plug-in is built.)
+
+`plugin.toml`:
+
+```toml
+id = "lyrics"
+name = "Lyrics"
+version = "1.0.0"
+api = "1.3"
+kind = "panel"
+description = "Shows the lyrics of the playing track, line by line, from LRCLIB."
+
+[events]
+listen = ["track"]
+
+[panel]
+file = "panel/panel.toml"
+title = "Lyrics"
+
+[permissions]
+net = ["lrclib.net"]
+```
+
+`panel/panel.toml`, without pictures:
+
+```toml
+size = [275, 232]
+
+[words]
+lines = ["lyrics"]
+texts = ["status"]               # "Searching…", "No lyrics found"
+commands = ["reload"]
+
+[[element]]
+type = "drag"
+rect = [0, 0, 275, 14]
+
+[[element]]
+type = "text"
+rect = [6, 2, 200, 10]
+text = "plugin:status"
+
+[[element]]
+type = "button"
+rect = [250, 2, 20, 10]
+label = "↻"
+click = "plugin:reload"
+tip = "Search again"
+
+[[element]]
+type = "lines"
+edges = [4, 16, "end-4", "end-4"]
+lines = "plugin:lyrics"
+align = "center"
+```
+
+The plug-in, in Rust with `extism-pdk` and `popamp-plugin-api`:
+
+```rust
+#[plugin_fn]
+pub fn on_track(Json(t): Json<Track>) -> FnResult<()> {
+    publish(Words::text("status", "Searching…").lines("lyrics", vec![]))?;
+    let found = cached(&t).or_else(|| lrclib_get(&t))?; // popamp_http inside
+    match found {
+        Some(lrc) => publish(Words::text("status", "").lines("lyrics", parse_lrc(&lrc)))?,
+        None => publish(Words::text("status", "No lyrics found"))?,
+    }
+    Ok(())
+}
+```
+
+One call per track, and the player does the rest.
+
+## What it shares with skins 2.0
+
+The scripted skins planned for 2.x (agreed 2026-11-12, not yet written
+into the repository: Rhai, `el.set`, `on_track`, `on_state`, timers, a
+check on every change) and plug-in panels are one layer with two
+drivers:
+
+- the same element types, `lines` included, and the same words;
+- the same event names (`on_track`, `on_state`), so a skin script and a
+  plug-in hear the same things;
+- the same rule: changes are queued and applied after the handler
+  returns, with one redraw, and the player checks every one;
+- a skin may restyle a plug-in's panel by element `id`, as the
+  broadcast plan asks.
+
+The difference is where the logic runs. A skin's script is Rhai, with no
+network and no files. A plug-in is wasm, with the permissions the user
+gave it. Panels can come before skins 2.0, since they need neither Rhai
+nor the skins' extra windows.
+
+## Order of work
+
+1. **Events**, without any window: the plug-in thread, its queue,
+   dropping late results, `on_load`, `on_track`, `on_state`, timers and
+   the store. Tested in `popamp-plugins` with a test plug-in, as the
+   other kinds are. API 1.3 in `popamp-plugin-api`.
+2. **The panel window**: `panel.toml` checked as strictly as a skin,
+   a panel without pictures drawn in the skin's colours, the `lines`,
+   `text` and `button` elements, `popamp_publish`, `on_command`,
+   docking, and the text size (the playlist's and the library's with it).
+3. **The lyrics plug-in**, `plugin-lyrics`, as its own repository like
+   `plugin-spectrum`.
+4. The broadcast desk on the same panels (`knob`, `meter`, `label` from
+   the broadcast plan), and restyling by `id` with skins 2.0.
+
+## Decided (2026-11-29)
+
+- **Handlers are named exports** (`on_track`), listed in `[events]`,
+  not callbacks registered at run time.
+- **Panels dock** with the player's windows, and Arrange windows leaves
+  them alone. (The broadcast plan's panel did not dock; this replaces
+  that.)
+- **No path or file name** for a plug-in without `files`.
+- **Text size**: one for the player (the playlist and the library),
+  and one for each plug-in whose panel has text, in that plug-in's
+  settings, with "Follow the player's text size" on by default.
+- **API 1.3**, keeping every 1.x plug-in working. It comes with the next
+  player release, so that the new parts are tested in a release before
+  skins 2.0.
