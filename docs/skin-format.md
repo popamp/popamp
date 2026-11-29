@@ -119,6 +119,23 @@ color = "#00e000"
 Characters the font does not have (for example Japanese in a song title)
 are taken from a system font that has them.
 
+## `[title]`: window names
+
+How the player writes a window's name in a `title` element (a plug-in
+window's, say): in a font, like `[text]`, or with a picture of letters
+laid out as the classic `text` sheet (5 by 6 cells, letters only, on a
+transparent ground):
+
+```toml
+[title]
+letters = "title-letters.svg"           # the focused window's
+inactive_letters = "title-dull.svg"     # optional; `letters` otherwise
+```
+
+or `font` (optional), `size` and `color` as in `[text]`. A name with a
+character the letters lack, and a skin without `[title]`, are written in
+the playlist's font.
+
 ## `[playlist]`
 
 ```toml
@@ -250,14 +267,15 @@ does; the player draws it every frame while its visualizer moves.
 
 The `plugin` window is the frame of every plug-in window: a plug-in's
 panel and a visualizer's picture are shown in its one `content` element,
-and its `window-title` text is the panel's title or the visualizer's
-name. A button with `click = "close-window"` closes the window it is in
-(in the main window it leaves the player, as its close button does). A
-plug-in window has no shade view and is no bar. A skin without a
-`plugin` window gets one made of its playlist's frame: its corners,
-sides and bottom without the buttons, the name in the top, a close
-button and the resize grip. The `plugin` window comes with the release
-after Popamp 1.3.0; a skin that has one sets `min_popamp` to it.
+and its `title` element (or `window-title` text) shows the panel's
+title or the visualizer's name. A button with `click = "close-window"`
+closes the window it is in (in the main window it leaves the player, as
+its close button does). A plug-in window has no shade view and is no
+bar. In a skin without a `plugin` window, classic skins included, the
+player's built-in skin draws the plug-in windows, with its own pictures
+and letters, whatever skin the player wears. The `plugin` window and
+the `title` element come with Popamp 1.3.0; a skin that has them sets
+`min_popamp = "1.3.0"`.
 
 `[window.shade]` describes the shade mode the same way. Elements are drawn
 in the order they are listed; the mouse goes to the last one under it.
@@ -340,6 +358,7 @@ hit = "play.svg"       # only the round part is the button
 | `toggle` | A button showing a state | `normal`, `pressed`, `on`, `on_pressed`, `flag`, and what it does |
 | `slider` | A slider | `value`, `vertical`, `track`, `thumb`, `thumb_len`, `live`, `reset`, `wheel_step`, `detent` |
 | `text` | A text | `text` |
+| `title` | The window's name, centred: `left`, the name over the `normal`/`inactive` back (tiled under it, as wide as the name and 3 pixels each side) and `right`; or the `letters` picture in place of the name. `left`, `right` and `letters` each take `normal` and `inactive` | `normal`, `inactive`, `left`, `right`, `letters` |
 | `marquee` | The scrolling song title | `area` (the text's place inside the element; all of it when left out), `double` |
 | `clock` | The play time | `align` (`left`, `center` or `right`: where a `[clock]` font's time sits across the element; `left` when left out), `font_size` |
 | `vis` | Spectrum analyzer or oscilloscope | |

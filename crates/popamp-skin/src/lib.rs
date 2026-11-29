@@ -18,7 +18,7 @@ pub use cursors::{CursorImage, CursorKind};
 pub use layout::{Layout, Picture};
 use layout::{Shape, WindowKey};
 pub use sprites::{Rect, Sheet};
-pub use textcfg::{PlColors, Regions, TextStyle};
+pub use textcfg::{PlColors, Regions, TextStyle, TitleFont};
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -44,6 +44,8 @@ pub struct Skin {
     pub text: Option<TextStyle>,
     /// A vector skin's play time; classic skins use their digit bitmaps.
     pub clock: Option<TextStyle>,
+    /// A vector skin's way of writing window names in their titles.
+    pub title: Option<TitleFont>,
     /// A vector skin's playlist font file; otherwise `pl.font` names a
     /// system font.
     pub pl_font: Option<Vec<u8>>,
@@ -91,6 +93,7 @@ impl Skin {
             sheet_svgs: HashMap::new(),
             text: None,
             clock: None,
+            title: None,
             pl_font: None,
             color_sets: Vec::new(),
             color_set: 0,

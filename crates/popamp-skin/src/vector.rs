@@ -37,6 +37,10 @@ pub(crate) fn load_onto(base: Skin, files: &HashMap<String, Vec<u8>>, colors: Op
     build.skin.color_sets = build.palette.sets.clone();
     build.skin.color_set = build.palette.chosen;
     build.skin.vector = true;
+    // The built-in skin's frame for plug-in windows is drawn by the
+    // built-in skin itself, not in this one's pictures and fonts.
+    build.skin.layout.windows.retain(|w| w.key != WindowKey::Plugin);
+    build.skin.title = None;
     build.sheets(&file.sheets)?;
     build.shapes(&file.shapes)?;
     build.texts(&file)?;
@@ -101,6 +105,7 @@ struct SkinFile {
     colors: SetsFile,
     text: Option<TextFile>,
     clock: Option<TextFile>,
+    title: Option<TitleFile>,
     playlist: Option<PlaylistFile>,
     vis: Option<VisFile>,
     #[serde(default, rename = "window")]
@@ -128,6 +133,27 @@ struct TextFile {
     font: Option<Spanned<String>>,
     size: i32,
     color: ColorFile,
+}
+
+/// How window names are written in their titles: a text style, or an SVG
+/// of `letters` laid out as the `text` sheet, which brings its own size
+/// and colour.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TitleFile {
+    font: Option<Spanned<String>>,
+    size: Option<i32>,
+    color: Option<ColorFile>,
+    letters: Option<Spanned<String>>,
+    inactive_letters: Option<Spanned<String>>,
+}
+
+/// A picture of an element part, by whether its window is focused.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PairFile {
+    normal: Option<Spanned<PaintFile>>,
+    inactive: Option<Spanned<PaintFile>>,
 }
 
 /// Playlist colours; the classic ones stand in for those left out.
@@ -230,6 +256,10 @@ struct ElementFile {
     area: Option<[i32; 4]>,
     align: Option<N<Align>>,
     font_size: Option<i32>,
+    // Titles.
+    left: Option<PairFile>,
+    right: Option<PairFile>,
+    letters: Option<PairFile>,
     // Popups.
     #[serde(default, rename = "item")]
     items: Vec<ItemFile>,
@@ -278,6 +308,9 @@ impl ElementFile {
             ("area", self.area.is_some()),
             ("align", self.align.is_some()),
             ("font_size", self.font_size.is_some()),
+            ("left", self.left.is_some()),
+            ("right", self.right.is_some()),
+            ("letters", self.letters.is_some()),
             ("item", !self.items.is_empty()),
             ("bar", self.bar.is_some()),
         ];
@@ -304,6 +337,7 @@ const KINDS: &[(&str, &[&str])] = &[
     ("popup", &["item", "bar"]),
     ("resize", &[]),
     ("content", &[]),
+    ("title", &["normal", "inactive", "left", "right", "letters"]),
 ];
 
 #[derive(Deserialize, Default)]
@@ -471,6 +505,7 @@ impl Builder<'_> {
     fn texts(&mut self, file: &SkinFile) -> Result<(), String> {
         self.skin.text = file.text.as_ref().map(|t| self.style(t)).transpose()?;
         self.skin.clock = file.clock.as_ref().map(|t| self.style(t)).transpose()?;
+        self.skin.title = file.title.as_ref().map(|t| self.title_font(t)).transpose()?;
         if let Some(pl) = &file.playlist {
             let classic = crate::PlColors::default();
             self.skin.pl_font = pl.font.as_ref().map(|f| self.font(f)).transpose()?;
@@ -493,6 +528,34 @@ impl Builder<'_> {
 
     fn style(&self, t: &TextFile) -> Result<crate::TextStyle, String> {
         Ok(crate::TextStyle { font: t.font.as_ref().map(|f| self.font(f)).transpose()?, size: t.size, color: self.color(&t.color)? })
+    }
+
+    fn title_font(&mut self, t: &TitleFile) -> Result<crate::TitleFont, String> {
+        if t.letters.is_none() && t.inactive_letters.is_some() {
+            return Err(at(self.text, None, "[title] `inactive_letters` go with `letters`"));
+        }
+        if let Some(file) = &t.letters {
+            if t.font.is_some() || t.size.is_some() || t.color.is_some() {
+                return Err(at(
+                    self.text,
+                    Some(file.span()),
+                    "title `letters` bring their own size and colour: no `font`, `size` or `color`",
+                ));
+            }
+            let mut svg =
+                |file: &Spanned<String>| self.svg(file.get_ref()).map(|(id, _)| id).map_err(|msg| at(self.text, Some(file.span()), &msg));
+            let normal = svg(file)?;
+            let inactive = t.inactive_letters.as_ref().map(&mut svg).transpose()?.unwrap_or(normal);
+            return Ok(crate::TitleFont::Letters { normal, inactive });
+        }
+        let (Some(size), Some(color)) = (t.size, &t.color) else {
+            return Err(at(self.text, None, "[title] needs `size` and `color`, or `letters`"));
+        };
+        Ok(crate::TitleFont::Style(crate::TextStyle {
+            font: t.font.as_ref().map(|f| self.font(f)).transpose()?,
+            size,
+            color: self.color(color)?,
+        }))
     }
 
     fn color(&self, c: &ColorFile) -> Result<u32, String> {
@@ -640,6 +703,7 @@ impl Builder<'_> {
             "list" => Kind::List,
             "library" => Kind::Library { thumb: self.thumb(f)? },
             "content" => Kind::Content,
+            "title" => Kind::Title(Box::new(self.title(f)?)),
             _ => Kind::Resize,
         })
     }
@@ -689,6 +753,20 @@ impl Builder<'_> {
             detent: f.detent.unwrap_or(0),
             thumb_thirds: None,
         })
+    }
+
+    fn title(&mut self, f: &ElementFile) -> Result<Title, Fault> {
+        Ok(Title {
+            back: Look { normal: self.paint(f.normal.as_ref())?, inactive: self.paint(f.inactive.as_ref())?, ..Look::default() },
+            left: self.pair(f.left.as_ref())?,
+            right: self.pair(f.right.as_ref())?,
+            letters: self.pair(f.letters.as_ref())?,
+        })
+    }
+
+    fn pair(&mut self, p: Option<&PairFile>) -> Result<Look, Fault> {
+        let Some(p) = p else { return Ok(Look::default()) };
+        Ok(Look { normal: self.paint(p.normal.as_ref())?, inactive: self.paint(p.inactive.as_ref())?, ..Look::default() })
     }
 
     fn thumb(&mut self, f: &ElementFile) -> Result<Look, Fault> {
@@ -1222,7 +1300,7 @@ text = \"library-status\"
         let own = s.layout.window(WindowKey::Library).unwrap();
         assert_eq!(own.normal.elements.len(), 3);
         assert_eq!(own.normal.elements[0].menu, Some(MenuRef::Library));
-        assert_eq!(s.layout.windows.len(), 5, "in place of the built-in one");
+        assert_eq!(s.layout.windows.len(), 4, "in place of the built-in one");
         let e = skin(&format!("{HEAD}\n[[window]]\nkey = \"library\"\nnormal.size = [9, 9]\n\n[[window.normal.element]]\ntype = \"library\"\nrect = [0, 0, 9, 9]\nthumb = {{ normal = \"play.svg\" }}\n"));
         let thumbed = e.unwrap().layout.window(WindowKey::Library).unwrap().normal.elements[0].kind.clone();
         assert!(matches!(thumbed, Kind::Library { thumb } if thumb.normal.is_some()), "its lists' scroll thumb");
@@ -1252,10 +1330,8 @@ edges = [4, 14, \"end-4\", \"end-4\"]
 ";
 
     #[test]
-    fn a_skin_can_draw_the_frame_of_plugin_windows_or_gets_the_playlists() {
-        let without = skin(HEAD).unwrap();
-        let built_in = without.layout.window(WindowKey::Plugin).unwrap();
-        assert!(built_in.normal.elements.iter().any(|e| matches!(e.kind, Kind::Content)), "the playlist's frame stands in");
+    fn a_skin_can_draw_the_frame_of_plugin_windows_or_leaves_it_to_the_built_in_skin() {
+        assert!(skin(HEAD).unwrap().layout.window(WindowKey::Plugin).is_none(), "not the built-in frame in this skin's pictures");
         let s = skin(&format!("{HEAD}{PLUGIN}")).unwrap();
         let own = s.layout.window(WindowKey::Plugin).unwrap();
         let kinds: Vec<_> = own.normal.elements.iter().map(|e| e.kind.clone()).collect();
@@ -1277,5 +1353,60 @@ edges = [4, 14, \"end-4\", \"end-4\"]
         let main =
             "\n[[window]]\nkey = \"main\"\nnormal.size = [9, 9]\n\n[[window.normal.element]]\ntype = \"content\"\nrect = [0, 0, 9, 9]\n";
         assert_eq!(skin(&format!("{HEAD}{main}")).err().unwrap(), "main: `content` is for the `plugin` window only");
+    }
+
+    #[test]
+    fn a_title_has_its_back_its_ends_and_its_letters_by_focus() {
+        let title = "
+[[window]]
+key = \"plugin\"
+placement = \"docked\"
+normal.size = [100, 60]
+
+[[window.normal.element]]
+type = \"title\"
+edges = [20, 0, \"end-20\", 14]
+normal = { file = \"play.svg\", area = [0, 0, 2, 14] }
+inactive = { file = \"play.svg\", area = [2, 0, 2, 14] }
+left = { normal = { file = \"play.svg\", area = [0, 0, 4, 14] } }
+right = { normal = { file = \"play.svg\", area = [4, 0, 4, 14] }, inactive = { file = \"play.svg\", area = [8, 0, 4, 14] } }
+
+[[window.normal.element]]
+type = \"content\"
+edges = [4, 14, \"end-4\", \"end-4\"]
+";
+        let s = skin(&format!("{HEAD}{title}")).unwrap();
+        let Kind::Title(t) = &s.layout.window(WindowKey::Plugin).unwrap().normal.elements[0].kind else { panic!("a title") };
+        let w = |p: Option<Paint>| p.map(|p| (p.src.x, p.src.w));
+        assert_eq!((w(t.back.normal), w(t.back.inactive)), (Some((0, 2)), Some((2, 2))));
+        assert_eq!((w(t.left.normal), w(t.left.inactive)), (Some((0, 4)), None));
+        assert_eq!((w(t.right.normal), w(t.right.inactive)), (Some((4, 4)), Some((8, 4))));
+        assert_eq!(t.letters, Look::default(), "no picture of the name: the player writes it");
+        let lettered = title.replace("left = ", "letters = { normal = \"play.svg\" }\nleft = ");
+        let Kind::Title(t) =
+            skin(&format!("{HEAD}{lettered}")).unwrap().layout.window(WindowKey::Plugin).unwrap().normal.elements[0].kind.clone()
+        else {
+            panic!("a title")
+        };
+        assert!(t.letters.normal.is_some());
+        let pressed = title.replace("left = { normal", "left = { pressed");
+        assert!(skin(&format!("{HEAD}{pressed}")).is_err(), "a title has no pressed look");
+    }
+
+    #[test]
+    fn window_names_are_written_in_a_title_style_or_letters_or_neither() {
+        assert_eq!(skin(HEAD).unwrap().title, None, "the playlist's font then");
+        let style = skin(&format!("{HEAD}[title]\nsize = 9\ncolor = \"#102030\"\n")).unwrap();
+        assert_eq!(style.title, Some(crate::TitleFont::Style(crate::TextStyle { font: None, size: 9, color: 0x102030 })));
+        let letters = skin(&format!("{HEAD}[title]\nletters = \"play.svg\"\n")).unwrap();
+        assert!(matches!(letters.title, Some(crate::TitleFont::Letters { normal, inactive }) if normal == inactive));
+        let by_focus = skin(&format!("{HEAD}[title]\nletters = \"play.svg\"\ninactive_letters = \"dot.svg\"\n")).unwrap();
+        assert!(matches!(by_focus.title, Some(crate::TitleFont::Letters { normal, inactive }) if normal != inactive));
+        let alone = skin(&format!("{HEAD}[title]\ninactive_letters = \"play.svg\"\n")).err().unwrap();
+        assert_eq!(alone, "skin.toml: [title] `inactive_letters` go with `letters`");
+        let both = skin(&format!("{HEAD}[title]\nletters = \"play.svg\"\nsize = 9\n")).err().unwrap();
+        assert!(both.ends_with("title `letters` bring their own size and colour: no `font`, `size` or `color`"), "{both}");
+        let half = skin(&format!("{HEAD}[title]\nsize = 9\n")).err().unwrap();
+        assert_eq!(half, "skin.toml: [title] needs `size` and `color`, or `letters`");
     }
 }

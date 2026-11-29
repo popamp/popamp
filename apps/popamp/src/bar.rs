@@ -25,7 +25,7 @@ pub fn edge(model: &Model) -> Option<BarEdge> {
 /// The edge the bar is at, or would be at when turned on; `None` when the
 /// skin has no bar or bars are not made here.
 pub fn chosen_edge(model: &Model) -> Option<BarEdge> {
-    let main = model.skin.layout.window(WindowKey::Main).filter(|_| !model.no_bar)?;
+    let main = model.window_def(WindowKey::Main).filter(|_| !model.no_bar)?;
     match main.placement_in(popamp_skin::layout::View::Bar) {
         Placement::Bar(skin_edge) => Some(model.settings().bar_edge.unwrap_or(skin_edge)),
         _ => None,

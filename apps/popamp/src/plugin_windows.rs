@@ -103,7 +103,7 @@ impl Model {
     /// the main window at the size of its panel.
     fn open_plugin_window(&mut self, id: &str) {
         let Some((_, title, panel)) = self.panels().into_iter().find(|p| p.0 == id) else { return };
-        let Some(def) = self.skin.layout.window(popamp_skin::layout::WindowKey::Plugin) else { return };
+        let Some(def) = self.window_def(popamp_skin::layout::WindowKey::Plugin) else { return };
         let Some(n) = (0..WINDOWS).find(|&n| self.plugins.windows.get(n).is_none_or(Option::is_none)) else {
             log::warn!("no room for the window of plug-in {id}: {} are open", WINDOWS);
             return;
@@ -237,7 +237,8 @@ impl SkinWin {
             player_text: &player_text,
             position_ms: model.engine.position_ms(),
         };
-        let look = Look { colors: &model.skin.pl, px: model.settings().pe_fontsize.max(1) as u32 };
+        let look =
+            Look { colors: &model.skin_of(popamp_skin::layout::WindowKey::Plugin).pl, px: model.settings().pe_fontsize.max(1) as u32 };
         draw(b, &mut fonts.list, r, &shown, &mut w.view.borrow_mut(), look);
     }
 
@@ -278,6 +279,25 @@ impl SkinWin {
 #[cfg(test)]
 mod tests {
     use crate::win_slot::WinSlot;
+    use popamp_skin::layout::WindowKey;
+
+    #[test]
+    fn a_classic_skin_s_plugin_window_is_drawn_in_the_built_in_skin() {
+        let mut m = crate::model::Model::for_tests();
+        m.skin = popamp_skin::Skin::from_files("classic".into(), &Default::default());
+        let frame = m.skin_of(WindowKey::Plugin);
+        let (w, h) = crate::bind::window_size(&m, WinSlot::plugin(0));
+        let mut b = popamp_skin::Bitmap::new(w, h, 0);
+        let mut win = crate::skinwin::SkinWin::new(WinSlot::plugin(0));
+        win.title = Some("Lyrics".into());
+        let mut fonts = crate::font::Fonts::for_skin(frame);
+        win.draw(&m, &mut fonts, &mut crate::canvas::Canvas::new(&mut b, crate::scale::Scale::ONE), true);
+        if let Ok(path) = std::env::var("POPAMP_DUMP") {
+            b.save_png(std::path::Path::new(&path)).unwrap();
+        }
+        let ink = |y: i32| (0..w).filter(|&x| b.px[(y * w + x) as usize] & 0xffffff == 0xe6eaf2).count();
+        assert!((4..10).map(ink).sum::<usize>() > 10, "the name in the built-in skin's letters");
+    }
 
     #[test]
     fn a_plugin_window_comes_up_with_the_others() {

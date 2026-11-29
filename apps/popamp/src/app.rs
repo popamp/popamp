@@ -20,7 +20,7 @@ use crate::win_slot::WinSlot;
 use popamp_audio::PlayState;
 use popamp_core::config::BarEdge;
 use popamp_core::Command;
-use popamp_skin::layout::{Dim, Mode, Paint, Placement, Shape};
+use popamp_skin::layout::{Dim, Mode, Paint, Placement, Shape, WindowKey};
 use popamp_skin::textcfg::region_mask;
 use popamp_skin::CursorKind;
 use popamp_skin::{Bitmap, Picture};
@@ -124,6 +124,8 @@ enum Drag {
 pub struct App {
     pub model: Model,
     fonts: Fonts,
+    /// The built-in skin's fonts, for the plug-in windows it frames.
+    builtin_fonts: Option<Fonts>,
     /// The skinned windows, by `idx`.
     skins: [SkinWin; WinSlot::COUNT],
     wins: [Option<SkinWindow>; WinSlot::COUNT],
@@ -187,6 +189,7 @@ impl App {
         App {
             model,
             fonts,
+            builtin_fonts: None,
             skins: std::array::from_fn(|i| SkinWin::new(WinSlot::every().nth(i).unwrap_or(WinSlot::Main))),
             wins: std::array::from_fn(|_| None),
             popups: Vec::new(),
@@ -738,7 +741,7 @@ impl App {
         let shown = |k: WinSlot| self.wanted_visible(k).then(|| self.logical_size(k));
         let sized = |k: WinSlot, height_known: bool| -> Option<Sized> {
             self.wanted_visible(k).then_some(())?;
-            let mode = self.model.skin.layout.window(k.def())?.mode(crate::bind::view(&self.model, k));
+            let mode = self.model.window_def(k.def())?.mode(crate::bind::view(&self.model, k));
             let now = crate::bind::stored_size(&self.model, k);
             let height = if height_known { mode.height } else { Dim::Fixed(now.1) };
             Some(Sized { width: mode.width, height, now })
@@ -800,7 +803,7 @@ impl App {
     fn keep_grip_on_screen(&mut self, key: WinSlot, old: Option<Rect>, pos: (i32, i32)) -> bool {
         let Some(old) = old.filter(|_| crate::bind::maximized_area(&self.model, key).is_none()) else { return false };
         // The monitor it was on: the new place may be off every screen.
-        let (Some(def), Some(area)) = (self.model.skin.layout.window(key.def()), self.usable_area_at(key, (old.0, old.1))) else {
+        let (Some(def), Some(area)) = (self.model.window_def(key.def()), self.usable_area_at(key, (old.0, old.1))) else {
             return false;
         };
         let scale = self.scale(key);
@@ -854,7 +857,7 @@ impl App {
     fn update_shapes(&mut self) {
         for k in WinSlot::every() {
             let scale = self.scale(k);
-            let def = self.model.skin.layout.window(k.def());
+            let def = self.model.window_def(k.def());
             let shape = def.and_then(|d| d.mode(crate::bind::view(&self.model, k)).shape.as_ref());
             let Some(w) = self.wins[k.index()].as_mut() else { continue };
             let size = (scale.px(w.size.0), scale.px(w.size.1));
@@ -864,7 +867,7 @@ impl App {
             }
             w.shape_sig = Some(sig);
             let mode = def.map(|d| d.mode(crate::bind::view(&self.model, k)));
-            let mask = shape.zip(mode).and_then(|(s, mode)| shape_mask(&self.model, mode, s, w.size, scale));
+            let mask = shape.zip(mode).and_then(|(s, mode)| shape_mask(&self.model, k.def(), mode, s, w.size, scale));
             if let Some(Err(e)) = w.window.top().map(|top| self.platform.set_shape(top, mask.as_ref(), size)) {
                 log::debug!("shape: {e}");
             }
@@ -886,14 +889,19 @@ impl App {
         // screen's pixels per unit (2 on a Retina Mac, else 1).
         let scale = layout.on_screen(if platform::DESKTOP_IN_POINTS { w.window.scale_factor() } else { 1.0 });
         let (lw, lh) = w.size;
+        let skin = self.model.skin_of(k.def());
         // Vector skins are drawn at screen size, classic ones at x1 and scaled.
-        let drawn = if self.model.skin.vector { scale } else { Scale::ONE };
+        let drawn = if skin.vector { scale } else { Scale::ONE };
+        let fonts = match std::ptr::eq(skin, &self.model.skin) {
+            true => &mut self.fonts,
+            false => self.builtin_fonts.get_or_insert_with(|| Fonts::for_skin(skin)),
+        };
         let (fw, fh) = (drawn.px(lw), drawn.px(lh));
         if w.frame.w != fw || w.frame.h != fh {
             w.frame = Bitmap::new(fw, fh, 0);
         }
         let active = w.focused;
-        self.skins[k.index()].draw(&self.model, &mut self.fonts, &mut Canvas::new(&mut w.frame, drawn), active);
+        self.skins[k.index()].draw(&self.model, fonts, &mut Canvas::new(&mut w.frame, drawn), active);
         let factor = if platform::DESKTOP_IN_POINTS { w.window.scale_factor() } else { 1.0 };
         let (pw, ph) = surface_size(layout, (lw, lh), factor);
         let frame = &w.frame;
@@ -2710,8 +2718,8 @@ fn menu_origin(at: (i32, i32), size: (i32, i32), monitor: Screen, flip: bool) ->
 }
 
 /// The pixels of a window `size` skin pixels big that `shape` shows.
-fn shape_mask(model: &Model, mode: &Mode, shape: &Shape, size: (i32, i32), scale: Scale) -> Option<Mask> {
-    let (w, h, skin) = (size.0, size.1, &model.skin);
+fn shape_mask(model: &Model, key: WindowKey, mode: &Mode, shape: &Shape, size: (i32, i32), scale: Scale) -> Option<Mask> {
+    let (w, h, skin) = (size.0, size.1, model.skin_of(key));
     match shape {
         Shape::Polygons(polys) => Some(Mask { w, h, on: region_mask(polys, w, h), scale }),
         Shape::Picture(Paint { picture: Picture::Svg(id), src, .. }) => {
@@ -2720,7 +2728,7 @@ fn shape_mask(model: &Model, mode: &Mode, shape: &Shape, size: (i32, i32), scale
             Some(Mask { w: pw, h: ph, on: r.px.iter().map(|p| p >> 24 >= 128).collect(), scale: Scale::ONE })
         }
         Shape::Picture(_) => None,
-        Shape::Pictures => Some(crate::skinwin::image_mask(model, mode, size, if skin.vector { scale } else { Scale::ONE }, scale)),
+        Shape::Pictures => Some(crate::skinwin::image_mask(model, key, mode, size, if skin.vector { scale } else { Scale::ONE }, scale)),
     }
 }
 

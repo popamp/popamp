@@ -215,11 +215,10 @@ click = "close-window"       # closes this window
   (once, in the normal view), the text `window-title` and the command
   `close-window`, which closes the window the element is in. A skin
   with them sets `min_popamp` to the release that brings them.
-- **A skin without it** gets one made of its playlist's frame, as it
-  gets a library: the playlist's corners, sides and bottom without its
-  buttons, the title in the middle of the top, the close button. So a
-  classic skin and every vector skin out today frame plug-in windows
-  with nothing added.
+- **A skin without it**, classic skins included, has its plug-in
+  windows drawn by the player's built-in skin (its `plugin` window, its
+  pictures and its `[title]` letters), whatever skin the player wears.
+  No frame is made of a skin's other pieces.
 - **A panel's `size`** is the size of its content. The frame grows
   around it; a resizable frame resizes the panel in the panel's
   `resize_step` (the frame's own step when the panel has none). A
@@ -429,8 +428,8 @@ nor the skins' extra windows.
 2. **The panel window**: `panel.toml` checked as strictly as a skin,
    a panel without pictures drawn in the skin's colours, the `lines`,
    `text` and `button` elements, `popamp_publish`, `on_command`, the
-   skin's frame for plug-in windows (the `plugin` window, and one made
-   of the playlist's frame for skins without it), opening from the main
+   skin's frame for plug-in windows (the `plugin` window, and the
+   built-in skin's for skins without it), opening from the main
    menu, and up to 8 plug-in windows moving and docking with the
    player's (all done; the windows are yet to be tried on real
    desktops, Wayland's above all). Left: the text size (the playlist's
@@ -457,7 +456,7 @@ nor the skins' extra windows.
   settings, with "Follow the player's text size" on by default.
 - **Every plug-in window has the skin's frame** (added 2026-11-29), a
   visualizer's too: the skin format gets a `plugin` window, and a skin
-  without one gets it from its playlist's frame.
+  without one has the built-in skin's.
 - **API 1.3**, keeping every 1.x plug-in working. It comes with the next
   player release, so that the new parts are tested in a release before
   skins 2.0.

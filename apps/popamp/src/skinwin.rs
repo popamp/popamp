@@ -8,7 +8,7 @@ use crate::font::Fonts;
 use crate::library::Place;
 use crate::model::Model;
 use crate::platform::Mask;
-use crate::render::{self, picture, sprite};
+use crate::render::{self, draw_paint, picture, sprite};
 use crate::scale::Scale;
 use crate::ui::{Input, Out};
 use crate::win_slot::WinSlot;
@@ -16,10 +16,10 @@ use popamp_audio::PlayState;
 use popamp_core::text::format_duration_ms;
 use popamp_core::Command;
 use popamp_skin::layout::{
-    Action, Align, Element, EmptyPress, Fill, Kind, Look, MenuRef, Mode, Paint, PopupItem, Slider, Text, Value, View, Wheel, WindowDef,
+    Action, Align, Element, EmptyPress, Fill, Kind, Look, MenuRef, Mode, PopupItem, Slider, Text, Value, View, Wheel, WindowDef, WindowKey,
 };
 use popamp_skin::sprites::{eq as e, Rect};
-use popamp_skin::{Bitmap, CursorKind, Sheet, Skin};
+use popamp_skin::{Bitmap, CursorKind, Sheet};
 use std::time::{Duration, Instant};
 
 const MARQUEE_STEP: Duration = Duration::from_millis(180);
@@ -85,8 +85,13 @@ impl SkinWin {
         }
     }
 
+    /// The skin that draws this window.
+    fn skin<'a>(&self, model: &'a Model) -> &'a popamp_skin::Skin {
+        model.skin_of(self.key.def())
+    }
+
     fn def<'a>(&self, model: &'a Model) -> Option<&'a WindowDef> {
-        model.skin.layout.window(self.key.def())
+        model.window_def(self.key.def())
     }
 
     pub(crate) fn current<'a>(&self, model: &'a Model) -> Option<Current<'a>> {
@@ -111,7 +116,7 @@ impl SkinWin {
         let c = self.current(model)?;
         c.mode.elements.iter().enumerate().rev().find_map(|(i, el)| {
             let r = el.at.resolve(c.w, c.h);
-            let on_shape = || el.hit.as_ref().is_none_or(|p| model.skin.opaque(p, x - r.x, y - r.y));
+            let on_shape = || el.hit.as_ref().is_none_or(|p| self.skin(model).opaque(p, x - r.x, y - r.y));
             let takes = el.interactive() && bind::holds(model, el.show, c.w) && r.contains(x, y) && on_shape();
             takes.then_some(i)
         })
@@ -195,7 +200,7 @@ impl SkinWin {
         if self.marquee_drag.is_some() || !model.settings().autoscrollname {
             return false;
         }
-        if render::text_width(&model.skin, fonts, &self.marquee_text(model)) <= width {
+        if render::text_width(self.skin(model), fonts, &self.marquee_text(model)) <= width {
             self.marquee_offset = 0;
             return false;
         }
@@ -420,11 +425,11 @@ impl SkinWin {
         let items = self.popup_items(model);
         for (k, (item, r)) in items.iter().enumerate() {
             if let Some(p) = item.look.pick(false, hover == Some(k), true) {
-                draw_paint(b, &model.skin, p, *r, Fill::Once);
+                draw_paint(b, self.skin(model), p, *r, Fill::Once);
             }
         }
         if let (false, Some((Element { kind: Kind::Popup { bar: Some(bar), .. }, .. }, r))) = (items.is_empty(), self.element(model, i)) {
-            draw_paint(b, &model.skin, bar, r, Fill::Once);
+            draw_paint(b, self.skin(model), bar, r, Fill::Once);
         }
     }
 
@@ -440,7 +445,7 @@ impl SkinWin {
             }
             let r = el.at.resolve(c.w, c.h);
             let held = pressed == Some(i);
-            let skin = &model.skin;
+            let skin = self.skin(model);
             match &el.kind {
                 Kind::Image { look, fill, lit } => {
                     let on = lit.is_some_and(|f| bind::flag(model, f));
@@ -492,6 +497,7 @@ impl SkinWin {
                     }
                 }
                 Kind::Content => self.draw_content(model, fonts, b, r),
+                Kind::Title(t) => render::title(b, skin, fonts, r, self.title.as_deref(), t, active),
                 Kind::Drag { .. } | Kind::Resize | Kind::Popup { .. } => {}
             }
         }
@@ -499,7 +505,7 @@ impl SkinWin {
     }
 
     fn draw_list(&self, model: &Model, font: &mut crate::font::Font, b: &mut Canvas, list: Rect, active: bool) {
-        let colors = &model.skin.pl;
+        let colors = &self.skin(model).pl;
         b.fill(list.x, list.y, list.w, list.h, colors.normal_bg);
         let s = model.settings();
         let row_h = Self::row_h(model);
@@ -540,19 +546,19 @@ impl SkinWin {
         let shown = if held && !s.live { self.preview.unwrap_or(v) } else { v };
         if let Some(f) = &s.track {
             let src = f.frame(shown, min, max);
-            picture(b, &model.skin, f.picture, src, Rect { x: r.x, y: r.y, ..src });
+            picture(b, self.skin(model), f.picture, src, Rect { x: r.x, y: r.y, ..src });
         }
         let own = s.thumb_thirds.map(|t| t[(((shown - min).clamp(0, max - min) * 3 / (max - min + 1)) as usize).min(2)]);
         if let Some(p) = own.or_else(|| s.thumb.pick(false, held, true)) {
             let off = thumb_offset(s, r, shown, min, max);
             let (x, y) = if s.vertical { (r.x, r.y + off) } else { (r.x + off, r.y) };
-            draw_paint(b, &model.skin, p, Rect { x, y, ..r }, Fill::Once);
+            draw_paint(b, self.skin(model), p, Rect { x, y, ..r }, Fill::Once);
         }
     }
 
     fn draw_marquee(&self, model: &Model, fonts: &mut Fonts, b: &mut Canvas, area: Rect) {
         let text = self.marquee_text(model);
-        let skin = &model.skin;
+        let skin = self.skin(model);
         if render::text_width(skin, fonts, &text) > area.w {
             let full = format!("{text}  ***  ");
             let period = render::text_width(skin, fonts, &full);
@@ -576,7 +582,7 @@ impl SkinWin {
             (true, Some(l)) => (l.saturating_sub(shown) / 1000, true),
             _ => (shown / 1000, false),
         };
-        render::clock(b, &model.skin, fonts, r, secs, neg, how);
+        render::clock(b, self.skin(model), fonts, r, secs, neg, how);
     }
 
     // --- input ---------------------------------------------------------------
@@ -837,7 +843,7 @@ fn thumb_offset(s: &Slider, r: Rect, v: i64, min: i64, max: i64) -> i32 {
 /// a window shown at `shown`: its images, and the list, vis and EQ graph,
 /// which paint all of their rectangle. The images are drawn on black and on
 /// white: a pixel they cover comes out (nearly) the same on both.
-pub fn image_mask(model: &Model, mode: &Mode, size: (i32, i32), drawn: Scale, shown: Scale) -> Mask {
+pub fn image_mask(model: &Model, key: WindowKey, mode: &Mode, size: (i32, i32), drawn: Scale, shown: Scale) -> Mask {
     let (w, h) = size;
     let paint = |bg: u32| {
         let mut bitmap = Bitmap::new(drawn.px(w), drawn.px(h), bg);
@@ -845,7 +851,7 @@ pub fn image_mask(model: &Model, mode: &Mode, size: (i32, i32), drawn: Scale, sh
         for el in mode.elements.iter().filter(|el| bind::holds(model, el.show, w)) {
             let r = el.at.resolve(w, h);
             match &el.kind {
-                Kind::Image { look: Look { normal: Some(p), .. }, fill, .. } => draw_paint(&mut b, &model.skin, *p, r, *fill),
+                Kind::Image { look: Look { normal: Some(p), .. }, fill, .. } => draw_paint(&mut b, model.skin_of(key), *p, r, *fill),
                 Kind::List | Kind::Library { .. } | Kind::Vis | Kind::EqGraph => b.fill(r.x, r.y, r.w, r.h, 0x808080),
                 _ => {}
             }
@@ -861,25 +867,6 @@ pub fn image_mask(model: &Model, mode: &Mode, size: (i32, i32), drawn: Scale, sh
 /// Where a library element with `thumb`, at `r`, puts the library.
 fn place(model: &Model, r: Rect, thumb: &Look) -> Place {
     Place { r, px: model.settings().pe_fontsize, thumb: thumb.normal.map(|p| (p.src.w, p.src.h)) }
-}
-
-fn draw_paint(b: &mut Canvas, skin: &Skin, p: Paint, r: Rect, fill: Fill) {
-    match fill {
-        Fill::Once => picture(b, skin, p.picture, p.src, Rect { x: r.x + p.dx, y: r.y + p.dy, ..p.src }),
-        Fill::Tile => {
-            let (tw, th) = (p.src.w.max(1), p.src.h.max(1));
-            let mut y = r.y;
-            while y < r.y + r.h {
-                let mut x = r.x;
-                while x < r.x + r.w {
-                    let (w, h) = (tw.min(r.x + r.w - x), th.min(r.y + r.h - y));
-                    picture(b, skin, p.picture, p.src, Rect { x, y, w, h });
-                    x += tw;
-                }
-                y += th;
-            }
-        }
-    }
 }
 
 /// Spline through the band values, coloured from the skin's colour strip.
@@ -943,7 +930,17 @@ pub(crate) fn run(key: WinSlot, model: &mut Model, c: Command) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use popamp_skin::layout::WindowKey;
+
+    #[test]
+    fn a_skin_without_a_plugin_frame_has_the_built_in_skin_draw_it() {
+        let mut m = Model::for_tests();
+        assert!(std::ptr::eq(m.skin_of(WindowKey::Plugin), &m.skin), "the built-in skin has its own");
+        m.skin = popamp_skin::Skin::from_files("classic".into(), &Default::default());
+        assert!(m.skin.layout.window(WindowKey::Plugin).is_none(), "a classic skin has none");
+        let frame = m.skin_of(WindowKey::Plugin);
+        assert!(frame.vector && frame.layout.window(WindowKey::Plugin).is_some(), "the built-in vector skin's");
+        assert!(std::ptr::eq(m.skin_of(WindowKey::Main), &m.skin), "the player's own windows keep their skin");
+    }
     use popamp_skin::CursorKind as C;
 
     #[test]
@@ -1071,7 +1068,7 @@ mod tests {
         m.skin = popamp_skin::vector::load(&files, None).unwrap();
         let mode = &m.skin.layout.window(WindowKey::Main).unwrap().normal;
         let x2 = Scale::new(200, popamp_core::config::Scaling::Sharp);
-        let mask = image_mask(&m, mode, (40, 20), x2, x2);
+        let mask = image_mask(&m, WindowKey::Main, mode, (40, 20), x2, x2);
         assert_eq!((mask.w, mask.h), (80, 40), "drawn at screen size");
         let on = |x: i32, y: i32| mask.on[(y * mask.w + x) as usize];
         assert!(on(20, 20) && on(60, 20), "the middles of both tiles");

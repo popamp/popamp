@@ -58,6 +58,21 @@ pub struct TextStyle {
     pub color: u32,
 }
 
+/// How the player writes a window's name in its title (a plug-in
+/// window's, say): in a text style, or with an SVG of letters laid out as
+/// the classic `text` sheet, letters only, each cell `GLYPH_W` by
+/// `GLYPH_H`. A skin without either gets the playlist's font.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TitleFont {
+    Style(TextStyle),
+    /// The numbers of the SVGs of letters, for a focused window and for
+    /// one that is not (the same SVG when the skin gives one).
+    Letters {
+        normal: u16,
+        inactive: u16,
+    },
+}
+
 pub fn parse_color(s: &str) -> Option<u32> {
     let hex = s.trim().trim_start_matches('#');
     let hex: String = hex.chars().take_while(|c| c.is_ascii_hexdigit()).collect();

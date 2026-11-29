@@ -139,6 +139,9 @@ pub struct Model {
     pub engine: Engine,
     pub format: Arc<Format>,
     pub skin: Skin,
+    /// The built-in skin, read when a window needs it: it frames the
+    /// plug-in windows of a skin that does not.
+    builtin_frame: std::cell::OnceCell<Skin>,
     pub skin_path: Option<PathBuf>,
     /// When the skin's files last changed, to reload it after edits.
     skin_changed_at: Option<std::time::SystemTime>,
@@ -321,6 +324,7 @@ impl Model {
             skin,
             skin_path: None,
             skin_changed_at: None,
+            builtin_frame: std::cell::OnceCell::new(),
             status: Status::default(),
             stop_after_current: false,
             screen: None,
@@ -942,6 +946,20 @@ impl Model {
         }
         self.skin_changed_at = now;
         self.reload_skin(&path);
+    }
+
+    /// The skin that draws window `key`: the player's, or the built-in one
+    /// for a plug-in window the player's skin has no frame for.
+    pub fn skin_of(&self, key: WindowKey) -> &Skin {
+        match self.skin.layout.window(key) {
+            None if key == WindowKey::Plugin => self.builtin_frame.get_or_init(|| Skin::builtin_vector(None)),
+            _ => &self.skin,
+        }
+    }
+
+    /// How the skin that draws window `key` describes it.
+    pub fn window_def(&self, key: WindowKey) -> Option<&popamp_skin::layout::WindowDef> {
+        self.skin_of(key).layout.window(key)
     }
 
     /// The built-in skin with the colour set the user picked.

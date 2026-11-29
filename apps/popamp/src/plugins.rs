@@ -1666,7 +1666,7 @@ mod tests {
         assert_eq!(items.iter().filter(|i| i.label == "Test").count(), 1, "the panel's title");
         m.toggle_plugin_window("test-panel");
         let w = m.plugin_window(0).expect("open in window 0");
-        let def = m.skin.layout.window(popamp_skin::layout::WindowKey::Plugin).unwrap().clone();
+        let def = m.window_def(popamp_skin::layout::WindowKey::Plugin).unwrap().clone();
         assert_eq!(w.size, frame_size(&def, (200, 100)));
         let content = def.normal.elements.iter().find(|e| matches!(e.kind, popamp_skin::layout::Kind::Content)).unwrap();
         let r = content.at.resolve(w.size.0, w.size.1);
@@ -1697,14 +1697,13 @@ mod tests {
 
     #[test]
     fn a_frame_grows_around_its_panel_in_the_frames_steps() {
-        let def = Model::for_tests().skin.layout.window(popamp_skin::layout::WindowKey::Plugin).unwrap().clone();
-        let (w, h) = frame_size(&def, (1, 1));
-        assert_eq!((w, h), (125, 87), "never under the frame's least size");
-        let content =
-            def.normal.elements.iter().find(|e| matches!(e.kind, popamp_skin::layout::Kind::Content)).unwrap().at.resolve(125, 87);
-        let (w, h) = frame_size(&def, (300, 200));
-        assert!((w - 125) % 25 == 0 && (h - 87) % 29 == 0, "in steps: {w}x{h}");
-        assert!(w >= 300 + 125 - content.w && w < 300 + 125 - content.w + 25, "the panel fits, not a step more: {w}");
-        assert!(h >= 200 + 87 - content.h && h < 200 + 87 - content.h + 29, "{h}");
+        let toml = "[meta]\nname = \"t\"\nformat_version = 1\n\n[[window]]\nkey = \"plugin\"\nnormal.size = [100, 60]\n\
+                    normal.resize_step = [10, 10]\n\n[[window.normal.element]]\ntype = \"content\"\nedges = [4, 14, \"end-4\", \"end-4\"]\n";
+        let skin = popamp_skin::vector::load(&[("skin.toml".to_string(), toml.as_bytes().to_vec())].into(), None).unwrap();
+        let def = skin.layout.window(popamp_skin::layout::WindowKey::Plugin).unwrap();
+        assert_eq!(frame_size(def, (1, 1)), (100, 60), "never under the frame's least size");
+        // The content is 92x42 at the least size: 8 and 18 of frame round it.
+        assert_eq!(frame_size(def, (300, 200)), (310, 220), "the panel fits, in steps, not a step more");
+        assert_eq!(frame_size(def, (292, 203)), (300, 230));
     }
 }

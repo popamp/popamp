@@ -2,10 +2,10 @@
 
 use crate::canvas::Canvas;
 use crate::font::Fonts;
-use popamp_skin::layout::Align;
+use popamp_skin::layout::{Align, Fill, Look, Paint, Title};
 use popamp_skin::sprites::{main, Rect};
 use popamp_skin::textcfg::{glyph, glyph_cell, text_ink, GLYPH_H, GLYPH_W};
-use popamp_skin::{Picture, Sheet, Skin};
+use popamp_skin::{Picture, Sheet, Skin, TitleFont};
 
 pub fn sprite(b: &mut Canvas, skin: &Skin, sheet: Sheet, src: Rect, x: i32, y: i32) {
     picture(b, skin, Picture::Sheet(sheet), src, Rect { x, y, w: src.w, h: src.h });
@@ -24,6 +24,105 @@ pub fn picture(b: &mut Canvas, skin: &Skin, pic: Picture, src: Rect, clip: Rect)
             let at = Rect { x: clip.x, y: clip.y, w: src.w, h: src.h };
             if let Some(r) = skin.svgs.raster_placed(id, src, b.placement(at)) {
                 b.overlay(&r, at, clip);
+            }
+        }
+    }
+}
+
+/// Draws paint `p` at `r`'s corner, or repeated across `r`.
+pub fn draw_paint(b: &mut Canvas, skin: &Skin, p: Paint, r: Rect, fill: Fill) {
+    match fill {
+        Fill::Once => picture(b, skin, p.picture, p.src, Rect { x: r.x + p.dx, y: r.y + p.dy, ..p.src }),
+        Fill::Tile => {
+            let (tw, th) = (p.src.w.max(1), p.src.h.max(1));
+            let mut y = r.y;
+            while y < r.y + r.h {
+                let mut x = r.x;
+                while x < r.x + r.w {
+                    let (w, h) = (tw.min(r.x + r.w - x), th.min(r.y + r.h - y));
+                    picture(b, skin, p.picture, p.src, Rect { x, y, w, h });
+                    x += tw;
+                }
+                y += th;
+            }
+        }
+    }
+}
+
+/// Room on each side of a written name, over the title's back.
+const TITLE_PAD: i32 = 3;
+
+/// A window's name in its title bar, centred in `area` (the title
+/// element): the title's picture of letters, or else `name` written in
+/// the skin's title font (the playlist's when it has none), over the
+/// title's back between its ends. Without either nothing is drawn.
+pub fn title(b: &mut Canvas, skin: &Skin, fonts: &mut Fonts, area: Rect, name: Option<&str>, t: &Title, active: bool) {
+    let pick = |l: &Look| l.pick(false, false, active);
+    let letters = pick(&t.letters);
+    let inner = match (letters, name) {
+        (Some(p), _) => p.src.w,
+        (None, Some(name)) => title_width(b, skin, fonts, name) + 2 * TITLE_PAD,
+        (None, None) => return,
+    };
+    let (left, right) = (pick(&t.left), pick(&t.right));
+    let (lw, rw) = (left.map_or(0, |p| p.src.w), right.map_or(0, |p| p.src.w));
+    let w = (lw + inner + rw).min(area.w);
+    let x = area.x + (area.w - w) / 2;
+    let middle = Rect { x: x + lw, w: (w - lw - rw).max(0), ..area };
+    if let Some(p) = pick(&t.back) {
+        draw_paint(b, skin, p, middle, Fill::Tile);
+    }
+    if let Some(p) = left {
+        draw_paint(b, skin, p, Rect { x, ..area }, Fill::Once);
+    }
+    if let Some(p) = right {
+        draw_paint(b, skin, p, Rect { x: x + w - rw, ..area }, Fill::Once);
+    }
+    match (letters, name) {
+        (Some(p), _) => draw_paint(b, skin, p, middle, Fill::Once),
+        (None, Some(name)) => {
+            write_title(b, skin, fonts, Rect { x: middle.x + TITLE_PAD, w: middle.w - 2 * TITLE_PAD, ..middle }, name, active)
+        }
+        (None, None) => {}
+    }
+}
+
+/// How the skin writes `text` in a title.
+enum TitleInk<'a> {
+    Font(&'a mut crate::font::Font, u32, u32),
+    Letters(u16),
+}
+
+fn title_ink<'a>(skin: &Skin, fonts: &'a mut Fonts, text: &str, active: bool) -> TitleInk<'a> {
+    match (&skin.title, fonts.title.as_mut()) {
+        (Some(TitleFont::Style(st)), Some(font)) => TitleInk::Font(font, st.size as u32, st.color),
+        (Some(TitleFont::Letters { normal, inactive }), _) if in_skin_font(text) => {
+            TitleInk::Letters(if active { *normal } else { *inactive })
+        }
+        _ => TitleInk::Font(&mut fonts.list, SYSTEM_TEXT_SIZE, skin.pl.normal),
+    }
+}
+
+fn title_width(b: &Canvas, skin: &Skin, fonts: &mut Fonts, text: &str) -> i32 {
+    match title_ink(skin, fonts, text, true) {
+        TitleInk::Font(font, size, _) => b.text_width(font, text, size),
+        TitleInk::Letters(_) => skin_text_width(text),
+    }
+}
+
+/// Writes `text` from `area`'s left edge, centred from top to bottom.
+fn write_title(b: &mut Canvas, skin: &Skin, fonts: &mut Fonts, area: Rect, text: &str, active: bool) {
+    match title_ink(skin, fonts, text, active) {
+        TitleInk::Font(font, size, color) => b.text_line(font, area.x, area, text, size, color),
+        TitleInk::Letters(id) => {
+            let y = area.y + (area.h - GLYPH_H) / 2;
+            for (i, c) in text.chars().enumerate() {
+                let (cx, cy) = glyph_cell(c);
+                let at = Rect { x: area.x + i as i32 * GLYPH_W, y, w: GLYPH_W, h: GLYPH_H };
+                if at.x + GLYPH_W > area.x + area.w {
+                    break;
+                }
+                picture(b, skin, Picture::Svg(id), Rect { x: cx * GLYPH_W, y: cy * GLYPH_H, w: GLYPH_W, h: GLYPH_H }, at);
             }
         }
     }
