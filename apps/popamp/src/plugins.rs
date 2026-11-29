@@ -1,9 +1,12 @@
-//! Plug-ins, in a build with the `plugins` feature: loading them, and the
-//! Plug-ins pages of Preferences that turn them on and off.
+//! Plug-ins, in a build with the `plugins` feature: loading them, telling
+//! them what plays, and the Plug-ins pages of Preferences that turn them
+//! on and off. A build without plug-ins has `plugins_off.rs` in its place,
+//! whose functions do nothing.
 
-use crate::dialogs::DialogKind;
-use crate::model::{AppEvent, Model};
-use crate::panels::Act;
+use crate::dialogs::{DialogKind, Request};
+use crate::menu::MenuItem;
+use crate::model::{AppEvent, Model, UiReq};
+use crate::panels::{Act, PanelKind};
 use crate::widgets::{Event, Form, PageEntry, Rect, Widget, BUTTON};
 use popamp_audio::dsp::Effect;
 use popamp_audio::formats::Decoders;
@@ -43,7 +46,110 @@ pub struct Plugins {
     pub windows: Vec<Option<crate::plugin_windows::PluginWindow>>,
 }
 
+/// Whether the build has plug-ins.
+pub const ON: bool = true;
+
+/// The id and version of the plug-in installed in `dir`.
+#[cfg(test)]
+pub fn id_and_version(dir: &Path) -> Option<(String, String)> {
+    let m = Manifest::load(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+    Some((m.id, m.version))
+}
+
+/// What the plug-ins' threads tell the player, through `AppEvent::Plugin`.
+#[derive(Debug)]
+pub enum PluginEvent {
+    /// The plug-ins, loaded anew, and an instance of each dsp one for the
+    /// engine; the number is that of the request.
+    Loaded(u64, Vec<Installed>, Vec<Box<dyn Effect>>),
+    /// A plug-in stopped after failing: its id, and the last failure.
+    Stopped(String, String),
+    /// What panel plug-in `.1` published, for load number `.0`.
+    Published(u64, String, Publish),
+    /// Station number `.0` went off: why, or `None` when it was asked to.
+    BroadcastEnded(u64, Option<String>),
+}
+
+/// The questions of the plug-ins' pages, through `DialogKind::Plugin`.
+#[derive(Debug, Clone)]
+pub enum PluginDialog {
+    /// Asks before deleting a plug-in's folder.
+    Remove { dir: PathBuf, id: Option<String>, name: String },
+    /// After a plug-in is removed, asks whether its settings go too.
+    Forget { id: String, name: String },
+}
+
+impl PluginDialog {
+    pub fn request(&self) -> Request {
+        match self {
+            PluginDialog::Remove { dir, name, .. } => Request::Question {
+                default_no: false,
+                title: tr!("dialog.removePlugIn").into(),
+                text: tr!("dialog.removePlugInAsk", name, folder = dir.display()),
+            },
+            PluginDialog::Forget { name, .. } => {
+                Request::Question { default_no: true, title: tr!("dialog.forgetPlugIn").into(), text: tr!("dialog.forgetPlugInAsk", name) }
+            }
+        }
+    }
+}
+
+/// The controls of the plug-ins' pages, through `Act::Plugin`; each is of
+/// the n-th plug-in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PluginAct {
+    /// Its check box.
+    On(usize),
+    /// One of its hosts, by its place in the manifest.
+    Host(usize, usize),
+    Journal(usize),
+    /// Shows or puts away the commands it runs.
+    Commands(usize),
+    /// Asks to remove it.
+    Remove(usize),
+    /// The tabs of its settings.
+    Tab(usize),
+    /// A check box among its settings; read on OK.
+    Setting(usize),
+    /// Puts it on the air, or takes it off.
+    Broadcast(usize),
+}
+
 impl Model {
+    /// Takes in what a plug-in's thread said; whether the plug-in windows
+    /// are to be drawn again.
+    pub fn on_plugin_event(&mut self, ev: PluginEvent) -> bool {
+        match ev {
+            PluginEvent::Loaded(n, list, effects) => self.on_plugins(n, list, effects),
+            PluginEvent::Stopped(id, why) => self.on_plugin_stopped(&id, &why),
+            PluginEvent::Published(n, id, words) => {
+                self.on_published(n, id, words);
+                return true;
+            }
+            PluginEvent::BroadcastEnded(n, why) => self.on_broadcast_ended(n, why),
+        }
+        false
+    }
+
+    /// The user's answer to a question of the plug-ins' pages.
+    pub fn answer_plugin_dialog(&mut self, d: PluginDialog, yes: bool) {
+        match d {
+            PluginDialog::Remove { dir, id, name } if yes => self.remove_plugin(&dir, id.as_deref(), &name),
+            PluginDialog::Forget { id, .. } if yes => self.forget_plugin(&id),
+            _ => {}
+        }
+    }
+
+    /// Opens Preferences at the Plug-ins page.
+    pub fn open_plugins(&mut self) {
+        self.ui.push(UiReq::Panel(PanelKind::Plugins));
+    }
+
+    /// The Options menu's item for the Plug-ins page.
+    pub fn plugin_option_items(&self) -> Vec<MenuItem> {
+        vec![MenuItem::cmd(tr!("menu.options.plugIns"), "", popamp_core::Command::Plugins)]
+    }
+
     /// Loads the plug-ins the user allowed, on a thread of its own:
     /// compiling a module takes a while.
     pub fn load_plugins(&mut self) {
@@ -54,7 +160,7 @@ impl Model {
         let _ = std::thread::Builder::new().name("popamp-plugins".into()).spawn(move || {
             let list = installed::load_all(&roots, &config, &cx, &own);
             let effects = installed::effects(&list);
-            events.send(AppEvent::Plugins(n, list, effects));
+            events.send(AppEvent::Plugin(PluginEvent::Loaded(n, list, effects)));
         });
     }
 
@@ -68,7 +174,7 @@ impl Model {
         for p in list.iter().filter_map(|i| if let State::On(p) = &i.state { Some(p) } else { None }) {
             let (events, id) = (self.events.clone(), p.manifest().id.clone());
             p.when_stopped(Box::new(move |why| {
-                events.send(AppEvent::PluginStopped(id.clone(), why.to_string()));
+                events.send(AppEvent::Plugin(PluginEvent::Stopped(id.clone(), why.to_string())));
             }));
         }
         // The engine first: a track waiting for the sources opens next,
@@ -97,7 +203,7 @@ impl Model {
             .filter_map(|p| {
                 let (events, id) = (self.events.clone(), p.manifest().id.clone());
                 let sink = Box::new(move |words| {
-                    events.send(AppEvent::Published(n, id.clone(), words));
+                    events.send(AppEvent::Plugin(PluginEvent::Published(n, id.clone(), words)));
                 });
                 p.listener(sink)
                     .map_err(|why| log::warn!("plug-in {} does not listen: {why}", p.manifest().id))
@@ -197,7 +303,7 @@ impl Model {
         self.load_plugins();
         if let Some(id) = id {
             self.config.set_plugin_grant(id, "");
-            self.request_dialog(DialogKind::ForgetPlugin { id: id.to_string(), name: name.to_string() });
+            self.request_dialog(DialogKind::Plugin(PluginDialog::Forget { id: id.to_string(), name: name.to_string() }));
         }
     }
 
@@ -208,21 +314,6 @@ impl Model {
             log::warn!("cannot delete the settings of plug-in {id}: {e}");
             self.flash(tr!("plugins.cannotRemove", e));
         }
-    }
-
-    /// The visual plug-ins that are on, to open from the menu.
-    #[cfg(feature = "visualizers")]
-    pub fn visualizer_items(&self) -> Vec<crate::menu::MenuItem> {
-        use crate::menu::{MenuAction, MenuItem};
-        let plugins = installed::visuals(&self.plugins.list);
-        let open = plugins.iter().map(|p| MenuItem::action(&p.manifest().name, "", MenuAction::Visualizer(p.manifest().id.clone())));
-        plugins.first().map(|_| MenuItem::sep()).into_iter().chain(open).collect()
-    }
-
-    /// The visual plug-in with this id, if it is on.
-    #[cfg(feature = "visualizers")]
-    pub fn visual_plugin(&self, id: &str) -> Option<std::sync::Arc<popamp_plugins::host::Plugin>> {
-        installed::visuals(&self.plugins.list).into_iter().find(|p| p.manifest().id == id)
     }
 
     /// Says in the title display that a plug-in stopped, and why; the
@@ -252,7 +343,7 @@ impl Model {
             Box::new(air),
             tap,
             Box::new(move |why| {
-                events.send(AppEvent::BroadcastEnded(n, why));
+                events.send(AppEvent::Plugin(PluginEvent::BroadcastEnded(n, why)));
             }),
         );
         self.plugins.station = Some((id.to_string(), station));
@@ -432,7 +523,7 @@ fn number_in(text: &str, s: &Setting) -> Option<String> {
 
 /// Where the pages are laid out in the form: their left edge and width.
 #[derive(Clone, Copy)]
-pub(crate) struct Column {
+struct Column {
     pub x: i32,
     pub w: i32,
 }
@@ -465,9 +556,16 @@ fn lines(form: &mut Form<Act>, page: usize, (col, indent): (Column, i32), y: &mu
 }
 
 impl PluginPages {
+    /// Shows the Plug-ins page.
+    pub(crate) fn show(&self, form: &mut Form<Act>, pages: usize) {
+        form.select_page(pages, self.page);
+    }
+
     /// Adds the Plug-ins page and the pages of the plug-ins to `form` and
     /// to `entries`. Returns them, and how far down the tallest page goes.
-    pub(crate) fn build(form: &mut Form<Act>, entries: &mut Vec<PageEntry>, col: Column, model: &Model) -> (PluginPages, i32) {
+    /// Lays the pages out at left edge `x`, `w` wide; how far down they go.
+    pub(crate) fn build(form: &mut Form<Act>, entries: &mut Vec<PageEntry>, (x, w): (i32, i32), model: &Model) -> (PluginPages, i32) {
+        let col = Column { x, w };
         let page = entries.len();
         entries.push(PageEntry::top(tr!("plugins.plugIns")));
         let mut y = 10;
@@ -504,37 +602,41 @@ impl PluginPages {
     /// Acts on an event of the plug-in pages. Returns whether it was theirs.
     pub(crate) fn handle(&mut self, ev: Event<Act>, form: &mut Form<Act>, model: &mut Model) -> bool {
         match ev {
-            Event::Toggled(Act::Plugin(n), on) => {
+            Event::Toggled(Act::Plugin(PluginAct::On(n)), on) => {
                 if let Some(row) = self.rows.iter_mut().find(|r| r.plugin == n) {
                     row.on = on;
                     row.grey_out(form);
                 }
             }
-            Event::Toggled(Act::PluginHost(n, host), on) => {
+            Event::Toggled(Act::Plugin(PluginAct::Host(n, host)), on) => {
                 if let Some(row) = self.rows.iter_mut().find(|r| r.plugin == n) {
                     row.hosts[host].1 = on;
                 }
             }
-            Event::Toggled(Act::PluginCommands(n), on) => {
+            Event::Toggled(Act::Plugin(PluginAct::Commands(n)), on) => {
                 for row in self.rows.iter_mut().filter(|r| r.plugin == n) {
                     row.show_commands(form, on);
                 }
             }
-            Event::Picked(Act::PluginTab(n), k) => {
+            Event::Picked(Act::Plugin(PluginAct::Tab(n)), k) => {
                 for row in self.rows.iter_mut().filter(|r| r.plugin == n) {
                     row.show_tab(form, k);
                 }
             }
-            Event::Toggled(Act::PluginSetting(_), _) => {}
-            Event::Clicked(Act::PluginBroadcast(n)) => self.toggle_broadcast(n, form, model),
-            Event::Clicked(Act::PluginJournal(n)) => {
+            Event::Toggled(Act::Plugin(PluginAct::Setting(_)), _) => {}
+            Event::Clicked(Act::Plugin(PluginAct::Broadcast(n))) => self.toggle_broadcast(n, form, model),
+            Event::Clicked(Act::Plugin(PluginAct::Journal(n))) => {
                 if let Some(id) = self.pages.get(n).and_then(|pg| pg.id.as_deref()) {
                     open_journal(model, id);
                 }
             }
-            Event::Clicked(Act::PluginRemove(n)) => {
+            Event::Clicked(Act::Plugin(PluginAct::Remove(n))) => {
                 if let Some(pg) = self.pages.get(n) {
-                    model.request_dialog(DialogKind::RemovePlugin { dir: pg.dir.clone(), id: pg.id.clone(), name: pg.name.clone() });
+                    model.request_dialog(DialogKind::Plugin(PluginDialog::Remove {
+                        dir: pg.dir.clone(),
+                        id: pg.id.clone(),
+                        name: pg.name.clone(),
+                    }));
                 }
             }
             _ => return false,
@@ -614,7 +716,11 @@ fn plugin_page(
     form.add_on(page, Rect { w: line.w - room, ..line }, Widget::Label { text: title, dim: false });
     if removable {
         let r = Rect::new(col.x + col.w - BUTTON.0, *y - 2, BUTTON.0, BUTTON.1);
-        form.add_on(page, r, Widget::Button { label: tr!("common.remove").into(), action: Act::PluginRemove(n), default: false });
+        form.add_on(
+            page,
+            r,
+            Widget::Button { label: tr!("common.remove").into(), action: Act::Plugin(PluginAct::Remove(n)), default: false },
+        );
     }
     *y += 26;
     if !removable {
@@ -627,7 +733,11 @@ fn plugin_page(
         return None;
     };
     let on = matches!(p.state, State::On(_) | State::Failed(..));
-    form.add_on(page, col.at(HEADING, *y, 20), Widget::Check { label: tr!("plugins.enabled").into(), checked: on, action: Act::Plugin(n) });
+    form.add_on(
+        page,
+        col.at(HEADING, *y, 20),
+        Widget::Check { label: tr!("plugins.enabled").into(), checked: on, action: Act::Plugin(PluginAct::On(n)) },
+    );
     *y += 28;
     lines(form, page, (col, HEADING), y, &m.description, true);
     let grant = m.permissions.grant();
@@ -685,7 +795,8 @@ fn on_air_button(
         return None;
     }
     let r = Rect { w: 200, ..col.at(HEADING, *y, BUTTON.1) };
-    let i = form.add_on(page, r, Widget::Button { label: on_air_label(on_air), action: Act::PluginBroadcast(n), default: false });
+    let i =
+        form.add_on(page, r, Widget::Button { label: on_air_label(on_air), action: Act::Plugin(PluginAct::Broadcast(n)), default: false });
     *y += BUTTON.1 + 12;
     Some(i)
 }
@@ -710,7 +821,7 @@ fn tabbed(
     row: &mut PluginRow,
 ) {
     let labels = tabs.iter().map(|t| t.to_string()).chain([tr!("plugins.access").to_string()]).collect();
-    form.add_on(page, col.at(HEADING, *y, 24), Widget::Tabs { labels, selected: 0, action: Act::PluginTab(n) });
+    form.add_on(page, col.at(HEADING, *y, 24), Widget::Tabs { labels, selected: 0, action: Act::Plugin(PluginAct::Tab(n)) });
     let top = *y + 34;
     let mut bottom = top;
     for &tab in tabs {
@@ -734,7 +845,8 @@ fn commands(form: &mut Form<Act>, (page, col): (usize, Column), y: &mut i32, n: 
     if m.permissions.exec.is_empty() {
         return;
     }
-    let check = Widget::Check { label: tr!("plugins.showCommandsItRuns").into(), checked: false, action: Act::PluginCommands(n) };
+    let check =
+        Widget::Check { label: tr!("plugins.showCommandsItRuns").into(), checked: false, action: Act::Plugin(PluginAct::Commands(n)) };
     form.add_on(page, col.at(HEADING, *y, 20), check);
     *y += 22;
     let mut below = *y;
@@ -788,7 +900,7 @@ fn setting_control(
     value: &str,
 ) -> usize {
     if s.kind == SettingKind::Bool {
-        let check = Widget::Check { label: s.label.clone(), checked: value == "true", action: Act::PluginSetting(n) };
+        let check = Widget::Check { label: s.label.clone(), checked: value == "true", action: Act::Plugin(PluginAct::Setting(n)) };
         return form.add_on(page, col.at(BODY, y + 2, 20), check);
     }
     tunables.push(form.add_on(page, Rect::new(col.x + BODY, y + 2, 140, 24), Widget::Label { text: s.label.clone(), dim: false }));
@@ -828,7 +940,11 @@ fn permissions(
             Some(why) => tr!("plugins.connectToAddressWhy", address, why),
             None => tr!("plugins.connectToAddress", address),
         };
-        row.tunables.push(form.add_on(page, col.at(BODY, *y, 20), Widget::Check { label, checked: *open, action: Act::PluginHost(n, i) }));
+        row.tunables.push(form.add_on(
+            page,
+            col.at(BODY, *y, 20),
+            Widget::Check { label, checked: *open, action: Act::Plugin(PluginAct::Host(n, i)) },
+        ));
         *y += 22;
     }
     row.folders = asks.files.map(|_| {
@@ -847,7 +963,7 @@ fn permissions(
     form.add_on(
         page,
         Rect { w: BUTTON.0, ..r },
-        Widget::Button { label: tr!("plugins.journal").into(), action: Act::PluginJournal(n), default: false },
+        Widget::Button { label: tr!("plugins.journal").into(), action: Act::Plugin(PluginAct::Journal(n)), default: false },
     );
     *y += BUTTON.1 + 12;
 }
@@ -923,11 +1039,17 @@ mod tests {
     use super::*;
     use crate::dialogs::{DialogKind, Request};
     use crate::model::{AddMode, UiReq};
-    use crate::panels::tests::{click, plugins_page, press, reach, type_text};
+    use crate::panels::tests::{click, press, reach, type_text};
     use crate::panels::{Panel, PanelKind};
     use crate::plugin_windows::frame_size;
     use crate::widgets::Key;
     use std::path::Path;
+
+    /// The Plug-ins page; the pages of the plug-ins follow it.
+    fn plugins_page(p: &Panel) -> usize {
+        let Panel::Prefs(pr) = p else { panic!("not preferences") };
+        pr.plugins.page
+    }
 
     /// A model with plug-in folders holding `manifests`; their modules are
     /// not WebAssembly, so a plug-in that is allowed fails to load.
@@ -1302,7 +1424,11 @@ mod tests {
         let mut m = with_plugins(&[("yt", YT)], &[("yt", &grant_of(YT))]);
         m.config.set_plugin_value("yt", "format", "worst");
         m.config.save().unwrap();
-        m.request_dialog(DialogKind::RemovePlugin { dir: m.paths.plugins_dir().join("yt"), id: Some("yt".into()), name: "YT".into() });
+        m.request_dialog(DialogKind::Plugin(PluginDialog::Remove {
+            dir: m.paths.plugins_dir().join("yt"),
+            id: Some("yt".into()),
+            name: "YT".into(),
+        }));
         answer_yes(&mut m);
         let Some(UiReq::Dialog(kind, Request::Question { text, default_no, .. })) = m.ui.pop() else { panic!("no second question") };
         assert!(text.starts_with("Also delete the settings of YT?") && default_no, "{text}");
@@ -1495,7 +1621,7 @@ mod tests {
     fn shown(m: &mut Model, rx: &std::sync::mpsc::Receiver<AppEvent>, word: &str) -> String {
         loop {
             match rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the panel published nothing") {
-                AppEvent::Published(n, id, words) => m.on_published(n, id, words),
+                AppEvent::Plugin(PluginEvent::Published(n, id, words)) => m.on_published(n, id, words),
                 _ => continue,
             }
             if let Some(text) = m.plugins.words.get("test-panel").and_then(|w| w.texts.get(word)) {

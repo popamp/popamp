@@ -129,8 +129,7 @@ pub struct App {
     wins: [Option<SkinWindow>; WinSlot::COUNT],
     popups: Vec<Popup>,
     panels: Vec<PanelWindow>,
-    #[cfg(feature = "visualizers")]
-    visualizer: Option<crate::visualizer::VisualizerWindow>,
+    visualizer: crate::visualizer::Visualizer,
     tip: Option<Tooltip>,
     /// The skin's cursors, made into window-system cursors.
     cursors: HashMap<CursorKind, CustomCursor>,
@@ -191,8 +190,7 @@ impl App {
             skins: std::array::from_fn(|i| SkinWin::new(WinSlot::every().nth(i).unwrap_or(WinSlot::Main))),
             wins: std::array::from_fn(|_| None),
             popups: Vec::new(),
-            #[cfg(feature = "visualizers")]
-            visualizer: None,
+            visualizer: Default::default(),
             panels: Vec::new(),
             tip: None,
             cursors: HashMap::new(),
@@ -994,25 +992,6 @@ impl App {
 
     /// Opens the dialog `kind`, or raises it
     /// when it is already open.
-    /// One visualizer at a time: opening another replaces it.
-    #[cfg(feature = "visualizers")]
-    fn open_visualizer(&mut self, el: &ActiveEventLoop, id: &str) {
-        self.close_visualizer();
-        let Some(plugin) = self.model.visual_plugin(id) else { return };
-        let (shared, events) = (self.model.engine.shared().clone(), self.model.events().clone());
-        match crate::visualizer::VisualizerWindow::open(el, &plugin, shared, events) {
-            Ok(v) => self.visualizer = Some(v),
-            Err(why) => self.model.on_plugin_stopped(id, &why),
-        }
-    }
-
-    #[cfg(feature = "visualizers")]
-    fn close_visualizer(&mut self) {
-        if let Some(v) = self.visualizer.take() {
-            v.close();
-        }
-    }
-
     fn open_panel(&mut self, el: &ActiveEventLoop, kind: PanelKind) {
         if let Some(i) = self.panels.iter().position(|p| p.panel.kind() == kind.window()) {
             // File info opened again is about the track it is opened on now.
@@ -2166,8 +2145,7 @@ impl App {
                     });
                 }
                 UiReq::Panel(kind) => self.open_panel(el, kind),
-                #[cfg(feature = "visualizers")]
-                UiReq::Visualizer(id) => self.open_visualizer(el, &id),
+                UiReq::Visualizer(id) => self.visualizer.open(el, &mut self.model, id),
                 UiReq::Menu(items) => {
                     let at = self.cursor_screen(WinSlot::Main);
                     self.open_popup(el, items, at, false);
@@ -2324,7 +2302,6 @@ impl App {
         // Here, not after each command: the engine pauses and stops on its
         // own thread, and nothing else wakes the UI to tell the desktop.
         self.media.update(self.model.media_snapshot());
-        #[cfg(feature = "plugins")]
         self.model.tell_panels_state(state);
         self.hotkeys.want(settings.global_hotkeys);
     }
@@ -2507,22 +2484,12 @@ impl ApplicationHandler<AppEvent> for App {
                 log::warn!("no dialog: {why}");
                 self.model.flash(why.short());
             }
-            #[cfg(feature = "plugins")]
-            AppEvent::Plugins(n, list, effects) => self.model.on_plugins(n, list, effects),
-            #[cfg(feature = "plugins")]
-            AppEvent::PluginStopped(id, why) => self.model.on_plugin_stopped(&id, &why),
-            #[cfg(feature = "plugins")]
-            AppEvent::Published(n, id, words) => {
-                self.model.on_published(n, id, words);
-                self.render_plugin_windows();
+            AppEvent::Plugin(ev) => {
+                if self.model.on_plugin_event(ev) {
+                    self.render_plugin_windows();
+                }
             }
-            #[cfg(feature = "plugins")]
-            AppEvent::BroadcastEnded(n, why) => self.model.on_broadcast_ended(n, why),
-            #[cfg(feature = "visualizers")]
-            AppEvent::VisualizerStopped(id, why) => {
-                self.close_visualizer();
-                self.model.on_plugin_stopped(&id, &why);
-            }
+            AppEvent::Visual(ev) => self.visualizer.stopped(ev, &mut self.model),
             AppEvent::Museum(f) => {
                 if let Some(i) = self.panels.iter().position(|p| p.panel.kind() == PanelKind::SkinMuseum) {
                     self.panels[i].panel.fetched(f, &mut self.model);
@@ -2544,12 +2511,8 @@ impl ApplicationHandler<AppEvent> for App {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, ev: WindowEvent) {
-        #[cfg(feature = "visualizers")]
-        if self.visualizer.as_ref().is_some_and(|v| v.window.id() == id) {
-            if !self.visualizer.as_ref().is_some_and(|v| v.event(ev)) {
-                self.close_visualizer();
-            }
-            return;
+        if self.visualizer.owns(id) {
+            return self.visualizer.event(ev);
         }
         if let Some(i) = self.panels.iter().position(|p| p.window.id() == id) {
             return self.panel_event(el, i, ev);
@@ -2880,7 +2843,7 @@ fn surface_size(layout: Scale, size: (i32, i32), factor: f64) -> (u32, u32) {
 
 /// The windows to bring up when `focused` is clicked, back to front: the
 /// other visible ones, then `focused` itself on top.
-fn raise_order(focused: WinSlot, visible: impl Fn(WinSlot) -> bool) -> Vec<WinSlot> {
+pub(crate) fn raise_order(focused: WinSlot, visible: impl Fn(WinSlot) -> bool) -> Vec<WinSlot> {
     let others = WinSlot::every().filter(|&k| k != focused && visible(k));
     others.chain([focused]).collect()
 }
@@ -3106,14 +3069,6 @@ mod tests {
     fn the_window_clicked_comes_up_last_with_its_visible_companions_under_it() {
         let shown = |k: WinSlot| k != WinSlot::Eq && !k.is_plugin();
         assert_eq!(raise_order(WinSlot::Main, shown), [WinSlot::Playlist, WinSlot::Library, WinSlot::Main]);
-    }
-
-    #[cfg(feature = "plugins")]
-    #[test]
-    fn a_plugin_window_comes_up_with_the_others() {
-        let with_a_panel = |k: WinSlot| !k.is_plugin() || k == WinSlot::plugin(0);
-        let order = [WinSlot::Main, WinSlot::Eq, WinSlot::Library, WinSlot::plugin(0), WinSlot::Playlist];
-        assert_eq!(raise_order(WinSlot::Playlist, with_a_panel), order);
     }
 
     fn x15(d: i32) -> i32 {

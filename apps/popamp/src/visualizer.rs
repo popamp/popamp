@@ -1,7 +1,12 @@
 //! The window of a visualizer plug-in, in a build with the `visualizers`
 //! feature. Drawing happens on a thread of its own (see `popamp_visual`).
+//! A build without them has `visualizer_off.rs` in its place, which opens
+//! nothing.
 
-use crate::model::{AppEvent, Events};
+mod keep_awake;
+
+use crate::menu::{MenuAction, MenuItem};
+use crate::model::{AppEvent, Events, Model};
 use popamp_audio::{PlayState, Shared};
 use popamp_plugins::host::{Plugin, Visual};
 use popamp_visual::{Control, Feed, SPECTRUM_LEN, WAVE_LEN};
@@ -15,18 +20,85 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle, WindowHandle,
 };
-use winit::window::{Fullscreen, Window};
+use winit::window::{Fullscreen, Window, WindowId};
 
 const FLOOR_DB: f32 = -70.0;
 
-pub struct VisualizerWindow {
-    pub window: Arc<Window>,
+/// A visual plug-in, by its id: what its menu item opens.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VisualId(pub String);
+
+/// A visualizer's window has to close: the plug-in's id, and why.
+#[derive(Debug)]
+pub struct VisualEvent {
+    id: String,
+    why: String,
+}
+
+impl Model {
+    /// The visual plug-ins that are on, to open from the menu.
+    pub fn visualizer_items(&self) -> Vec<MenuItem> {
+        let plugins = popamp_plugins::installed::visuals(&self.plugins.list);
+        let open =
+            plugins.iter().map(|p| MenuItem::action(&p.manifest().name, "", MenuAction::Visualizer(VisualId(p.manifest().id.clone()))));
+        plugins.first().map(|_| MenuItem::sep()).into_iter().chain(open).collect()
+    }
+
+    /// The visual plug-in with this id, if it is on.
+    fn visual_plugin(&self, id: &str) -> Option<Arc<Plugin>> {
+        popamp_plugins::installed::visuals(&self.plugins.list).into_iter().find(|p| p.manifest().id == id)
+    }
+}
+
+/// The visualizer's window, when one is open; one at a time.
+#[derive(Default)]
+pub struct Visualizer(Option<VisualizerWindow>);
+
+impl Visualizer {
+    /// Opens visual plug-in `id` in place of the one open.
+    pub fn open(&mut self, el: &ActiveEventLoop, model: &mut Model, VisualId(id): VisualId) {
+        self.close();
+        let Some(plugin) = model.visual_plugin(&id) else { return };
+        let (shared, events) = (model.engine.shared().clone(), model.events().clone());
+        match VisualizerWindow::open(el, &plugin, shared, events) {
+            Ok(v) => self.0 = Some(v),
+            Err(why) => model.on_plugin_stopped(&id, &why),
+        }
+    }
+
+    pub fn close(&mut self) {
+        if let Some(v) = self.0.take() {
+            v.close();
+        }
+    }
+
+    /// Whether `id` is the visualizer's window.
+    pub fn owns(&self, id: WindowId) -> bool {
+        self.0.as_ref().is_some_and(|v| v.window.id() == id)
+    }
+
+    /// An event of its window; the window closes when it asks to.
+    pub fn event(&mut self, ev: WindowEvent) {
+        if !self.0.as_ref().is_some_and(|v| v.event(ev)) {
+            self.close();
+        }
+    }
+
+    /// Its drawing stopped: closes the window and says why.
+    pub fn stopped(&mut self, ev: VisualEvent, model: &mut Model) {
+        self.close();
+        model.on_plugin_stopped(&ev.id, &ev.why);
+    }
+}
+
+struct VisualizerWindow {
+    window: Arc<Window>,
     control: Arc<Control>,
     full: Arc<AtomicBool>,
 }
 
 impl VisualizerWindow {
-    pub fn open(el: &ActiveEventLoop, plugin: &Arc<Plugin>, shared: Arc<Shared>, events: Events) -> Result<VisualizerWindow, String> {
+    fn open(el: &ActiveEventLoop, plugin: &Arc<Plugin>, shared: Arc<Shared>, events: Events) -> Result<VisualizerWindow, String> {
         let visual = plugin.visual()?;
         let attrs = Window::default_attributes().with_title(plugin.manifest().name.clone()).with_inner_size(LogicalSize::new(960, 540));
         let window = Arc::new(el.create_window(attrs).map_err(|e| e.to_string())?);
@@ -40,7 +112,7 @@ impl VisualizerWindow {
             .name("popamp-visualizer".into())
             .spawn(move || {
                 if let Err(why) = popamp_visual::run(for_thread, feed, control_there) {
-                    events.send(AppEvent::VisualizerStopped(id, why));
+                    events.send(AppEvent::Visual(VisualEvent { id, why }));
                 }
             })
             .map_err(|e| e.to_string())?;
@@ -48,12 +120,12 @@ impl VisualizerWindow {
     }
 
     /// The thread is told to stop and not waited for: a stuck GPU must not stop the player.
-    pub fn close(&self) {
+    fn close(&self) {
         self.control.stop.store(true, Ordering::Relaxed);
     }
 
     /// False when the window is to be closed.
-    pub fn event(&self, ev: WindowEvent) -> bool {
+    fn event(&self, ev: WindowEvent) -> bool {
         match ev {
             WindowEvent::CloseRequested => return false,
             WindowEvent::Resized(size) => *self.control.size.lock() = pixels(size),
@@ -88,7 +160,7 @@ impl VisualizerWindow {
 /// in full screen may still let the monitor sleep.
 fn keep_screen_on_while_watched(control: &Arc<Control>, full: &Arc<AtomicBool>, shared: Arc<Shared>) {
     let (control, full) = (control.clone(), full.clone());
-    crate::keep_awake::spawn(
+    keep_awake::spawn(
         move || full.load(Ordering::Relaxed) && shared.state() == PlayState::Playing,
         move || control.stop.load(Ordering::Relaxed),
     );

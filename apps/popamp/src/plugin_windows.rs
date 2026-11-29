@@ -3,6 +3,8 @@
 //! module about them; a build without plug-ins has `plugin_windows_off.rs`
 //! in its place, which has none.
 
+mod panel;
+
 use crate::bind;
 use crate::canvas::Canvas;
 use crate::font::Fonts;
@@ -32,7 +34,7 @@ pub struct PluginWindow {
     /// The frame's size, in skin pixels.
     pub size: (i32, i32),
     /// How far its lines are scrolled; drawing follows the lit line.
-    pub view: RefCell<crate::plugin_panel::View>,
+    pub view: RefCell<panel::View>,
 }
 
 /// The key under which the player keeps a plug-in window's place and
@@ -226,7 +228,7 @@ impl SkinWin {
     }
 
     pub(crate) fn draw_content(&self, model: &Model, fonts: &mut Fonts, b: &mut Canvas, r: Rect) {
-        use crate::plugin_panel::{draw, Look, Shown};
+        use panel::{draw, Look, Shown};
         let Some(w) = self.panel_window(model) else { return };
         let player_text = |t| bind::text(model, t);
         let shown = Shown {
@@ -240,7 +242,7 @@ impl SkinWin {
     }
 
     pub(crate) fn content_down(&mut self, model: &mut Model, r: Rect, ev: &Input, pressed: (View, usize)) -> Out {
-        use crate::plugin_panel::{press, Press};
+        use panel::{press, Press};
         let Some(w) = self.panel_window(model) else { return Out::None };
         match press(&w.panel, &mut w.view.borrow_mut(), r, ev.x, ev.y) {
             Press::Nothing => Out::None,
@@ -257,7 +259,7 @@ impl SkinWin {
     pub(crate) fn content_up(&mut self, model: &mut Model, r: Rect, ev: &Input) {
         use popamp_skin::panel::Bound;
         let Some(w) = self.panel_window(model) else { return };
-        let click = crate::plugin_panel::release(&w.panel, &mut w.view.borrow_mut(), r, ev.x, ev.y);
+        let click = panel::release(&w.panel, &mut w.view.borrow_mut(), r, ev.x, ev.y);
         let id = w.id.clone();
         match click {
             Some(Bound::Player(c)) => run(self.key, model, c),
@@ -269,6 +271,19 @@ impl SkinWin {
     /// Lines under the wheel scroll; false when the wheel is not over them.
     pub(crate) fn content_wheel(&mut self, model: &Model, at: (i32, i32), steps: i32) -> bool {
         let (Some(w), Some(r)) = (self.panel_window(model), self.content_rect(model)) else { return false };
-        crate::plugin_panel::wheel(&w.panel, &mut w.view.borrow_mut(), r, at, steps)
+        panel::wheel(&w.panel, &mut w.view.borrow_mut(), r, at, steps)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::win_slot::WinSlot;
+
+    #[test]
+    fn a_plugin_window_comes_up_with_the_others() {
+        let panel = WinSlot::plugin(0);
+        let with_a_panel = |k: WinSlot| !k.is_plugin() || k == panel;
+        let order = [WinSlot::Main, WinSlot::Eq, WinSlot::Library, panel, WinSlot::Playlist];
+        assert_eq!(crate::app::raise_order(WinSlot::Playlist, with_a_panel), order);
     }
 }

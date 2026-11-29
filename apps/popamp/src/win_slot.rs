@@ -84,18 +84,13 @@ mod tests {
         assert_eq!(WinSlot::from(WindowKey::Playlist), WinSlot::Playlist);
     }
 
-    #[cfg(not(feature = "plugins"))]
     #[test]
-    fn without_plugins_there_are_only_the_players_windows() {
-        assert!(WinSlot::every().eq(WinSlot::ALL));
-    }
-
-    #[cfg(feature = "plugins")]
-    #[test]
-    fn plugin_windows_come_after_and_share_one_frame() {
-        assert_eq!(WinSlot::plugin(2).def(), WindowKey::Plugin);
-        assert_eq!((WinSlot::plugin(2).index(), WinSlot::plugin(2).plugin_index()), (6, Some(2)));
-        assert_eq!(WinSlot::Library.plugin_index(), None);
-        assert_eq!(WinSlot::every().count(), WinSlot::COUNT);
+    fn plugin_windows_come_after_the_players_and_share_one_frame() {
+        let plugins: Vec<WinSlot> = WinSlot::every().skip(WinSlot::ALL.len()).collect();
+        assert_eq!(plugins.len(), PLUGIN_WINDOWS);
+        assert!(plugins.iter().all(|k| k.is_plugin() && k.def() == WindowKey::Plugin));
+        let numbers: Vec<Option<usize>> = plugins.iter().map(|k| k.plugin_index()).collect();
+        assert_eq!(numbers, (0..PLUGIN_WINDOWS).map(Some).collect::<Vec<_>>());
+        assert!(WinSlot::ALL.iter().all(|k| !k.is_plugin() && k.plugin_index().is_none()));
     }
 }

@@ -62,3 +62,13 @@ impl SkinWin {
         false
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::win_slot::WinSlot;
+
+    #[test]
+    fn without_plugins_there_are_only_the_players_windows() {
+        assert!(WinSlot::every().eq(WinSlot::ALL));
+    }
+}

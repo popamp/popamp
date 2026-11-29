@@ -34,8 +34,9 @@ use winit::event_loop::EventLoopProxy;
 pub enum Events {
     Loop(EventLoopProxy<AppEvent>),
     Nowhere,
-    /// To a test, which reads them itself.
-    #[cfg(all(test, feature = "plugins"))]
+    /// To a test, which reads them itself; the plug-ins' tests do.
+    #[cfg(test)]
+    #[allow(dead_code)]
     Test(std::sync::mpsc::Sender<AppEvent>),
 }
 
@@ -45,7 +46,7 @@ impl Events {
         match self {
             Events::Loop(p) => p.send_event(ev).is_ok(),
             Events::Nowhere => false,
-            #[cfg(all(test, feature = "plugins"))]
+            #[cfg(test)]
             Events::Test(tx) => tx.send(ev).is_ok(),
         }
     }
@@ -72,22 +73,14 @@ pub enum AppEvent {
     Library(crate::library::LibEvent),
     /// What popamp.app says the latest Popamp is.
     Update(Result<crate::update::Release, String>),
-    /// The plug-ins, loaded anew, and an instance of each dsp one for the
-    /// engine; the number is that of the request.
-    #[cfg(feature = "plugins")]
-    Plugins(u64, Vec<popamp_plugins::installed::Installed>, Vec<Box<dyn popamp_audio::dsp::Effect>>),
-    /// A plug-in stopped after failing: its id, and the last failure.
-    #[cfg(feature = "plugins")]
-    PluginStopped(String, String),
-    /// What panel plug-in `.1` published, for load number `.0`.
-    #[cfg(feature = "plugins")]
-    Published(u64, String, popamp_plugins::api::Publish),
-    /// Station number `.0` went off: why, or `None` when it was asked to.
-    #[cfg(feature = "plugins")]
-    BroadcastEnded(u64, Option<String>),
-    /// A visualizer's window has to close: the plug-in's id, and why.
-    #[cfg(feature = "visualizers")]
-    VisualizerStopped(String, String),
+    /// What the plug-ins' threads say. A build without plug-ins has none,
+    /// so never sends one.
+    #[allow(dead_code)]
+    Plugin(crate::plugins::PluginEvent),
+    /// A visualizer's window has to close. A build without visualizers
+    /// has none, so never sends one.
+    #[allow(dead_code)]
+    Visual(crate::visualizer::VisualEvent),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,9 +97,10 @@ pub enum UiReq {
     /// Open (or raise) one of Popamp's own dialog windows.
     Panel(PanelKind),
     Menu(Vec<MenuItem>),
-    /// Open the visual plug-in with this id.
-    #[cfg(feature = "visualizers")]
-    Visualizer(String),
+    /// Open this visual plug-in. A build without visualizers has none to
+    /// open.
+    #[allow(dead_code)]
+    Visualizer(crate::visualizer::VisualId),
     /// Window visibility/size/scale changed; re-layout and redraw.
     Layout,
     Minimize,
@@ -176,7 +170,9 @@ pub struct Model {
     pub(crate) sources: Arc<Sources>,
     /// The decoder plug-ins that are on; `sources` has them too.
     pub(crate) decoders: Decoders,
-    #[cfg(feature = "plugins")]
+    /// The plug-ins' state. Only the plug-ins' module reads it, and a
+    /// build without plug-ins has an empty one.
+    #[allow(dead_code)]
     pub plugins: crate::plugins::Plugins,
     error_skips: usize,
     pub last_dir: Option<PathBuf>,
@@ -249,7 +245,7 @@ impl Model {
         let engine_proxy = proxy.clone();
         // With plug-ins, tracks given at startup wait for them to load;
         // headless models have no event loop to load them through.
-        let sources = Arc::new(if cfg!(feature = "plugins") { Sources::waiting() } else { Sources::default() });
+        let sources = Arc::new(if crate::plugins::ON { Sources::waiting() } else { Sources::default() });
         let engine = Engine::spawn(config.settings.output_device.clone(), sources.clone(), move |ev| {
             let _ = engine_proxy.send_event(AppEvent::Engine(ev));
         });
@@ -347,7 +343,6 @@ impl Model {
             meta_tx,
             sources,
             decoders: Decoders::default(),
-            #[cfg(feature = "plugins")]
             plugins: Default::default(),
             error_skips: 0,
             last_dir: None,
@@ -360,7 +355,6 @@ impl Model {
             m.set_skin(Some(PathBuf::from(skin)));
         }
         m.push_engine_settings();
-        #[cfg(feature = "plugins")]
         m.load_plugins();
         m
     }
@@ -699,7 +693,6 @@ impl Model {
     pub fn seek_to(&mut self, ms: u64) {
         if self.state() != PlayState::Stopped {
             self.engine.send(EngineCmd::Seek(ms));
-            #[cfg(feature = "plugins")]
             self.tell_panels_seek(ms);
         }
     }
@@ -769,7 +762,6 @@ impl Model {
             }
             EngineEvent::StreamTitle { title, .. } => {
                 self.status.stream_title = Some(title);
-                #[cfg(feature = "plugins")]
                 if let Some(id) = self.status.playing_id {
                     self.tell_panels(id);
                 }
@@ -800,11 +792,8 @@ impl Model {
             let played = Played { at: history::now(), location: e.location.clone(), title: e.display.clone() };
             self.history.record(&self.paths.history_file(), played);
         }
-        #[cfg(feature = "plugins")]
-        {
-            self.tell_station(id);
-            self.tell_panels(id);
-        }
+        self.tell_station(id);
+        self.tell_panels(id);
         if autoload {
             if let Some(name) = file_name {
                 if let Some(p) = self.eq_auto.iter().find(|p| p.name.eq_ignore_ascii_case(&name)).cloned() {
@@ -1072,16 +1061,7 @@ impl Model {
                 filter: ["jpg", "jpeg", "png", "gif", "bmp"].iter().map(|e| format!("*.{e}")).collect(),
                 start: dir.clone(),
             },
-            #[cfg(feature = "plugins")]
-            DialogKind::RemovePlugin { dir, name, .. } => Request::Question {
-                default_no: false,
-                title: tr!("dialog.removePlugIn").into(),
-                text: tr!("dialog.removePlugInAsk", name, folder = dir.display()),
-            },
-            #[cfg(feature = "plugins")]
-            DialogKind::ForgetPlugin { name, .. } => {
-                Request::Question { default_no: true, title: tr!("dialog.forgetPlugIn").into(), text: tr!("dialog.forgetPlugInAsk", name) }
-            }
+            DialogKind::Plugin(d) => d.request(),
             DialogKind::NewPlaylist => {
                 Request::Entry { title: tr!("dialog.newPlaylist").into(), text: tr!("dialog.playlistName").into(), initial: String::new() }
             }
@@ -1288,18 +1268,7 @@ impl Model {
             DialogKind::Info => {}
             // The File info window takes the picture (app.rs).
             DialogKind::PickCover { .. } => {}
-            #[cfg(feature = "plugins")]
-            DialogKind::RemovePlugin { dir, id, name } => {
-                if first.as_deref() == Some("yes") {
-                    self.remove_plugin(&dir, id.as_deref(), &name);
-                }
-            }
-            #[cfg(feature = "plugins")]
-            DialogKind::ForgetPlugin { id, .. } => {
-                if first.as_deref() == Some("yes") {
-                    self.forget_plugin(&id);
-                }
-            }
+            DialogKind::Plugin(d) => self.answer_plugin_dialog(d, first.as_deref() == Some("yes")),
             DialogKind::WriteCover { image, paths } => {
                 if first.as_deref() == Some("yes") {
                     self.library_write_cover(&image, paths);
@@ -1525,10 +1494,7 @@ impl Model {
             C::LibrarySmartFromSearch => self.library_smart_from_search(),
             C::LibrarySmartEdit => self.library_smart_edit(),
             C::LibrarySmartDelete => self.library_smart_delete(),
-            #[cfg(feature = "plugins")]
-            C::Plugins => self.ui.push(UiReq::Panel(PanelKind::Plugins)),
-            #[cfg(not(feature = "plugins"))]
-            C::Plugins => {}
+            C::Plugins => self.open_plugins(),
             C::EqPresetLoad => self.request_dialog(DialogKind::EqLoadPreset { auto: false }),
             C::EqPresetSave => self.request_dialog(DialogKind::EqSavePreset { auto: false }),
             C::EqPresetDelete => self.request_dialog(DialogKind::EqDeletePreset { auto: false }),
@@ -1707,7 +1673,6 @@ impl Model {
             MenuAction::Cmd(c) => self.exec(c),
             MenuAction::Skin(p) => self.set_skin(p),
             MenuAction::VisMode(m) => self.settings_mut().sa = m,
-            #[cfg(feature = "visualizers")]
             MenuAction::Visualizer(id) => self.ui.push(UiReq::Visualizer(id)),
             MenuAction::Plugin(item) => self.plugin_menu(item),
             MenuAction::SaStyle(s) => self.settings_mut().sa_style = s,
@@ -1919,10 +1884,9 @@ impl Model {
         use Command as C;
         let s = self.settings();
         let fmt = |label: &str, f: &str| MenuItem::action(label, "", MenuAction::TitleFormat(f.to_string())).checked(s.titlefmt == f);
-        vec![
-            MenuItem::cmd(tr!("menu.options.preferences"), "Ctrl+P", C::Preferences),
-            #[cfg(feature = "plugins")]
-            MenuItem::cmd(tr!("menu.options.plugIns"), "", C::Plugins),
+        let mut items = vec![MenuItem::cmd(tr!("menu.options.preferences"), "Ctrl+P", C::Preferences)];
+        items.extend(self.plugin_option_items());
+        items.extend([
             MenuItem::cmd(tr!("menu.options.galleryPopampApp"), "", C::Gallery),
             MenuItem::sep(),
             MenuItem::cmd(tr!("menu.options.timeElapsed"), "Ctrl+T", C::TimeElapsed).checked(!s.timeleftmode),
@@ -1970,12 +1934,12 @@ impl Model {
                     MenuItem::action(tr!("menu.options.limiterPreventsClipping"), "", MenuAction::EqLimiter).checked(s.eq_limiter),
                 ],
             ),
-        ]
+        ]);
+        items
     }
 
     pub fn vis_menu(&self) -> Vec<MenuItem> {
         let s = self.settings();
-        #[cfg_attr(not(feature = "visualizers"), allow(unused_mut))]
         let mut items = vec![
             MenuItem::action(tr!("menu.visualization.spectrumAnalyzer"), "", MenuAction::VisMode(1)).checked(s.sa == 1),
             MenuItem::action(tr!("menu.visualization.oscilloscope"), "", MenuAction::VisMode(2)).checked(s.sa == 2),
@@ -1992,7 +1956,6 @@ impl Model {
             MenuItem::action(tr!("menu.visualization.scopeSolid"), "", MenuAction::OscStyle(2)).checked(s.osc_style == 2),
             MenuItem::action(tr!("menu.visualization.scopeAfterglow"), "", MenuAction::OscStyle(3)).checked(s.osc_style == 3),
         ];
-        #[cfg(feature = "visualizers")]
         items.extend(self.visualizer_items());
         items
     }
@@ -2297,7 +2260,7 @@ mod tests {
     fn the_options_menu_offers_plugins_only_in_a_build_with_them() {
         let m = Model::for_tests();
         let offered = m.options_menu().iter().any(|i| i.label == "Plug-ins…");
-        assert_eq!(offered, cfg!(feature = "plugins"));
+        assert_eq!(offered, crate::plugins::ON);
     }
 
     #[test]

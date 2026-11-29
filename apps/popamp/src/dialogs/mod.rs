@@ -116,19 +116,10 @@ pub enum DialogKind {
     DeletePlaylist {
         index: usize,
     },
-    /// Asks before deleting a plug-in's folder.
-    #[cfg(feature = "plugins")]
-    RemovePlugin {
-        dir: PathBuf,
-        id: Option<String>,
-        name: String,
-    },
-    /// After a plug-in is removed, asks whether its settings go too.
-    #[cfg(feature = "plugins")]
-    ForgetPlugin {
-        id: String,
-        name: String,
-    },
+    /// A question of the plug-ins' pages. A build without plug-ins has
+    /// none, so never asks one.
+    #[allow(dead_code)]
+    Plugin(crate::plugins::PluginDialog),
 }
 
 #[derive(Debug, Clone)]

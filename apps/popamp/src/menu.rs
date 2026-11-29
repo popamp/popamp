@@ -13,9 +13,10 @@ pub enum MenuAction {
     Cmd(Command),
     Skin(Option<PathBuf>),
     VisMode(i32),
-    /// Opens the visual plug-in with this id.
-    #[cfg(feature = "visualizers")]
-    Visualizer(String),
+    /// Opens this visual plug-in. A build without visualizers never makes
+    /// one.
+    #[allow(dead_code)]
+    Visualizer(crate::visualizer::VisualId),
     /// A plug-in window's item. A build without plug-ins has none, so
     /// never makes one.
     #[allow(dead_code)]

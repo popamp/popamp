@@ -74,8 +74,12 @@ So plug-in support is a Cargo feature, off by default:
   "Plug-ins…" menu item, and the plug-ins folder is not read.
 - `cargo build --features plugins` adds `popamp-plugins` and with it the
   host, the loading at start-up and the "Plug-ins…" window. That code is
-  in `apps/popamp/src/plugins.rs`; the rest of the app marks the few
-  places that reach it with `#[cfg(feature = "plugins")]`.
+  in its own modules: `plugins.rs`, `plugin_windows.rs` and
+  `visualizer.rs` in `apps/popamp/src/`. Each has a twin, `plugins_off.rs`
+  and so on, with the same functions doing nothing, and one line in
+  `main.rs` picks which is built. The rest of the app calls them the same
+  way in either build and has no `#[cfg(feature = ...)]` of its own; new
+  code for plug-ins goes the same way.
 - The source interface (`Sources`) is in both builds; without the
   feature it holds the built-in sources only. CI checks both builds.
 
