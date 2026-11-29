@@ -184,15 +184,19 @@ title_letters = { normal = "main/name.svg", inactive = "main/name-dull.svg" }   
 type = "button"
 corner = "right"             # placed from the bar's right end
 rect = [2, 3, 9, 9]          # 2 from the end to the button's right side
+gap = [4, 0]                 # optional room beside it: left, right (or one number for both)
 click = "close-window"
 ```
 
 The bar has no buttons of its own: they are the window's `button` and
 `toggle` elements with a `corner`. Their `rect` is placed from that end
 of the bar: its first number is the distance from the bar's end to the
-button's side nearest it. The farthest a corner's buttons reach is where
-the title keeps away from, and the button field there covers what the
-corner's picture does not.
+button's side nearest it. A button's `gap` is room it keeps beside it, in
+pixels; on the side toward the bar's middle it counts as the button's.
+The farthest a corner's buttons and their gaps reach is where the title
+keeps away from, and the button field there covers what the corner's
+picture does not, so a gap shows the field between the button and the
+fill.
 
 ## `[playlist]`
 
@@ -412,8 +416,8 @@ hit = "play.svg"       # only the round part is the button
 |---|---|---|
 | `image` | A picture | `normal`, `on` (while `lit` holds), `inactive` (window not focused), `fill` (`once` or `tile`), `lit` |
 | `drag` | Moves the window | `double` (command on double click) |
-| `button` | A push button | `normal`, `pressed`, `inactive`, what it does, and `corner` (`left` or `right`: its `rect` is placed from that end of the title bar, see `[bars]`) |
-| `toggle` | A button showing a state | `normal`, `pressed`, `on`, `on_pressed`, `flag`, what it does, and `corner` |
+| `button` | A push button | `normal`, `pressed`, `inactive`, what it does, `corner` (`left` or `right`: its `rect` is placed from that end of the title bar, see `[bars]`) and `gap` |
+| `toggle` | A button showing a state | `normal`, `pressed`, `on`, `on_pressed`, `flag`, what it does, `corner` and `gap` |
 | `slider` | A slider | `value`, `vertical`, `track`, `thumb`, `thumb_len`, `live`, `reset`, `wheel_step`, `detent` |
 | `text` | A text | `text` |
 | `marquee` | The scrolling song title | `area` (the text's place inside the element; all of it when left out), `double` |

@@ -176,6 +176,24 @@ enum Corner {
     Right,
 }
 
+/// A corner button's room beside it, left and right, that the button
+/// field under it covers too: one number for both sides, or a pair.
+#[derive(Deserialize, Clone, Copy)]
+#[serde(untagged, expecting = "a number of pixels, or [left, right]")]
+enum GapFile {
+    Both(i32),
+    Sides([i32; 2]),
+}
+
+impl GapFile {
+    fn sides(self) -> [i32; 2] {
+        match self {
+            GapFile::Both(n) => [n, n],
+            GapFile::Sides(s) => s,
+        }
+    }
+}
+
 /// A picture of an element part, by whether its window is focused.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -290,6 +308,8 @@ struct ElementFile {
     font_size: Option<i32>,
     /// Places the `rect` from this end of the window's title bar.
     corner: Option<Corner>,
+    /// The room a corner button keeps beside it.
+    gap: Option<GapFile>,
     // Popups.
     #[serde(default, rename = "item")]
     items: Vec<ItemFile>,
@@ -339,6 +359,7 @@ impl ElementFile {
             ("align", self.align.is_some()),
             ("font_size", self.font_size.is_some()),
             ("corner", self.corner.is_some()),
+            ("gap", self.gap.is_some()),
             ("item", !self.items.is_empty()),
             ("bar", self.bar.is_some()),
         ];
@@ -351,7 +372,7 @@ impl ElementFile {
 const KINDS: &[(&str, &[&str])] = &[
     ("image", &["normal", "on", "inactive", "fill", "lit"]),
     ("drag", &["double"]),
-    ("button", &["normal", "pressed", "inactive", "click", "shift", "ctrl", "press", "menu_press", "menu_release", "corner"]),
+    ("button", &["normal", "pressed", "inactive", "click", "shift", "ctrl", "press", "menu_press", "menu_release", "corner", "gap"]),
     (
         "toggle",
         &["normal", "pressed", "on", "on_pressed", "flag", "click", "shift", "ctrl", "press", "menu_press", "menu_release", "corner"],
@@ -838,8 +859,11 @@ impl Builder<'_> {
         for e in &m.elements {
             let f = e.get_ref();
             if let (Some(corner), Some([x, _, w, _])) = (f.corner, f.rect) {
+                // The gap on the bar's inner side of the button: its right
+                // one at the left corner, its left one at the right.
+                let inner = f.gap.map_or(0, |g| g.sides()[1 - corner as usize]);
                 let end = &mut title.reach[corner as usize];
-                *end = (*end).max(x + w);
+                *end = (*end).max(x + w + inner);
             }
         }
         let at = Place { left: Pos::Start(0), top: Pos::Start(0), right: Pos::End(0), bottom: Pos::Start(height) };
@@ -936,7 +960,16 @@ fn show(f: &ElementFile) -> Result<Cond, String> {
 }
 
 fn place(f: &ElementFile) -> Result<Place, String> {
-    let Some(corner) = f.corner else { return place_of(f.rect, f.edges.as_ref()) };
+    let gap = f.gap.map_or([0, 0], GapFile::sides);
+    if gap.iter().any(|&g| g < 0) {
+        return Err("a `gap` is a number of pixels, not negative".into());
+    }
+    let Some(corner) = f.corner else {
+        if f.gap.is_some() {
+            return Err("a `gap` is the room a `corner` button keeps on the title bar".into());
+        }
+        return place_of(f.rect, f.edges.as_ref());
+    };
     let (Some([x, y, w, h]), None) = (f.rect, &f.edges) else {
         return Err("a button with a `corner` has a `rect` from that end of the bar, and no `edges`".into());
     };
@@ -1512,6 +1545,13 @@ edges = [4, 14, \"end-4\", \"end-4\"]
         let s = barred("", &mode).unwrap();
         let (_, t) = plugin_title(&s);
         assert_eq!(t.reach, [7, 21], "as far as the farthest button from each end");
+        let gapped = mode
+            .replace("rect = [12, 3, 9, 9]", "rect = [12, 3, 9, 9]\ngap = [4, 1]")
+            .replace("rect = [1, 2, 6, 10]", "rect = [1, 2, 6, 10]\ngap = 3");
+        assert_eq!(plugin_title(&barred("", &gapped).unwrap()).1.reach, [10, 25], "with the gap on the bar's inner side of each");
+        assert!(barred("", &gapped.replace("gap = 3", "gap = -3")).is_err());
+        let loose = "\n[[window.normal.element]]\ntype = \"button\"\nrect = [1, 2, 6, 10]\ngap = 3\nclick = \"close-window\"\n";
+        assert!(barred("", loose).err().unwrap().contains("`corner`"), "a gap only beside a corner button");
         let places: Vec<_> =
             s.layout.window(WindowKey::Plugin).unwrap().normal.elements[1..4].iter().map(|e| e.at.resolve(100, 60)).collect();
         assert_eq!(
