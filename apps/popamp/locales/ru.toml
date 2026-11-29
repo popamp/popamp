@@ -53,6 +53,10 @@ mediaLibrary = "МЕДИАТЕКА"
 nothingToAdd = "НЕЧЕГО ДОБАВИТЬ"
 # CONNECTING…
 connecting = "ПОДКЛЮЧЕНИЕ…"
+# BUFFERING ({pct}%)
+buffering = "БУФЕРИЗАЦИЯ ({pct}%)"
+# DISCONNECTED
+disconnected = "ОБРЫВ СВЯЗИ"
 # VOLUME: {pct}%
 volumePct = "ГРОМКОСТЬ: {pct}%"
 # BALANCE: CENTER

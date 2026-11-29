@@ -53,6 +53,10 @@ mediaLibrary = "ΒΙΒΛΙΟΘΗΚΗ"
 nothingToAdd = "ΤΙΠΟΤΑ ΓΙΑ ΠΡΟΣΘΗΚΗ"
 # CONNECTING…
 connecting = "ΣΥΝΔΕΣΗ…"
+# BUFFERING ({pct}%)
+buffering = "ΠΡΟΣΩΡΙΝΗ ΑΠΟΘΗΚΕΥΣΗ ({pct}%)"
+# DISCONNECTED
+disconnected = "Η ΣΥΝΔΕΣΗ ΧΑΘΗΚΕ"
 # VOLUME: {pct}%
 volumePct = "ΕΝΤΑΣΗ: {pct}%"
 # BALANCE: CENTER

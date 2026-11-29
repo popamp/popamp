@@ -4,9 +4,57 @@
 use parking_lot::{Condvar, Mutex};
 use std::collections::VecDeque;
 use std::io::{self, Read};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
 const CHUNK: usize = 16 * 1024;
+
+/// What a stream's connection is up to, for the player to show while
+/// there is something to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Link {
+    Connecting,
+    /// Playing waits while this percent of the prebuffer is gathered.
+    Buffering(u8),
+    /// The connection broke, or the server ended a stream with no end,
+    /// and what was read ahead has played.
+    Lost,
+}
+
+/// One stream's [`Link`], written by the threads that open and read it.
+#[derive(Debug)]
+pub struct LinkState(AtomicU8);
+
+const NOTHING: u8 = u8::MAX;
+const CONNECTING: u8 = 200;
+const LOST: u8 = 201;
+
+impl Default for LinkState {
+    fn default() -> LinkState {
+        LinkState(AtomicU8::new(NOTHING))
+    }
+}
+
+impl LinkState {
+    pub fn get(&self) -> Option<Link> {
+        match self.0.load(Ordering::Relaxed) {
+            CONNECTING => Some(Link::Connecting),
+            LOST => Some(Link::Lost),
+            NOTHING => None,
+            pct => Some(Link::Buffering(pct)),
+        }
+    }
+
+    pub(crate) fn set(&self, link: Option<Link>) {
+        let code = match link {
+            None => NOTHING,
+            Some(Link::Connecting) => CONNECTING,
+            Some(Link::Lost) => LOST,
+            Some(Link::Buffering(pct)) => pct.min(99),
+        };
+        self.0.store(code, Ordering::Relaxed);
+    }
+}
 
 /// How the stream ended, as the reader thread saw it.
 enum End {
@@ -32,11 +80,15 @@ pub struct Prefetch {
     shared: Arc<Shared>,
     prebuffer: usize,
     filling: bool,
+    link: Arc<LinkState>,
+    /// A stream with no end: the server ending it is a lost connection.
+    endless: bool,
 }
 
 impl Prefetch {
-    /// Starts reading `inner` ahead, keeping at most `capacity` bytes.
-    pub fn spawn<R: Read + Send + 'static>(inner: R, capacity: usize, prebuffer: usize) -> Prefetch {
+    /// Starts reading `inner` ahead, keeping at most `capacity` bytes;
+    /// the gathering of the prebuffer and a lost connection go to `link`.
+    pub fn spawn<R: Read + Send + 'static>(inner: R, capacity: usize, prebuffer: usize, link: Arc<LinkState>, endless: bool) -> Prefetch {
         let shared = Arc::new(Shared {
             fill: Mutex::new(Fill { bytes: VecDeque::with_capacity(capacity), end: None, closed: false }),
             changed: Condvar::new(),
@@ -46,7 +98,7 @@ impl Prefetch {
             .name("stream-prefetch".into())
             .spawn(move || read_ahead(inner, &behind, capacity.max(1)))
             .expect("spawn stream prefetch thread");
-        Prefetch { shared, prebuffer: prebuffer.min(capacity).max(1), filling: true }
+        Prefetch { shared, prebuffer: prebuffer.min(capacity).max(1), filling: true, link, endless }
     }
 }
 
@@ -90,10 +142,17 @@ impl Read for Prefetch {
         }
         let want = if self.filling { self.prebuffer } else { 1 };
         while fill.bytes.len() < want && fill.end.is_none() {
+            self.link.set(Some(Link::Buffering((fill.bytes.len() * 100 / want) as u8)));
             self.shared.changed.wait(&mut fill);
+        }
+        if self.filling {
+            self.link.set(None);
         }
         self.filling = false;
         if fill.bytes.is_empty() {
+            if matches!(fill.end, Some(End::Failed(..))) || self.endless {
+                self.link.set(Some(Link::Lost));
+            }
             return match &fill.end {
                 Some(End::Failed(kind, message)) => Err(io::Error::new(*kind, message.clone())),
                 _ => Ok(0),
@@ -139,7 +198,7 @@ mod tests {
 
     fn wire(capacity: usize, prebuffer: usize) -> (mpsc::Sender<io::Result<Vec<u8>>>, Prefetch) {
         let (tx, rx) = mpsc::channel();
-        (tx, Prefetch::spawn(Wire(rx), capacity, prebuffer))
+        (tx, Prefetch::spawn(Wire(rx), capacity, prebuffer, Arc::default(), false))
     }
 
     /// Reads on another thread; the answer comes back on the channel.
@@ -210,5 +269,48 @@ mod tests {
         }
         std::thread::sleep(SOON);
         assert_eq!(p.shared.fill.lock().bytes.len(), 4);
+    }
+
+    /// A prefetch whose link the test watches.
+    fn watched(endless: bool) -> (mpsc::Sender<io::Result<Vec<u8>>>, Prefetch, Arc<LinkState>) {
+        let (tx, rx) = mpsc::channel();
+        let link = Arc::new(LinkState::default());
+        (tx, Prefetch::spawn(Wire(rx), 64, 4, link.clone(), endless), link)
+    }
+
+    #[test]
+    fn tells_how_much_of_the_prebuffer_is_gathered_while_playing_waits() {
+        let (tx, p, link) = watched(true);
+        assert_eq!(link.get(), None);
+        tx.send(Ok(b"a".to_vec())).unwrap();
+        let answer = read_later(p, 16);
+        std::thread::sleep(SOON);
+        assert_eq!(link.get(), Some(Link::Buffering(25)));
+        tx.send(Ok(b"bcd".to_vec())).unwrap();
+        answer.recv_timeout(SOON * 5).unwrap();
+        assert_eq!(link.get(), None);
+    }
+
+    #[test]
+    fn a_broken_connection_is_lost_once_the_rest_has_played() {
+        let (tx, mut p, link) = watched(false);
+        tx.send(Ok(b"ab".to_vec())).unwrap();
+        tx.send(Err(io::Error::new(io::ErrorKind::TimedOut, "read timed out"))).unwrap();
+        let mut buf = [0u8; 16];
+        assert_eq!(p.read(&mut buf).unwrap(), 2);
+        assert_eq!(link.get(), None);
+        assert!(p.read(&mut buf).is_err());
+        assert_eq!(link.get(), Some(Link::Lost));
+    }
+
+    #[test]
+    fn the_end_of_a_stream_with_no_end_is_a_lost_connection() {
+        for (endless, after) in [(true, Some(Link::Lost)), (false, None)] {
+            let (tx, mut p, link) = watched(endless);
+            tx.send(Ok(b"abcd".to_vec())).unwrap();
+            drop(tx);
+            p.read_to_end(&mut Vec::new()).unwrap();
+            assert_eq!(link.get(), after, "endless: {endless}");
+        }
     }
 }

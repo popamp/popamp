@@ -53,6 +53,10 @@ mediaLibrary = "KNIHOVNA MÉDIÍ"
 nothingToAdd = "NENÍ CO PŘIDAT"
 # CONNECTING…
 connecting = "PŘIPOJOVÁNÍ…"
+# BUFFERING ({pct}%)
+buffering = "NAČÍTÁNÍ DO VYROVNÁVACÍ PAMĚTI ({pct}%)"
+# DISCONNECTED
+disconnected = "SPOJENÍ PŘERUŠENO"
 # VOLUME: {pct}%
 volumePct = "HLASITOST: {pct} %"
 # BALANCE: CENTER

@@ -1,6 +1,6 @@
 //! HTTP / SHOUTcast / Icecast streams with inline ICY metadata.
 
-use crate::prefetch::Prefetch;
+use crate::prefetch::{Link, LinkState, Prefetch};
 use parking_lot::Mutex;
 use std::io::{self, Read};
 use std::num::NonZeroU32;
@@ -69,8 +69,18 @@ pub fn parse_stream_title(meta: &[u8]) -> Option<String> {
 pub type Opened = (Box<dyn MediaSource>, Option<&'static str>, StreamHeaders, TitleSlot);
 
 /// Connects to `url`. Returns a media source, an extension hint and headers.
-/// `buffer_s` seconds are gathered before it plays.
-pub fn open(url: &str, proxy: &str, buffer_s: NonZeroU32) -> Result<Opened, String> {
+/// `buffer_s` seconds are gathered before it plays. `link` follows the
+/// connection: connecting, gathering, lost.
+pub fn open(url: &str, proxy: &str, buffer_s: NonZeroU32, link: Arc<LinkState>) -> Result<Opened, String> {
+    link.set(Some(Link::Connecting));
+    let opened = connect(url, proxy, buffer_s, link.clone());
+    if opened.is_err() {
+        link.set(None); // the error says why
+    }
+    opened
+}
+
+fn connect(url: &str, proxy: &str, buffer_s: NonZeroU32, link: Arc<LinkState>) -> Result<Opened, String> {
     let mut builder = ureq::AgentBuilder::new()
         .timeout_connect(std::time::Duration::from_secs(10))
         .timeout_read(std::time::Duration::from_secs(20))
@@ -81,6 +91,8 @@ pub fn open(url: &str, proxy: &str, buffer_s: NonZeroU32) -> Result<Opened, Stri
     }
     let resp = builder.build().get(url).set("Icy-MetaData", "1").call().map_err(|e| format!("cannot connect: {e}"))?;
     let header = |k: &str| resp.header(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    // Radio sends no length; a file on a web server does.
+    let endless = header("content-length").is_none();
     let headers = StreamHeaders {
         name: header("icy-name"),
         genre: header("icy-genre"),
@@ -110,7 +122,7 @@ pub fn open(url: &str, proxy: &str, buffer_s: NonZeroU32) -> Result<Opened, Stri
     };
     let title: TitleSlot = Arc::new(Mutex::new(None));
     // Titles are read from the bytes as they play, not as they arrive.
-    let ahead = read_ahead(resp.into_reader(), headers.bitrate, buffer_s);
+    let ahead = read_ahead(resp.into_reader(), headers.bitrate, buffer_s, link, endless);
     let reader = IcyReader { inner: ahead, metaint, until_meta: metaint, title: title.clone() };
     Ok((Box::new(ReadOnlySource::new(reader)), ext, headers, title))
 }
@@ -121,10 +133,10 @@ const READ_AHEAD_S: usize = 30;
 /// Guessed when the server does not say its bitrate.
 const DEFAULT_KBPS: u32 = 128;
 
-fn read_ahead(inner: impl Read + Send + 'static, kbps: Option<u32>, buffer_s: NonZeroU32) -> Prefetch {
+fn read_ahead(inner: impl Read + Send + 'static, kbps: Option<u32>, buffer_s: NonZeroU32, link: Arc<LinkState>, endless: bool) -> Prefetch {
     let bytes_per_s = kbps.unwrap_or(DEFAULT_KBPS).clamp(32, 1536) as usize * 1000 / 8;
     let buffer_s = buffer_s.get() as usize;
-    Prefetch::spawn(inner, bytes_per_s * READ_AHEAD_S.max(2 * buffer_s), bytes_per_s * buffer_s)
+    Prefetch::spawn(inner, bytes_per_s * READ_AHEAD_S.max(2 * buffer_s), bytes_per_s * buffer_s, link, endless)
 }
 
 /// An HTTP client for small downloads, through `proxy` when set.
@@ -209,7 +221,7 @@ mod tests {
     fn plays_after(sent: usize, kbps: u32, buffer_s: u32) -> bool {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let mut ahead = read_ahead(Stalls(sent), Some(kbps), NonZeroU32::new(buffer_s).unwrap());
+            let mut ahead = read_ahead(Stalls(sent), Some(kbps), NonZeroU32::new(buffer_s).unwrap(), Arc::default(), true);
             let _ = tx.send(ahead.read(&mut [0u8; 64]).is_ok());
         });
         rx.recv_timeout(std::time::Duration::from_millis(300)).unwrap_or(false)

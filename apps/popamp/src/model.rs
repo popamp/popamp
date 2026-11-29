@@ -8,7 +8,7 @@ use crate::panels::PanelKind;
 use crate::vis::Vis;
 use popamp_audio::formats::Decoders;
 use popamp_audio::source::{Context, Sources};
-use popamp_audio::{Engine, EngineCmd, EngineEvent, EqSettings, PlayState, ReplayGainSettings, StreamInfo};
+use popamp_audio::{Engine, EngineCmd, EngineEvent, EqSettings, Link, PlayState, ReplayGainSettings, StreamInfo};
 use popamp_core::atf::Format;
 use popamp_core::config::{BarEdge, Config, Paths, Settings, DEFAULT_READ_AHEAD_MB, DEFAULT_STREAM_BUFFER_S};
 use popamp_core::eqf::{self, Preset};
@@ -799,8 +799,15 @@ impl Model {
         }
     }
 
+    /// The playing entry's title, or what a stream's connection is up to.
     pub fn current_title(&self) -> String {
         let Some(e) = self.playing_entry() else { return String::new() };
+        match self.engine.shared().link() {
+            Some(Link::Connecting) => return tr!("player.connecting").into(),
+            Some(Link::Buffering(pct)) => return tr!("player.buffering", pct),
+            Some(Link::Lost) => return tr!("player.disconnected").into(),
+            None => {}
+        }
         let title = match (&self.status.stream_title, self.status.playing_id == Some(e.id)) {
             (Some(t), true) => t.clone(),
             _ => e.display.clone(),

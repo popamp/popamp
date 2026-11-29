@@ -53,6 +53,10 @@ mediaLibrary = "媒体库"
 nothingToAdd = "没有可添加的内容"
 # CONNECTING…
 connecting = "正在连接…"
+# BUFFERING ({pct}%)
+buffering = "正在缓冲 ({pct}%)"
+# DISCONNECTED
+disconnected = "连接已断开"
 # VOLUME: {pct}%
 volumePct = "音量：{pct}%"
 # BALANCE: CENTER

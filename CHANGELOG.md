@@ -13,6 +13,10 @@ All notable changes to this project are documented here. The format follows
   seconds are gathered, and after a stall that used them up it gathers
   them again instead of stuttering. How many seconds is set in
   Preferences > Internet > Stream buffer (s): 2 by default, up to 60.
+  The main window shows what the connection is up to in place of the
+  title: CONNECTING… while the server is slow to answer, BUFFERING (12%)
+  while the seconds are gathered, and DISCONNECTED once the connection
+  broke and what was read ahead has played.
 
 - **A shaded equalizer pulls the playlist under it up** while the media
   library is docked beside them (as Arrange windows leaves it): the

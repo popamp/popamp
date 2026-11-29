@@ -53,6 +53,10 @@ mediaLibrary = "MÉDIATHÈQUE"
 nothingToAdd = "RIEN À AJOUTER"
 # CONNECTING…
 connecting = "CONNEXION…"
+# BUFFERING ({pct}%)
+buffering = "MISE EN MÉMOIRE TAMPON ({pct}%)"
+# DISCONNECTED
+disconnected = "CONNEXION PERDUE"
 # VOLUME: {pct}%
 volumePct = "VOLUME : {pct} %"
 # BALANCE: CENTER

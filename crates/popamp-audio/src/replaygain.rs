@@ -66,7 +66,7 @@ fn measure(location: &str, sources: &Sources, cx: &Context) -> Result<Measured, 
         Playback::Http(_) | Playback::Pipe(_) => return Err("not a local file".into()),
     };
     let stamp = Stamp::of(&path).ok_or("cannot read the file")?;
-    let (mut dec, meta, ..) = open_playback(playback, location, 0, cx)?;
+    let (mut dec, meta, ..) = open_playback(playback, location, 0, cx, Default::default())?;
     // Every source gives interleaved stereo.
     let mut loudness = EbuR128::new(2, dec.info().sample_rate, Mode::I | Mode::HISTOGRAM).map_err(|e| e.to_string())?;
     let (mut buf, mut peak) = (Vec::new(), 0f32);

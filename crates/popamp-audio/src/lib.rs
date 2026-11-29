@@ -22,3 +22,4 @@ pub use decoder::{AudioSource, StreamInfo};
 pub use dsp::EqSettings;
 pub use engine::{Engine, EngineCmd, EngineEvent, PlayState, ReplayGainSettings, Shared};
 pub use formats::read_meta;
+pub use prefetch::Link;
