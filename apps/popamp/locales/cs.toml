@@ -53,6 +53,10 @@ mediaLibrary = "KNIHOVNA MÉDIÍ"
 nothingToAdd = "NENÍ CO PŘIDAT"
 # CONNECTING…
 connecting = "PŘIPOJOVÁNÍ…"
+# BUFFERING ({pct}%)
+buffering = "NAČÍTÁNÍ DO VYROVNÁVACÍ PAMĚTI ({pct}%)"
+# DISCONNECTED
+disconnected = "SPOJENÍ PŘERUŠENO"
 # VOLUME: {pct}%
 volumePct = "HLASITOST: {pct} %"
 # BALANCE: CENTER
@@ -889,6 +893,8 @@ forgotMissing = ["Zapomenuta přehrání a hodnocení {n} chybějícího souboru
   outputBufferMs = "Výstupní vyrovnávací paměť (ms)"
   # Read-ahead buffer (MB)
   readAheadMb = "Vyrovnávací paměť čtení dopředu (MB)"
+  # Stream buffer (s)
+  streamBufferS = "Vyrovnávací paměť streamu (s)"
   # HTTP proxy
   httpProxy = "HTTP proxy"
   # MIDI SoundFont
@@ -913,6 +919,8 @@ forgotMissing = ["Zapomenuta přehrání a hodnocení {n} chybějícího souboru
   scanEveryRange = "Prohledávat každých: 1 až {max} minut"
   # Read-ahead buffer: 1 to {max} MB
   readAheadRange = "Vyrovnávací paměť čtení dopředu: 1 až {max} MB"
+  # Stream buffer: 1 to {max} seconds
+  streamBufferRange = "Vyrovnávací paměť streamu: 1 až {max} sekund"
   # Title format: must not be empty
   titleFormatEmpty = "Formát názvu: nesmí být prázdný"
   # MIDI SoundFont: no such file (leave it empty for the system's)

@@ -33,6 +33,8 @@ pub struct Context {
     pub scanned: Arc<Scanned>,
     /// How far ahead a played file is read.
     pub read_ahead_mb: NonZeroU32,
+    /// Seconds of an internet stream gathered before it plays.
+    pub stream_buffer_s: NonZeroU32,
 }
 
 impl Default for Context {
@@ -43,6 +45,7 @@ impl Default for Context {
             decoders: Decoders::default(),
             scanned: Arc::default(),
             read_ahead_mb: popamp_core::config::DEFAULT_READ_AHEAD_MB,
+            stream_buffer_s: popamp_core::config::DEFAULT_STREAM_BUFFER_S,
         }
     }
 }

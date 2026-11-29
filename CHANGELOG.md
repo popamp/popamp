@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Internet radio no longer breaks off on a slow connection.** A stream
+  is now read ahead by a thread of its own; it starts playing once a few
+  seconds are gathered, and after a stall that used them up it gathers
+  them again instead of stuttering. How many seconds is set in
+  Preferences > Internet > Stream buffer (s): 2 by default, up to 60.
+  The main window shows what the connection is up to in place of the
+  title: CONNECTING… while the server is slow to answer, BUFFERING (12%)
+  while the seconds are gathered, and DISCONNECTED once the connection
+  broke and what was read ahead has played.
 - **Alt+3 no longer types a 3 into the track title** of the File info
   dialog it opens (#83). On X11 a window that gains focus is handed the
   keys still held down as fresh presses; those are now ignored in every
