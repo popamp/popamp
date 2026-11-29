@@ -256,8 +256,13 @@ struct ElementFile {
     area: Option<[i32; 4]>,
     align: Option<N<Align>>,
     font_size: Option<i32>,
-    // Titles.
+    // Title bars.
     left: Option<PairFile>,
+    left_fill: Option<PairFile>,
+    title_left: Option<PairFile>,
+    title_back: Option<PairFile>,
+    title_right: Option<PairFile>,
+    right_fill: Option<PairFile>,
     right: Option<PairFile>,
     letters: Option<PairFile>,
     // Popups.
@@ -309,6 +314,11 @@ impl ElementFile {
             ("align", self.align.is_some()),
             ("font_size", self.font_size.is_some()),
             ("left", self.left.is_some()),
+            ("left_fill", self.left_fill.is_some()),
+            ("title_left", self.title_left.is_some()),
+            ("title_back", self.title_back.is_some()),
+            ("title_right", self.title_right.is_some()),
+            ("right_fill", self.right_fill.is_some()),
             ("right", self.right.is_some()),
             ("letters", self.letters.is_some()),
             ("item", !self.items.is_empty()),
@@ -337,7 +347,7 @@ const KINDS: &[(&str, &[&str])] = &[
     ("popup", &["item", "bar"]),
     ("resize", &[]),
     ("content", &[]),
-    ("title", &["normal", "inactive", "left", "right", "letters"]),
+    ("title", &["left", "left_fill", "title_left", "title_back", "title_right", "right_fill", "right", "letters"]),
 ];
 
 #[derive(Deserialize, Default)]
@@ -757,8 +767,12 @@ impl Builder<'_> {
 
     fn title(&mut self, f: &ElementFile) -> Result<Title, Fault> {
         Ok(Title {
-            back: Look { normal: self.paint(f.normal.as_ref())?, inactive: self.paint(f.inactive.as_ref())?, ..Look::default() },
             left: self.pair(f.left.as_ref())?,
+            left_fill: self.pair(f.left_fill.as_ref())?,
+            title_left: self.pair(f.title_left.as_ref())?,
+            back: self.pair(f.title_back.as_ref())?,
+            title_right: self.pair(f.title_right.as_ref())?,
+            right_fill: self.pair(f.right_fill.as_ref())?,
             right: self.pair(f.right.as_ref())?,
             letters: self.pair(f.letters.as_ref())?,
         })
@@ -1356,8 +1370,13 @@ edges = [4, 14, \"end-4\", \"end-4\"]
     }
 
     #[test]
-    fn a_title_has_its_back_its_ends_and_its_letters_by_focus() {
-        let title = "
+    fn a_title_bar_has_seven_pieces_by_focus_each_as_wide_as_its_picture() {
+        let piece = |name: &str, x: i32, w: i32| format!("{name} = {{ normal = {{ file = \"play.svg\", area = [{x}, 0, {w}, 14] }} }}\n");
+        let pieces = [("left", 0, 6), ("left_fill", 6, 2), ("title_left", 8, 3), ("title_back", 11, 1), ("title_right", 12, 4)]
+            .map(|(n, x, w)| piece(n, x, w))
+            .concat();
+        let title = format!(
+            "
 [[window]]
 key = \"plugin\"
 placement = \"docked\"
@@ -1365,32 +1384,34 @@ normal.size = [100, 60]
 
 [[window.normal.element]]
 type = \"title\"
-edges = [20, 0, \"end-20\", 14]
-normal = { file = \"play.svg\", area = [0, 0, 2, 14] }
-inactive = { file = \"play.svg\", area = [2, 0, 2, 14] }
-left = { normal = { file = \"play.svg\", area = [0, 0, 4, 14] } }
-right = { normal = { file = \"play.svg\", area = [4, 0, 4, 14] }, inactive = { file = \"play.svg\", area = [8, 0, 4, 14] } }
+edges = [0, 0, \"end\", 14]
+{pieces}right_fill = {{ normal = {{ file = \"play.svg\", area = [16, 0, 2, 14] }}, inactive = {{ file = \"play.svg\", area = [18, 0, 2, 14] }} }}
+right = {{ normal = {{ file = \"play.svg\", area = [20, 0, 25, 14] }} }}
 
 [[window.normal.element]]
 type = \"content\"
 edges = [4, 14, \"end-4\", \"end-4\"]
-";
+"
+        );
         let s = skin(&format!("{HEAD}{title}")).unwrap();
         let Kind::Title(t) = &s.layout.window(WindowKey::Plugin).unwrap().normal.elements[0].kind else { panic!("a title") };
-        let w = |p: Option<Paint>| p.map(|p| (p.src.x, p.src.w));
-        assert_eq!((w(t.back.normal), w(t.back.inactive)), (Some((0, 2)), Some((2, 2))));
-        assert_eq!((w(t.left.normal), w(t.left.inactive)), (Some((0, 4)), None));
-        assert_eq!((w(t.right.normal), w(t.right.inactive)), (Some((4, 4)), Some((8, 4))));
+        let w = |l: Look| l.normal.map(|p| (p.src.x, p.src.w));
+        assert_eq!(
+            [t.left, t.left_fill, t.title_left, t.back, t.title_right, t.right_fill, t.right].map(w),
+            [(0, 6), (6, 2), (8, 3), (11, 1), (12, 4), (16, 2), (20, 25)].map(Some)
+        );
+        assert_eq!(t.right_fill.inactive.map(|p| p.src.x), Some(18));
+        assert_eq!(t.left.inactive, None, "an inactive window then shows the normal piece");
         assert_eq!(t.letters, Look::default(), "no picture of the name: the player writes it");
-        let lettered = title.replace("left = ", "letters = { normal = \"play.svg\" }\nleft = ");
+        let lettered = title.replace("\nleft = ", "\nletters = { normal = \"play.svg\" }\nleft = ");
         let Kind::Title(t) =
             skin(&format!("{HEAD}{lettered}")).unwrap().layout.window(WindowKey::Plugin).unwrap().normal.elements[0].kind.clone()
         else {
             panic!("a title")
         };
         assert!(t.letters.normal.is_some());
-        let pressed = title.replace("left = { normal", "left = { pressed");
-        assert!(skin(&format!("{HEAD}{pressed}")).is_err(), "a title has no pressed look");
+        let pressed = title.replace("\nleft = { normal", "\nleft = { pressed");
+        assert!(skin(&format!("{HEAD}{pressed}")).is_err(), "a title bar has no pressed look");
     }
 
     #[test]

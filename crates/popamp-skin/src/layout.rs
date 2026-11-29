@@ -427,18 +427,24 @@ pub enum Kind {
     Resize,
     /// Where a plug-in window shows its panel or its visualizer.
     Content,
-    /// The window's name in its title bar, centred in the element:
-    /// `letters`, a picture of it, or else the name written in the skin's
-    /// title font. Under it `back` is repeated across the name, with
-    /// `left` and `right` at its ends; the bar around stays the skin's.
+    /// The window's title bar with its name in the middle.
     Title(Box<Title>),
 }
 
-/// The pictures of a [`Kind::Title`], each with an inactive look.
+/// A window's title bar in seven pieces, left to right, each with an
+/// inactive look; every piece is as wide as its picture. The corners
+/// sit at the bar's ends and the title in its middle, between its two
+/// edges; the fills are repeated across the rest. The title is `letters`,
+/// a picture of the name, or else the name written in the skin's title
+/// font, with `back` repeated under it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Title {
-    pub back: Look,
     pub left: Look,
+    pub left_fill: Look,
+    pub title_left: Look,
+    pub back: Look,
+    pub title_right: Look,
+    pub right_fill: Look,
     pub right: Look,
     pub letters: Look,
 }

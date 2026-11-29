@@ -49,42 +49,61 @@ pub fn draw_paint(b: &mut Canvas, skin: &Skin, p: Paint, r: Rect, fill: Fill) {
     }
 }
 
-/// Room on each side of a written name, over the title's back.
-const TITLE_PAD: i32 = 3;
-
-/// A window's name in its title bar, centred in `area` (the title
-/// element): the title's picture of letters, or else `name` written in
-/// the skin's title font (the playlist's when it has none), over the
-/// title's back between its ends. Without either nothing is drawn.
+/// A window's title bar, its seven pieces across `area` (the title
+/// element): the corners at its ends, the title in the middle between its
+/// two edges, and the fills between. The title is as wide as the title's
+/// picture of letters, or else `name` written in the skin's title font
+/// (the playlist's when it has none), with its back tiled under it.
 pub fn title(b: &mut Canvas, skin: &Skin, fonts: &mut Fonts, area: Rect, name: Option<&str>, t: &Title, active: bool) {
     let pick = |l: &Look| l.pick(false, false, active);
+    let width = |l: &Look| pick(l).map_or(0, |p| p.src.w);
     let letters = pick(&t.letters);
     let inner = match (letters, name) {
         (Some(p), _) => p.src.w,
-        (None, Some(name)) => title_width(b, skin, fonts, name) + 2 * TITLE_PAD,
-        (None, None) => return,
+        (None, Some(name)) => title_width(b, skin, fonts, name),
+        (None, None) => 0,
     };
-    let (left, right) = (pick(&t.left), pick(&t.right));
-    let (lw, rw) = (left.map_or(0, |p| p.src.w), right.map_or(0, |p| p.src.w));
-    let w = (lw + inner + rw).min(area.w);
-    let x = area.x + (area.w - w) / 2;
-    let middle = Rect { x: x + lw, w: (w - lw - rw).max(0), ..area };
-    if let Some(p) = pick(&t.back) {
-        draw_paint(b, skin, p, middle, Fill::Tile);
-    }
-    if let Some(p) = left {
-        draw_paint(b, skin, p, Rect { x, ..area }, Fill::Once);
-    }
-    if let Some(p) = right {
-        draw_paint(b, skin, p, Rect { x: x + w - rw, ..area }, Fill::Once);
+    let spans = bar_spans(area, [width(&t.left), width(&t.title_left), inner, width(&t.title_right), width(&t.right)]);
+    let pieces = [
+        (&t.left, Fill::Once),
+        (&t.left_fill, Fill::Tile),
+        (&t.title_left, Fill::Once),
+        (&t.back, Fill::Tile),
+        (&t.title_right, Fill::Once),
+        (&t.right_fill, Fill::Tile),
+        (&t.right, Fill::Once),
+    ];
+    for ((look, fill), r) in pieces.into_iter().zip(spans) {
+        if let Some(p) = pick(look) {
+            draw_paint(b, skin, p, r, fill);
+        }
     }
     match (letters, name) {
-        (Some(p), _) => draw_paint(b, skin, p, middle, Fill::Once),
-        (None, Some(name)) => {
-            write_title(b, skin, fonts, Rect { x: middle.x + TITLE_PAD, w: middle.w - 2 * TITLE_PAD, ..middle }, name, active)
-        }
+        (Some(p), _) => draw_paint(b, skin, p, spans[3], Fill::Once),
+        (None, Some(name)) => write_title(b, skin, fonts, spans[3], name, active),
         (None, None) => {}
     }
+}
+
+/// Where a title bar's seven pieces go in `area`, from the widths of its
+/// corners, the title's edges and the title: the title's block centred in
+/// the bar but clear of the corners, and cut to the room between them.
+fn bar_spans(area: Rect, [left, title_left, inner, title_right, right]: [i32; 5]) -> [Rect; 7] {
+    let end = area.x + area.w;
+    let inner = inner.min((area.w - left - right - title_left - title_right).max(0));
+    let block = title_left + inner + title_right;
+    let from = area.x + left;
+    let x = (area.x + (area.w - block) / 2).min(end - right - block).max(from);
+    let span = |x0: i32, x1: i32| Rect { x: x0, w: (x1 - x0).max(0), ..area };
+    [
+        span(area.x, from),
+        span(from, x),
+        span(x, x + title_left),
+        span(x + title_left, x + title_left + inner),
+        span(x + title_left + inner, x + block),
+        span(x + block, end - right),
+        span(end - right, end),
+    ]
 }
 
 /// How the skin writes `text` in a title.
@@ -241,6 +260,27 @@ pub fn time_digits(b: &mut Canvas, skin: &Skin, secs: Option<u64>, negative: boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_title_bar_centres_its_title_between_its_edges_and_fills_up_to_its_corners() {
+        let area = Rect { x: 10, y: 0, w: 100, h: 14 };
+        let xs = |spans: [Rect; 7]| spans.map(|r| (r.x, r.w));
+        assert_eq!(
+            xs(bar_spans(area, [6, 3, 20, 4, 25])),
+            [(10, 6), (16, 30), (46, 3), (49, 20), (69, 4), (73, 12), (85, 25)],
+            "the title's block, 27 wide, centred in the bar"
+        );
+        assert_eq!(
+            xs(bar_spans(area, [6, 3, 90, 4, 25])),
+            [(10, 6), (16, 0), (16, 3), (19, 62), (81, 4), (85, 0), (85, 25)],
+            "a long title is cut to the room between the corners"
+        );
+        assert_eq!(
+            xs(bar_spans(area, [6, 3, 10, 4, 70])),
+            [(10, 6), (16, 7), (23, 3), (26, 10), (36, 4), (40, 0), (40, 70)],
+            "with a wide corner the title keeps clear of it"
+        );
+    }
 
     /// Pixels of `text` drawn in a classic skin's title.
     fn drawn(text: &str) -> Vec<u32> {

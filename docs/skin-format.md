@@ -121,8 +121,8 @@ are taken from a system font that has them.
 
 ## `[title]`: window names
 
-How the player writes a window's name in a `title` element (a plug-in
-window's, say): in a font, like `[text]`, or with a picture of letters
+How the player writes a window's name in a `title` element's title (a
+plug-in window's, say): in a font, like `[text]`, or with a picture of letters
 laid out as the classic `text` sheet (5 by 6 cells, letters only, on a
 transparent ground):
 
@@ -135,6 +135,22 @@ inactive_letters = "title-dull.svg"     # optional; `letters` otherwise
 or `font` (optional), `size` and `color` as in `[text]`. A name with a
 character the letters lack, and a skin without `[title]`, are written in
 the playlist's font.
+
+A title bar in a `title` element, the corners and the fills with two
+rules, the title's edges as the gap between the rules and the name:
+
+```toml
+[[window.normal.element]]
+type = "title"
+edges = [0, 0, "end", 14]
+left = { normal = { file = "bar.svg", area = [0, 0, 9, 14] }, inactive = { file = "bar.svg", area = [0, 15, 9, 14] } }
+left_fill = { normal = { file = "bar.svg", area = [9, 0, 8, 14] } }
+title_left = { normal = { file = "bar.svg", area = [17, 0, 3, 14] } }
+title_back = { normal = { file = "bar.svg", area = [20, 0, 1, 14] } }
+title_right = { normal = { file = "bar.svg", area = [17, 0, 3, 14] } }
+right_fill = { normal = { file = "bar.svg", area = [9, 0, 8, 14] } }
+right = { normal = { file = "bar.svg", area = [21, 0, 25, 14] } }
+```
 
 ## `[playlist]`
 
@@ -358,7 +374,7 @@ hit = "play.svg"       # only the round part is the button
 | `toggle` | A button showing a state | `normal`, `pressed`, `on`, `on_pressed`, `flag`, and what it does |
 | `slider` | A slider | `value`, `vertical`, `track`, `thumb`, `thumb_len`, `live`, `reset`, `wheel_step`, `detent` |
 | `text` | A text | `text` |
-| `title` | The window's name, centred: `left`, the name over the `normal`/`inactive` back (tiled under it, as wide as the name and 3 pixels each side) and `right`; or the `letters` picture in place of the name. `left`, `right` and `letters` each take `normal` and `inactive` | `normal`, `inactive`, `left`, `right`, `letters` |
+| `title` | A window's title bar with its name, in seven pieces from left to right: `left` (the corner at its left end), `left_fill` (repeated up to the title), `title_left` (the title's left edge), the title, `title_right`, `right_fill` and `right` (the corner at its right end). Each piece is as wide as its picture and takes `normal` and `inactive`; a piece left out is not drawn. The title is the `letters` picture of the name, or else the name written as `[title]` says, as wide as the name, over `title_back` repeated under it. The title's block (its edges and the title) is centred in the element, kept clear of the corners and cut to the room between them | `left`, `left_fill`, `title_left`, `title_back`, `title_right`, `right_fill`, `right`, `letters` |
 | `marquee` | The scrolling song title | `area` (the text's place inside the element; all of it when left out), `double` |
 | `clock` | The play time | `align` (`left`, `center` or `right`: where a `[clock]` font's time sits across the element; `left` when left out), `font_size` |
 | `vis` | Spectrum analyzer or oscilloscope | |
