@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Alt+3 no longer types a 3 into the track title** of the File info
+  dialog it opens (#83). On X11 a window that gains focus is handed the
+  keys still held down as fresh presses; those are now ignored in every
+  window.
 - **A shaded equalizer pulls the playlist under it up** while the media
   library is docked beside them (as Arrange windows leaves it): the
   library, which stays put, held the playlist in place. A window now

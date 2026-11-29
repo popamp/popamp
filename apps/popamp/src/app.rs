@@ -2511,6 +2511,12 @@ impl ApplicationHandler<AppEvent> for App {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, ev: WindowEvent) {
+        // A window that gains focus is handed the keys still held down as
+        // presses of its own: the 3 of the Alt+3 that opened File info
+        // would be typed into its first field.
+        if matches!(&ev, WindowEvent::KeyboardInput { is_synthetic: true, event, .. } if event.state == ElementState::Pressed) {
+            return;
+        }
         #[cfg(feature = "visualizers")]
         if self.visualizer.as_ref().is_some_and(|v| v.window.id() == id) {
             if !self.visualizer.as_ref().is_some_and(|v| v.event(ev)) {
