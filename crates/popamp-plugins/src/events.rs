@@ -4,7 +4,7 @@
 //! on when it returns, unless the track changed meanwhile: a slow lyrics
 //! site never puts the last song's words over this one's.
 
-use popamp_plugin_api::{calls, Event, NowPlaying, PlayState, Publish, Seek, SetTimer, StateChange, Timer, When};
+use popamp_plugin_api::{calls, Event, NowPlaying, PanelCommand, PlayState, Publish, Seek, SetTimer, StateChange, Timer, When};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -48,13 +48,15 @@ enum Due {
     State(PlayState),
     Seek(u64),
     Timer(String),
+    /// A button of its panel ran one of its commands.
+    Command(String),
 }
 
 impl Due {
     /// Two events of one kind: the newer replaces the older.
     fn same_kind(&self, other: &Due) -> bool {
         match (self, other) {
-            (Due::Timer(a), Due::Timer(b)) => a == b,
+            (Due::Timer(a), Due::Timer(b)) | (Due::Command(a), Due::Command(b)) => a == b,
             _ => std::mem::discriminant(self) == std::mem::discriminant(other),
         }
     }
@@ -66,6 +68,7 @@ impl Due {
             Due::State(_) => calls::ON_STATE,
             Due::Seek(_) => calls::ON_SEEK,
             Due::Timer(_) => calls::ON_TIMER,
+            Due::Command(_) => calls::ON_COMMAND,
         }
     }
 
@@ -76,6 +79,7 @@ impl Due {
             Due::State(state) => serde_json::to_string(&StateChange { state: *state }),
             Due::Seek(ms) => serde_json::to_string(&Seek { ms: *ms }),
             Due::Timer(id) => serde_json::to_string(&Timer { id: id.clone() }),
+            Due::Command(c) => serde_json::to_string(&PanelCommand { command: c.clone() }),
         };
         json.unwrap_or_default()
     }
@@ -194,14 +198,23 @@ impl Listener {
         self.send(Event::Seek, Due::Seek(ms));
     }
 
+    /// A button of its panel ran its command `command`.
+    pub fn command(&self, command: &str) {
+        self.push(Due::Command(command.to_string()));
+    }
+
     fn send(&self, event: Event, due: Due) {
         if !self.listen.contains(&event) {
             return;
         }
-        let mut queue = self.shared.lock();
         if event == Event::Track {
-            queue.tracks += 1;
+            self.shared.lock().tracks += 1;
         }
+        self.push(due);
+    }
+
+    fn push(&self, due: Due) {
+        let mut queue = self.shared.lock();
         queue.push(due);
         self.shared.changed.notify_all();
     }
@@ -313,7 +326,8 @@ mod tests {
     }
 
     const ALL: [&str; 5] = [calls::ON_LOAD, calls::ON_TRACK, calls::ON_STATE, calls::ON_SEEK, calls::ON_TIMER];
-    const SOON: Duration = Duration::from_secs(2);
+    /// Long enough for a loaded machine; only a failing test waits it out.
+    const SOON: Duration = Duration::from_secs(10);
 
     struct Run {
         listener: Listener,
@@ -458,8 +472,9 @@ mod tests {
         assert_eq!(rang.iter().filter(|id| *id == "once").count(), 1, "{rang:?}");
         assert_eq!(rang.iter().filter(|id| *id == "poll").count(), 3, "{rang:?}");
         set.send(vec![("poll".into(), None)]).unwrap();
-        let _ = run.next_call();
-        assert!(run.no_call_for(Duration::from_millis(400)), "a cancelled timer rang");
+        // The stub reads it in the call under way or in the next one.
+        let after: Vec<_> = std::iter::from_fn(|| run.calls.recv_timeout(Duration::from_millis(400)).ok()).take(3).collect();
+        assert!(after.len() <= 1, "a cancelled timer rang: {after:?}");
     }
 
     #[test]

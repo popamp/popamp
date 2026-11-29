@@ -74,9 +74,9 @@ impl Renderer {
     }
 
     fn save(&self, m: &mut Model, k: WindowKey, name: &str) -> Result<(), String> {
-        let (w, h) = crate::bind::window_size(m, k);
+        let (w, h) = crate::bind::window_size(m, k.into());
         let mut b = Bitmap::new(w, h, 0);
-        SkinWin::new(k).draw(m, &mut Fonts::for_skin(&m.skin), &mut Canvas::new(&mut b, Scale::ONE), true);
+        SkinWin::new(k.into()).draw(m, &mut Fonts::for_skin(&m.skin), &mut Canvas::new(&mut b, Scale::ONE), true);
         let path = self.dir.join(format!("{name}.png"));
         b.save_png(&path).map_err(|e| format!("{}: {e}", path.display()))
     }
@@ -100,15 +100,15 @@ impl Renderer {
     /// The playing main window at x1.5, sharp and nearest, to compare.
     fn scaled(&self) -> Result<(), String> {
         let m = self.playing()?;
-        let (w, h) = crate::bind::window_size(&m, WindowKey::Main);
+        let (w, h) = crate::bind::window_size(&m, WindowKey::Main.into());
         let mut font = Fonts::for_skin(&m.skin);
         let mut b = Bitmap::new(w, h, 0);
-        SkinWin::new(WindowKey::Main).draw(&m, &mut font, &mut Canvas::new(&mut b, Scale::ONE), true);
+        SkinWin::new(WindowKey::Main.into()).draw(&m, &mut font, &mut Canvas::new(&mut b, Scale::ONE), true);
         for (mode, name) in [(Scaling::Sharp, "main-x1.5-sharp"), (Scaling::Nearest, "main-x1.5-nearest")] {
             let s = Scale::new(150, mode);
             let mut out = Bitmap::new(s.px(w), s.px(h), 0);
             if m.skin.vector {
-                SkinWin::new(WindowKey::Main).draw(&m, &mut font, &mut Canvas::new(&mut out, s), true);
+                SkinWin::new(WindowKey::Main.into()).draw(&m, &mut font, &mut Canvas::new(&mut out, s), true);
             } else {
                 s.present(&b, &mut out.px, out.w as usize, out.h as usize);
             }

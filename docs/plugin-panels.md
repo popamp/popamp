@@ -426,12 +426,15 @@ nor the skins' extra windows.
    plug-in, as the other kinds are. API 1.3 in `popamp-plugin-api`, on
    its `events` branch until released. Built on `broadcast-kind`, which
    has the plug-in folders and the state.
-2. **The panel window**: `panel.toml` checked as strictly as a skin
-   (done), a panel without pictures drawn in the skin's colours, the
-   `lines`, `text` and `button` elements, `popamp_publish`, `on_command`,
-   the skin's frame for plug-in windows (the `plugin` window, and one
-   made of the playlist's frame for skins without it), docking, and the
-   text size (the playlist's and the library's with it).
+2. **The panel window**: `panel.toml` checked as strictly as a skin,
+   a panel without pictures drawn in the skin's colours, the `lines`,
+   `text` and `button` elements, `popamp_publish`, `on_command`, the
+   skin's frame for plug-in windows (the `plugin` window, and one made
+   of the playlist's frame for skins without it), opening from the main
+   menu, and up to 8 plug-in windows moving and docking with the
+   player's (all done; the windows are yet to be tried on real
+   desktops, Wayland's above all). Left: the text size (the playlist's
+   and the library's with it).
 3. **The visualizer in the frame**: `popamp-visual` draws the frame over
    its scene and the scene in the `content` rectangle; the visualizer
    window docks; full screen without the frame. The default skin and

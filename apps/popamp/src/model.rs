@@ -1709,6 +1709,7 @@ impl Model {
             MenuAction::VisMode(m) => self.settings_mut().sa = m,
             #[cfg(feature = "visualizers")]
             MenuAction::Visualizer(id) => self.ui.push(UiReq::Visualizer(id)),
+            MenuAction::Plugin(item) => self.plugin_menu(item),
             MenuAction::SaStyle(s) => self.settings_mut().sa_style = s,
             MenuAction::OscStyle(s) => self.settings_mut().osc_style = s,
             MenuAction::SaPeaks => {
@@ -1827,6 +1828,7 @@ impl Model {
             MenuItem::cmd(tr!("menu.main.equalizer"), "Alt+G", C::ToggleEqWindow).checked(s.eq_open),
             MenuItem::cmd(tr!("menu.main.mediaLibrary"), "Alt+L", C::ToggleLibraryWindow).checked(s.ml_open),
         ]);
+        items.extend(self.plugin_window_items());
         // A bar has its own place on the screen.
         if crate::bar::edge(self).is_none() {
             items.push(MenuItem::sub(
@@ -2510,12 +2512,12 @@ mod tests {
         assert!(top.checked && toolbar(&m, "Size").is_some(), "where and how big it will be, chosen before it is on");
         m.on_menu(on.action.unwrap());
         assert!(matches!(m.ui.last(), Some(UiReq::SkinChanged)), "the window is made again as a bar");
-        assert_eq!(crate::bind::view(&m, WindowKey::Main), View::Bar);
-        assert_eq!(crate::bind::placement(&m, WindowKey::Main), Placement::Bar(BarEdge::Top));
-        assert_eq!(crate::bind::view(&m, WindowKey::Eq), View::Normal);
+        assert_eq!(crate::bind::view(&m, WindowKey::Main.into()), View::Bar);
+        assert_eq!(crate::bind::placement(&m, WindowKey::Main.into()), Placement::Bar(BarEdge::Top));
+        assert_eq!(crate::bind::view(&m, WindowKey::Eq.into()), View::Normal);
         assert!(toolbar(&m, "On").unwrap().checked);
         m.settings_mut().windowshade = true;
-        assert_eq!(crate::bind::view(&m, WindowKey::Main), View::Bar, "a bar has no shade mode");
+        assert_eq!(crate::bind::view(&m, WindowKey::Main.into()), View::Bar, "a bar has no shade mode");
     }
 
     #[test]

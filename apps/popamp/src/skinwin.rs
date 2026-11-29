@@ -11,12 +11,12 @@ use crate::platform::Mask;
 use crate::render::{self, picture, sprite};
 use crate::scale::Scale;
 use crate::ui::{Input, Out};
+use crate::win_slot::WinSlot;
 use popamp_audio::PlayState;
 use popamp_core::text::format_duration_ms;
 use popamp_core::Command;
 use popamp_skin::layout::{
     Action, Align, Element, EmptyPress, Fill, Kind, Look, MenuRef, Mode, Paint, PopupItem, Slider, Text, Value, View, Wheel, WindowDef,
-    WindowKey,
 };
 use popamp_skin::sprites::{eq as e, Rect};
 use popamp_skin::{Bitmap, CursorKind, Sheet, Skin};
@@ -25,9 +25,9 @@ use std::time::{Duration, Instant};
 const MARQUEE_STEP: Duration = Duration::from_millis(180);
 
 pub struct SkinWin {
-    key: WindowKey,
+    pub(crate) key: WinSlot,
     /// The element under the held mouse button: (shade mode, index).
-    pressed: Option<(View, usize)>,
+    pub(crate) pressed: Option<(View, usize)>,
     /// Where on the thumb a slider was taken, along the slider.
     grab: i32,
     /// The value of a slider that applies on release, while it is dragged.
@@ -63,14 +63,14 @@ pub enum Nav {
 }
 
 /// The window's current mode with its size.
-struct Current<'a> {
-    mode: &'a Mode,
-    w: i32,
-    h: i32,
+pub(crate) struct Current<'a> {
+    pub(crate) mode: &'a Mode,
+    pub(crate) w: i32,
+    pub(crate) h: i32,
 }
 
 impl SkinWin {
-    pub fn new(key: WindowKey) -> Self {
+    pub fn new(key: WinSlot) -> Self {
         Self {
             key,
             pressed: None,
@@ -86,10 +86,10 @@ impl SkinWin {
     }
 
     fn def<'a>(&self, model: &'a Model) -> Option<&'a WindowDef> {
-        model.skin.layout.window(self.key)
+        model.skin.layout.window(self.key.def())
     }
 
-    fn current<'a>(&self, model: &'a Model) -> Option<Current<'a>> {
+    pub(crate) fn current<'a>(&self, model: &'a Model) -> Option<Current<'a>> {
         let mode = self.def(model)?.mode(bind::view(model, self.key));
         let (w, h) = bind::window_size(model, self.key);
         Some(Current { mode, w, h })
@@ -491,8 +491,8 @@ impl SkinWin {
                         draw_paint(b, skin, p, Rect { y: r.y + ty, ..r }, Fill::Once);
                     }
                 }
-                // The panel or visualizer is drawn in it by its window.
-                Kind::Drag { .. } | Kind::Resize | Kind::Popup { .. } | Kind::Content => {}
+                Kind::Content => self.draw_content(model, fonts, b, r),
+                Kind::Drag { .. } | Kind::Resize | Kind::Popup { .. } => {}
             }
         }
         self.draw_popup(model, b);
@@ -677,6 +677,7 @@ impl SkinWin {
                 Out::Capture
             }
             Kind::Resize => Out::BeginResize,
+            Kind::Content => self.content_down(model, r, ev, (shade, i)),
             _ => Out::None,
         }
     }
@@ -773,6 +774,10 @@ impl SkinWin {
                 self.last_scroll = Instant::now() + Duration::from_secs(1);
                 Out::Redraw
             }
+            Kind::Content => {
+                self.content_up(model, r, ev);
+                Out::Redraw
+            }
             Kind::Button { action, .. } | Kind::Toggle { action, .. } if over => match action {
                 Action::Click { plain, shift, ctrl } => {
                     run(self.key, model, clicked(plain, shift, ctrl, ev));
@@ -786,6 +791,9 @@ impl SkinWin {
     }
 
     pub fn wheel(&mut self, model: &mut Model, x: i32, y: i32, steps: i32) {
+        if self.content_wheel(model, (x, y), steps) {
+            return;
+        }
         if let Some((Element { kind: Kind::Slider(s), .. }, _)) = self.hit(model, x, y).and_then(|i| self.element(model, i)) {
             if s.wheel != 0 {
                 if let Some((v, _, _)) = bind::value(model, s.value) {
@@ -915,14 +923,18 @@ fn marquee_rect(area: Option<Rect>, r: Rect) -> Rect {
 /// Runs a skin element's command in the window `key`: `close-window`
 /// closes that window, the main one by leaving the player as its close
 /// button does.
-fn run(key: WindowKey, model: &mut Model, c: Command) {
+pub(crate) fn run(key: WinSlot, model: &mut Model, c: Command) {
     let c = match (c, key) {
-        (Command::CloseWindow, WindowKey::Main) => Command::Exit,
-        (Command::CloseWindow, WindowKey::Eq) => Command::ToggleEqWindow,
-        (Command::CloseWindow, WindowKey::Playlist) => Command::TogglePlaylistWindow,
-        (Command::CloseWindow, WindowKey::Library) => Command::ToggleLibraryWindow,
-        // A plug-in window is closed by the window itself.
-        (Command::CloseWindow, WindowKey::Plugin) => return,
+        (Command::CloseWindow, WinSlot::Main) => Command::Exit,
+        (Command::CloseWindow, WinSlot::Eq) => Command::ToggleEqWindow,
+        (Command::CloseWindow, WinSlot::Playlist) => Command::TogglePlaylistWindow,
+        (Command::CloseWindow, WinSlot::Library) => Command::ToggleLibraryWindow,
+        (Command::CloseWindow, _) => {
+            if let Some(n) = key.plugin_index() {
+                model.close_plugin_window(n);
+            }
+            return;
+        }
         (c, _) => c,
     };
     model.exec(c);
@@ -931,6 +943,7 @@ fn run(key: WindowKey, model: &mut Model, c: Command) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use popamp_skin::layout::WindowKey;
     use popamp_skin::CursorKind as C;
 
     #[test]
@@ -938,13 +951,11 @@ mod tests {
         let mut m = Model::for_tests();
         m.settings_mut().eq_open = true;
         m.settings_mut().ml_open = true;
-        run(WindowKey::Eq, &mut m, Command::CloseWindow);
+        run(WinSlot::Eq, &mut m, Command::CloseWindow);
         assert!(!m.settings().eq_open && m.settings().ml_open);
-        run(WindowKey::Library, &mut m, Command::CloseWindow);
+        run(WinSlot::Library, &mut m, Command::CloseWindow);
         assert!(!m.settings().ml_open);
-        run(WindowKey::Plugin, &mut m, Command::CloseWindow);
-        assert!(!m.quit, "a plug-in window closes itself");
-        run(WindowKey::Main, &mut m, Command::CloseWindow);
+        run(WinSlot::Main, &mut m, Command::CloseWindow);
         assert!(m.quit, "as the main window's close button");
     }
 
@@ -955,7 +966,7 @@ mod tests {
     #[test]
     fn main_cursors_follow_the_control_under_the_mouse() {
         let mut m = Model::for_tests();
-        let w = SkinWin::new(WindowKey::Main);
+        let w = SkinWin::new(WinSlot::Main);
         let at = |m: &Model, x, y| w.cursor(m, x, y);
         assert_eq!(at(&m, 9, 5), C::MainMenu);
         assert_eq!(at(&m, 247, 5), C::Min);
@@ -973,7 +984,7 @@ mod tests {
     #[test]
     fn main_tooltips_name_the_control_under_the_mouse() {
         let mut m = Model::for_tests();
-        let w = SkinWin::new(WindowKey::Main);
+        let w = SkinWin::new(WinSlot::Main);
         assert_eq!(w.tooltip(&m, 13, 36).as_deref(), Some("Toggle Always-On-Top"));
         assert_eq!(w.tooltip(&m, 180, 27).as_deref(), Some("Song Title (right-click for options)"));
         assert_eq!(w.tooltip(&m, 9, 5).as_deref(), Some("Main Menu"));
@@ -991,7 +1002,7 @@ mod tests {
             [[window.normal.element]]\ntype = \"button\"\nrect = [10, 10, 20, 20]\nnormal = \"dot.svg\"\nhit = \"dot.svg\"\nclick = \"play\"\ntip = \"Play\"\n";
         let files = [("skin.toml".to_string(), toml.as_bytes().to_vec()), ("dot.svg".to_string(), dot.to_vec())].into();
         m.skin = popamp_skin::vector::load(&files, None).unwrap();
-        let w = SkinWin::new(WindowKey::Main);
+        let w = SkinWin::new(WinSlot::Main);
         assert_eq!(w.tooltip(&m, 20, 20).as_deref(), Some("Play"));
         assert_eq!(w.tooltip(&m, 11, 11), None, "the corner is not the button");
     }
@@ -1002,8 +1013,8 @@ mod tests {
         let toml = "[meta]\nname = \"Vis\"\nformat_version = 1\n[[window]]\nkey = \"main\"\nnormal.size = [275, 116]\n\
             [[window]]\nkey = \"library\"\nnormal.size = [275, 116]\n[[window.normal.element]]\ntype = \"vis\"\nrect = [10, 10, 76, 16]\n";
         m.skin = popamp_skin::vector::load(&[("skin.toml".to_string(), toml.as_bytes().to_vec())].into(), None).unwrap();
-        assert!(SkinWin::new(WindowKey::Library).shows_vis(&m));
-        assert!(!SkinWin::new(WindowKey::Main).shows_vis(&m), "this main window has none");
+        assert!(SkinWin::new(WinSlot::Library).shows_vis(&m));
+        assert!(!SkinWin::new(WinSlot::Main).shows_vis(&m), "this main window has none");
     }
 
     #[test]
@@ -1012,7 +1023,7 @@ mod tests {
         let toml =
             "[meta]\nname = \"Both\"\nformat_version = 1\n[[window]]\nkey = \"main\"\nnormal.size = [275, 116]\nbar.size = [400, 20]\n";
         m.skin = popamp_skin::vector::load(&[("skin.toml".to_string(), toml.as_bytes().to_vec())].into(), None).unwrap();
-        let mut w = SkinWin::new(WindowKey::Main);
+        let mut w = SkinWin::new(WinSlot::Main);
         assert!(matches!(w.mouse_down(&mut m, &input(5, 5)), Out::BeginMove));
         m.settings_mut().main_bar = true;
         assert!(matches!(w.mouse_down(&mut m, &input(5, 5)), Out::None), "a bar stays at its screen edge");
@@ -1021,14 +1032,14 @@ mod tests {
     #[test]
     fn only_the_title_bar_counts_as_the_title() {
         let mut m = Model::for_tests();
-        for key in [WindowKey::Main, WindowKey::Eq, WindowKey::Playlist] {
+        for key in [WinSlot::Main, WinSlot::Eq, WinSlot::Playlist] {
             let w = SkinWin::new(key);
             assert!(w.on_title(&m, 100, 5), "{key:?}: the bar that drags the window");
             assert!(!w.on_title(&m, 100, 60), "{key:?}: not the body");
         }
         // The shaded main window is all title bar, but for its buttons.
         m.settings_mut().windowshade = true;
-        let w = SkinWin::new(WindowKey::Main);
+        let w = SkinWin::new(WinSlot::Main);
         assert!(w.on_title(&m, 100, 5) || w.on_title(&m, 60, 5), "shaded");
     }
 
@@ -1041,7 +1052,7 @@ mod tests {
             [[window.normal.element.item]]\nnormal = \"dot.svg\"\nclick = \"play\"\n";
         let files = [("skin.toml".to_string(), toml.as_bytes().to_vec()), ("dot.svg".to_string(), dot.to_vec())].into();
         m.skin = popamp_skin::vector::load(&files, None).unwrap();
-        let mut w = SkinWin::new(WindowKey::Main);
+        let mut w = SkinWin::new(WinSlot::Main);
         w.mouse_down(&mut m, &input(20, 90));
         w.mouse_up(&mut m, &input(20, 90));
         assert!(w.popup_open(), "the button is not under an item");
@@ -1071,7 +1082,7 @@ mod tests {
     #[test]
     fn clicks_run_the_button_command_on_release() {
         let mut m = Model::for_tests();
-        let mut w = SkinWin::new(WindowKey::Main);
+        let mut w = SkinWin::new(WinSlot::Main);
         // Shuffle toggle at (164, 89).
         assert!(matches!(w.mouse_down(&mut m, &input(170, 95)), Out::Capture));
         assert!(!m.settings().shuffle, "nothing happens before release");
@@ -1086,7 +1097,7 @@ mod tests {
     #[test]
     fn volume_follows_the_drag_and_balance_snaps_to_centre() {
         let mut m = Model::for_tests();
-        let mut w = SkinWin::new(WindowKey::Main);
+        let mut w = SkinWin::new(WinSlot::Main);
         // Volume: 68 px wide at x 107, 14 px thumb; grabbed off the thumb at its centre.
         w.mouse_down(&mut m, &input(107 + 7, 60));
         assert_eq!(m.settings().volume, 0);
@@ -1106,7 +1117,7 @@ mod tests {
     fn wheel_changes_the_volume_by_default() {
         let mut m = Model::for_tests();
         m.set_volume(100);
-        let mut w = SkinWin::new(WindowKey::Main);
+        let mut w = SkinWin::new(WinSlot::Main);
         w.wheel(&mut m, 50, 50, 2);
         assert_eq!(m.settings().volume, 116);
     }
@@ -1114,7 +1125,7 @@ mod tests {
     #[test]
     fn eq_cursors_follow_the_control_under_the_mouse() {
         let m = Model::for_tests();
-        let w = SkinWin::new(WindowKey::Eq);
+        let w = SkinWin::new(WinSlot::Eq);
         assert_eq!(w.cursor(&m, 267, 5), C::EqClose);
         assert_eq!(w.cursor(&m, 25, 50), C::EqSlid);
         assert_eq!(w.cursor(&m, 82, 50), C::EqSlid);
@@ -1125,7 +1136,7 @@ mod tests {
     #[test]
     fn eq_sliders_drag_reset_and_wheel() {
         let mut m = Model::for_tests();
-        let mut w = SkinWin::new(WindowKey::Eq);
+        let mut w = SkinWin::new(WinSlot::Eq);
         // Band 0 at x 78, y 38, 63 px tall, 11 px thumb: top is +12 dB (0).
         w.mouse_down(&mut m, &input(84, 38 + 5));
         w.mouse_move(&mut m, 84, 38);
@@ -1146,7 +1157,7 @@ mod tests {
         let mut m = Model::for_tests();
         m.playlist.extend((0..n).map(|i| popamp_core::playlist::Entry::new(format!("/m/{i:02}.mp3"))));
         (m.settings_mut().pe_width, m.settings_mut().pe_height) = (275, 116);
-        (m, SkinWin::new(WindowKey::Playlist))
+        (m, SkinWin::new(WinSlot::Playlist))
     }
 
     fn selected(m: &Model) -> Vec<usize> {
@@ -1251,9 +1262,9 @@ mod tests {
     #[test]
     fn resizing_snaps_to_the_layout_steps() {
         let (mut m, _) = playlist(0);
-        assert!(crate::bind::resize(&mut m, WindowKey::Playlist, (275, 116), 30, 10, popamp_skin::layout::Dim::snap));
-        assert_eq!(crate::bind::window_size(&m, WindowKey::Playlist), (300, 116));
-        assert!(!crate::bind::resize(&mut m, WindowKey::Playlist, (275, 116), 20, -100, popamp_skin::layout::Dim::snap));
-        assert!(!crate::bind::resize(&mut m, WindowKey::Main, (275, 116), 100, 100, popamp_skin::layout::Dim::snap));
+        assert!(crate::bind::resize(&mut m, WinSlot::Playlist, (275, 116), 30, 10, popamp_skin::layout::Dim::snap));
+        assert_eq!(crate::bind::window_size(&m, WinSlot::Playlist), (300, 116));
+        assert!(!crate::bind::resize(&mut m, WinSlot::Playlist, (275, 116), 20, -100, popamp_skin::layout::Dim::snap));
+        assert!(!crate::bind::resize(&mut m, WinSlot::Main, (275, 116), 100, 100, popamp_skin::layout::Dim::snap));
     }
 }

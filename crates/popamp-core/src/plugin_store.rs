@@ -90,6 +90,13 @@ impl PluginConfig {
         (!self.dir.as_os_str().is_empty() && is_id(id)).then(|| self.dir.join(id).join("state.json"))
     }
 
+    /// What the player keeps for plug-in `id` (where its window is, its
+    /// text size), apart from its settings, so that the plug-in never
+    /// gets it.
+    pub fn player_value(&self, id: &str, key: &str) -> Option<&str> {
+        self.files.get(id)?.settings.get("player", key)
+    }
+
     /// The user's value for setting `key` of type password.
     pub fn secret(&self, id: &str, key: &str) -> Option<&str> {
         self.files.get(id)?.secrets.get("secrets", key)
@@ -170,6 +177,10 @@ impl PluginStore {
 
     pub fn set_value(&mut self, id: &str, key: &str, value: &str) {
         self.files(id).settings.set("settings", key, value);
+    }
+
+    pub fn set_player_value(&mut self, id: &str, key: &str, value: &str) {
+        self.files(id).settings.set("player", key, value);
     }
 
     /// An empty value removes the password.

@@ -40,6 +40,10 @@ mod panels;
 mod pen;
 mod platform;
 #[cfg(feature = "plugins")]
+mod plugin_panel;
+#[cfg_attr(not(feature = "plugins"), path = "plugin_windows_off.rs")]
+mod plugin_windows;
+#[cfg(feature = "plugins")]
 mod plugins;
 mod render;
 mod scale;
@@ -53,6 +57,7 @@ mod vis;
 #[cfg(feature = "visualizers")]
 mod visualizer;
 mod widgets;
+mod win_slot;
 
 use cli::Remote;
 use model::{AppEvent, Model};

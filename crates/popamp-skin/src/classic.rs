@@ -592,7 +592,8 @@ fn plugin_window() -> WindowDef {
         Element::new(span(Start(0), Start(0), End(0), Start(20)), Kind::Drag { double: None }).cursor(C::PTBar),
         button(span(End(-11), Start(3), End(-2), Start(12)), pl_overlay(p::CLOSE_PRESSED), Action::click(Command::CloseWindow))
             .cursor(C::PClose),
-        Element::new(span(Start(12), Start(20), End(-20), End(-38)), Kind::Content),
+        // Over the right side's groove, as the library: the panel draws its own bars.
+        Element::new(span(Start(12), Start(20), End(-7), End(-38)), Kind::Content),
         Element::new(span(End(-20), End(-20), End(0), End(0)), Kind::Resize).cursor(C::PSize),
     ];
     WindowDef {

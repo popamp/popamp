@@ -1,0 +1,274 @@
+//! Plug-in windows, in a build with plug-ins: a panel plug-in's panel
+//! in the skin's frame for plug-in windows. The player's windows ask this
+//! module about them; a build without plug-ins has `plugin_windows_off.rs`
+//! in its place, which has none.
+
+use crate::bind;
+use crate::canvas::Canvas;
+use crate::font::Fonts;
+use crate::model::Model;
+use crate::skinwin::{run, SkinWin};
+use crate::ui::{Input, Out};
+use popamp_skin::layout::{Kind, View};
+use popamp_skin::sprites::Rect;
+use std::cell::RefCell;
+use std::sync::Arc;
+
+/// How many plug-in windows can be open at once.
+pub const WINDOWS: usize = 8;
+
+/// The main menu's item for the window of the panel plug-in with this id:
+/// it opens the window or closes it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PluginMenu(String);
+
+/// A plug-in's window: its panel in the skin's frame for plug-in windows.
+pub struct PluginWindow {
+    pub id: String,
+    /// Its name, in the frame's `window-title`.
+    pub title: String,
+    pub panel: Arc<popamp_skin::panel::Panel>,
+    pub pos: (i32, i32),
+    /// The frame's size, in skin pixels.
+    pub size: (i32, i32),
+    /// How far its lines are scrolled; drawing follows the lit line.
+    pub view: RefCell<crate::plugin_panel::View>,
+}
+
+/// The key under which the player keeps a plug-in window's place and
+/// size, `x,y,width,height`, and whether it is open.
+const WINDOW: &str = "window";
+const WINDOW_OPEN: &str = "window-open";
+
+/// The frame's size around a panel of `size`: the frame at its smallest,
+/// less its content, plus the panel, in the frame's steps.
+pub fn frame_size(def: &popamp_skin::layout::WindowDef, size: (i32, i32)) -> (i32, i32) {
+    use popamp_skin::layout::{Dim, Kind};
+    let least = |d: Dim| match d {
+        Dim::Fixed(n) | Dim::Free { min: n, .. } => n,
+    };
+    let (w0, h0) = (least(def.normal.width), least(def.normal.height));
+    let content = def.normal.elements.iter().find(|e| matches!(e.kind, Kind::Content)).map(|e| e.at.resolve(w0, h0));
+    let (cw, ch) = content.map_or((w0, h0), |r| (r.w, r.h));
+    let fit = |d: Dim, want: i32| match d {
+        Dim::Fixed(n) => n,
+        // The step up that holds the panel whole.
+        Dim::Free { min, step } => min + ((want - min).max(0) + step.max(1) - 1) / step.max(1) * step.max(1),
+    };
+    (fit(def.normal.width, size.0 + w0 - cw), fit(def.normal.height, size.1 + h0 - ch))
+}
+
+impl Model {
+    /// The panel plug-ins that are on and have a panel: their id, title
+    /// and panel.
+    fn panels(&self) -> Vec<(String, String, Arc<popamp_skin::panel::Panel>)> {
+        popamp_plugins::installed::panels(&self.plugins.list)
+            .iter()
+            .filter_map(|p| {
+                let (m, panel) = (p.manifest(), p.panel()?.clone());
+                Some((m.id.clone(), m.panel.as_ref()?.title.clone(), panel))
+            })
+            .collect()
+    }
+
+    /// An item for each panel, ticked while its window is open.
+    pub fn plugin_window_items(&self) -> Vec<crate::menu::MenuItem> {
+        use crate::menu::{MenuAction, MenuItem};
+        let panels = self.panels();
+        let open = |id: &str| self.plugin_window_of(id).is_some();
+        let items =
+            panels.iter().map(|(id, title, _)| MenuItem::action(title, "", MenuAction::Plugin(PluginMenu(id.clone()))).checked(open(id)));
+        panels.first().map(|_| MenuItem::sep()).into_iter().chain(items).collect()
+    }
+
+    /// The number of the window of plug-in `id`, if it is open.
+    pub fn plugin_window_of(&self, id: &str) -> Option<usize> {
+        self.plugins.windows.iter().position(|w| w.as_ref().is_some_and(|w| w.id == id))
+    }
+
+    /// Opens the window of panel plug-in `id`, or closes it.
+    pub fn toggle_plugin_window(&mut self, id: &str) {
+        match self.plugin_window_of(id) {
+            Some(n) => self.close_plugin_window(n),
+            None => {
+                self.open_plugin_window(id);
+                self.ui.push(crate::model::UiReq::Layout);
+            }
+        }
+    }
+
+    /// Opens the window of panel plug-in `id` where it was last, or beside
+    /// the main window at the size of its panel.
+    fn open_plugin_window(&mut self, id: &str) {
+        let Some((_, title, panel)) = self.panels().into_iter().find(|p| p.0 == id) else { return };
+        let Some(def) = self.skin.layout.window(popamp_skin::layout::WindowKey::Plugin) else { return };
+        let Some(n) = (0..WINDOWS).find(|&n| self.plugins.windows.get(n).is_none_or(Option::is_none)) else {
+            log::warn!("no room for the window of plug-in {id}: {} are open", WINDOWS);
+            return;
+        };
+        let fitted = frame_size(def, panel.size);
+        let (wx, wy) = (self.settings().wx, self.settings().wy);
+        let stored = self.config.plugins().player_value(id, WINDOW).and_then(parse_window);
+        let (pos, size) = stored.unwrap_or(((wx + 275, wy), fitted));
+        // A panel that does not resize keeps its own size.
+        let size = if panel.resize_step.is_some() { size } else { fitted };
+        let window = PluginWindow { id: id.to_string(), title, panel, pos, size, view: RefCell::default() };
+        if self.plugins.windows.len() <= n {
+            self.plugins.windows.resize_with(n + 1, || None);
+        }
+        self.plugins.windows[n] = Some(window);
+        self.config.set_plugin_player_value(id, WINDOW_OPEN, "1");
+    }
+
+    /// Closes plug-in window `n`, keeping where it was.
+    pub fn close_plugin_window(&mut self, n: usize) {
+        if let Some(w) = self.plugins.windows.get_mut(n).and_then(Option::take) {
+            self.keep_plugin_window(&w);
+            self.config.set_plugin_player_value(&w.id, WINDOW_OPEN, "0");
+            self.ui.push(crate::model::UiReq::Layout);
+        }
+    }
+
+    /// Stores where window `w` is and its size.
+    fn keep_plugin_window(&mut self, w: &PluginWindow) {
+        let (x, y, cx, cy) = (w.pos.0, w.pos.1, w.size.0, w.size.1);
+        self.config.set_plugin_player_value(&w.id, WINDOW, &format!("{x},{y},{cx},{cy}"));
+    }
+
+    /// After the plug-ins loaded: the windows of panels gone close, the
+    /// others take their new panel, and those open when the player last
+    /// ran open again.
+    pub(crate) fn reopen_plugin_windows(&mut self) {
+        let panels = self.panels();
+        for n in 0..self.plugins.windows.len() {
+            let Some(w) = self.plugins.windows[n].as_mut() else { continue };
+            match panels.iter().find(|p| p.0 == w.id) {
+                Some((_, title, panel)) => (w.title, w.panel) = (title.clone(), panel.clone()),
+                None => self.plugins.windows[n] = None,
+            }
+        }
+        let config = self.config.plugins();
+        for (id, ..) in panels {
+            if config.player_value(&id, WINDOW_OPEN) == Some("1") && self.plugin_window_of(&id).is_none() {
+                self.open_plugin_window(&id);
+            }
+        }
+        self.ui.push(crate::model::UiReq::Layout);
+    }
+
+    /// Plug-in window `n`, if it is open.
+    pub fn plugin_window(&self, n: usize) -> Option<&PluginWindow> {
+        self.plugins.windows.get(n)?.as_ref()
+    }
+
+    /// Moves plug-in window `n` to `pos`.
+    pub fn set_plugin_window_pos(&mut self, n: usize, pos: (i32, i32)) {
+        let Some(w) = self.plugins.windows.get_mut(n).and_then(Option::as_mut) else { return };
+        w.pos = pos;
+        let (x, y, cx, cy) = (w.pos.0, w.pos.1, w.size.0, w.size.1);
+        let id = w.id.clone();
+        self.config.set_plugin_player_value(&id, WINDOW, &format!("{x},{y},{cx},{cy}"));
+    }
+
+    /// Resizes plug-in window `n` to `size`, if its panel resizes; true
+    /// when it changed.
+    pub fn set_plugin_window_size(&mut self, n: usize, size: (i32, i32)) -> bool {
+        let Some(w) = self.plugins.windows.get_mut(n).and_then(Option::as_mut) else { return false };
+        if w.panel.resize_step.is_none() || w.size == size {
+            return false;
+        }
+        w.size = size;
+        let pos = w.pos;
+        self.set_plugin_window_pos(n, pos);
+        true
+    }
+
+    /// Runs a plug-in window's menu item.
+    pub fn plugin_menu(&mut self, item: PluginMenu) {
+        self.toggle_plugin_window(&item.0);
+    }
+
+    /// The name of plug-in window `n`, while it is open.
+    pub fn plugin_window_title(&self, n: usize) -> Option<String> {
+        self.plugin_window(n).map(|w| w.title.clone())
+    }
+
+    /// Where plug-in window `n` is, while it is open.
+    pub fn plugin_window_pos(&self, n: usize) -> Option<(i32, i32)> {
+        self.plugin_window(n).map(|w| w.pos)
+    }
+
+    /// The frame's size of plug-in window `n`, while it is open.
+    pub fn plugin_window_size(&self, n: usize) -> Option<(i32, i32)> {
+        self.plugin_window(n).map(|w| w.size)
+    }
+}
+
+/// `x,y,width,height` as the player keeps it.
+fn parse_window(text: &str) -> Option<((i32, i32), (i32, i32))> {
+    let n: Vec<i32> = text.split(',').map(|v| v.trim().parse().ok()).collect::<Option<_>>()?;
+    match n[..] {
+        [x, y, w, h] if w > 0 && h > 0 => Some(((x, y), (w, h))),
+        _ => None,
+    }
+}
+
+/// A plug-in window's content: its panel.
+impl SkinWin {
+    fn panel_window<'a>(&self, model: &'a Model) -> Option<&'a PluginWindow> {
+        model.plugin_window(self.key.plugin_index()?)
+    }
+
+    /// Where the panel is: the window's `content`.
+    fn content_rect(&self, model: &Model) -> Option<Rect> {
+        let c = self.current(model)?;
+        c.mode.elements.iter().find(|e| matches!(e.kind, Kind::Content)).map(|e| e.at.resolve(c.w, c.h))
+    }
+
+    pub(crate) fn draw_content(&self, model: &Model, fonts: &mut Fonts, b: &mut Canvas, r: Rect) {
+        use crate::plugin_panel::{draw, Look, Shown};
+        let Some(w) = self.panel_window(model) else { return };
+        let player_text = |t| bind::text(model, t);
+        let shown = Shown {
+            panel: &w.panel,
+            words: model.plugins.words.get(&w.id),
+            player_text: &player_text,
+            position_ms: model.engine.position_ms(),
+        };
+        let look = Look { colors: &model.skin.pl, px: model.settings().pe_fontsize.max(1) as u32 };
+        draw(b, &mut fonts.list, r, &shown, &mut w.view.borrow_mut(), look);
+    }
+
+    pub(crate) fn content_down(&mut self, model: &mut Model, r: Rect, ev: &Input, pressed: (View, usize)) -> Out {
+        use crate::plugin_panel::{press, Press};
+        let Some(w) = self.panel_window(model) else { return Out::None };
+        match press(&w.panel, &mut w.view.borrow_mut(), r, ev.x, ev.y) {
+            Press::Nothing => Out::None,
+            Press::Move => Out::BeginMove,
+            Press::Resize => Out::BeginResize,
+            Press::Held => {
+                self.pressed = Some(pressed);
+                Out::Capture
+            }
+        }
+    }
+
+    /// The button let go runs its command: the player's, or the plug-in's.
+    pub(crate) fn content_up(&mut self, model: &mut Model, r: Rect, ev: &Input) {
+        use popamp_skin::panel::Bound;
+        let Some(w) = self.panel_window(model) else { return };
+        let click = crate::plugin_panel::release(&w.panel, &mut w.view.borrow_mut(), r, ev.x, ev.y);
+        let id = w.id.clone();
+        match click {
+            Some(Bound::Player(c)) => run(self.key, model, c),
+            Some(Bound::Plugin(command)) => model.plugin_command(&id, &command),
+            None => {}
+        }
+    }
+
+    /// Lines under the wheel scroll; false when the wheel is not over them.
+    pub(crate) fn content_wheel(&mut self, model: &Model, at: (i32, i32), steps: i32) -> bool {
+        let (Some(w), Some(r)) = (self.panel_window(model), self.content_rect(model)) else { return false };
+        crate::plugin_panel::wheel(&w.panel, &mut w.view.borrow_mut(), r, at, steps)
+    }
+}

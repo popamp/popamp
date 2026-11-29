@@ -39,6 +39,8 @@ pub struct Plugins {
     heard: u64,
     /// The state the panels were told last.
     told_state: Option<PlayState>,
+    /// The plug-in windows on screen, by their number.
+    pub windows: Vec<Option<crate::plugin_windows::PluginWindow>>,
 }
 
 impl Model {
@@ -82,6 +84,7 @@ impl Model {
         }
         self.plugins.list = list;
         self.start_listeners();
+        self.reopen_plugin_windows();
     }
 
     /// Starts each panel plug-in that is on listening anew, and tells it
@@ -140,6 +143,9 @@ impl Model {
         for (_, l) in &self.plugins.listeners {
             l.track(track.clone());
         }
+        for w in self.plugins.windows.iter().flatten() {
+            w.view.borrow_mut().new_track();
+        }
     }
 
     /// Tells the panel plug-ins that the player plays, pauses or stops,
@@ -157,6 +163,13 @@ impl Model {
         };
         for (_, l) in &self.plugins.listeners {
             l.state(state);
+        }
+    }
+
+    /// A button of plug-in `id`'s panel ran its command `command`.
+    pub fn plugin_command(&self, id: &str, command: &str) {
+        if let Some((_, l)) = self.plugins.listeners.iter().find(|(on, _)| on == id) {
+            l.command(command);
         }
     }
 
@@ -912,6 +925,7 @@ mod tests {
     use crate::model::{AddMode, UiReq};
     use crate::panels::tests::{click, plugins_page, press, reach, type_text};
     use crate::panels::{Panel, PanelKind};
+    use crate::plugin_windows::frame_size;
     use crate::widgets::Key;
     use std::path::Path;
 
@@ -1517,5 +1531,54 @@ mod tests {
         m.on_plugins(m.plugins.loads, list, Vec::new());
         assert!(m.plugins.words.is_empty());
         assert_eq!(shown(&mut m, &rx, "title"), "Alpha #1 at none", "a fresh plug-in, told on load");
+    }
+
+    #[test]
+    fn a_panel_opens_from_the_menu_in_a_frame_that_holds_it() {
+        let (mut m, _rx) = with_panel();
+        let items = m.plugin_window_items();
+        assert_eq!(items.iter().filter(|i| i.label == "Test").count(), 1, "the panel's title");
+        m.toggle_plugin_window("test-panel");
+        let w = m.plugin_window(0).expect("open in window 0");
+        let def = m.skin.layout.window(popamp_skin::layout::WindowKey::Plugin).unwrap().clone();
+        assert_eq!(w.size, frame_size(&def, (200, 100)));
+        let content = def.normal.elements.iter().find(|e| matches!(e.kind, popamp_skin::layout::Kind::Content)).unwrap();
+        let r = content.at.resolve(w.size.0, w.size.1);
+        assert!(r.w >= 200 && r.h >= 100, "the panel fits: {r:?}");
+        assert!(crate::bind::shown(&m, crate::win_slot::WinSlot::plugin(0)));
+        assert_eq!(crate::bind::title(&m, crate::win_slot::WinSlot::plugin(0)), "Test");
+    }
+
+    #[test]
+    fn a_closed_window_opens_again_where_it_was_and_after_a_restart() {
+        let (mut m, _rx) = with_panel();
+        m.toggle_plugin_window("test-panel");
+        crate::bind::set_position(&mut m, crate::win_slot::WinSlot::plugin(0), (500, 300));
+        // Its frame's close button.
+        crate::skinwin::run(crate::win_slot::WinSlot::plugin(0), &mut m, popamp_core::Command::CloseWindow);
+        assert!(!m.quit, "the player goes on");
+        assert!(m.plugin_window(0).is_none() && !crate::bind::shown(&m, crate::win_slot::WinSlot::plugin(0)));
+        m.toggle_plugin_window("test-panel");
+        assert_eq!(m.plugin_window(0).unwrap().pos, (500, 300));
+        // The plug-ins loaded anew, as on the next start.
+        m.plugins.windows.clear();
+        let list = installed::load_all(&m.paths.plugins_dirs(), &m.config.plugins(), &m.source_context(), &[]);
+        m.on_plugins(m.plugins.loads, list, Vec::new());
+        assert_eq!(m.plugin_window(0).map(|w| w.pos), Some((500, 300)), "open when the player last ran");
+        m.on_plugins(m.plugins.loads, Vec::new(), Vec::new());
+        assert!(m.plugin_window(0).is_none(), "its plug-in turned off");
+    }
+
+    #[test]
+    fn a_frame_grows_around_its_panel_in_the_frames_steps() {
+        let def = Model::for_tests().skin.layout.window(popamp_skin::layout::WindowKey::Plugin).unwrap().clone();
+        let (w, h) = frame_size(&def, (1, 1));
+        assert_eq!((w, h), (125, 87), "never under the frame's least size");
+        let content =
+            def.normal.elements.iter().find(|e| matches!(e.kind, popamp_skin::layout::Kind::Content)).unwrap().at.resolve(125, 87);
+        let (w, h) = frame_size(&def, (300, 200));
+        assert!((w - 125) % 25 == 0 && (h - 87) % 29 == 0, "in steps: {w}x{h}");
+        assert!(w >= 300 + 125 - content.w && w < 300 + 125 - content.w + 25, "the panel fits, not a step more: {w}");
+        assert!(h >= 200 + 87 - content.h && h < 200 + 87 - content.h + 29, "{h}");
     }
 }

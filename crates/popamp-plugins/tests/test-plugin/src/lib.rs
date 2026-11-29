@@ -309,7 +309,7 @@ pub fn relay(address: String) -> FnResult<String> {
     while got.len() < 8 && unsafe { popamp_now()? }.0 < until {
         let r = unsafe { popamp_stream_read(Json(h))? }.0;
         got.extend(r.data);
-        if let Some(e) = r.error {
+        if let Some(e) = r.error.filter(|_| got.len() < 8) {
             return Ok(format!("error: {e}"));
         }
     }
@@ -376,6 +376,12 @@ pub fn on_state(Json(s): Json<popamp_plugin_api::StateChange>) -> FnResult<()> {
 #[plugin_fn]
 pub fn on_timer(Json(t): Json<popamp_plugin_api::Timer>) -> FnResult<()> {
     publish(says("timer", &format!("rang {}", t.id)))?;
+    Ok(())
+}
+
+#[plugin_fn]
+pub fn on_command(Json(c): Json<popamp_plugin_api::PanelCommand>) -> FnResult<()> {
+    publish(says("command", &format!("ran {}", c.command)))?;
     Ok(())
 }
 

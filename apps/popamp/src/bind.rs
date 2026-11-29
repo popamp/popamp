@@ -4,6 +4,7 @@
 use crate::menu::MenuItem;
 use crate::model::Model;
 use crate::scale::Scale;
+use crate::win_slot::WinSlot;
 use popamp_audio::PlayState;
 use popamp_core::text::format_duration_ms;
 use popamp_core::Command;
@@ -167,108 +168,115 @@ pub fn menu(model: &Model, m: MenuRef) -> Vec<MenuItem> {
 }
 
 /// The look the window has on screen.
-pub fn view(model: &Model, key: WindowKey) -> View {
-    let as_bar = key == WindowKey::Main && model.settings().main_bar && !model.no_bar;
-    model.skin.layout.window(key).map_or(View::Normal, |d| d.view(as_bar, shaded(model, key)))
+pub fn view(model: &Model, key: WinSlot) -> View {
+    let as_bar = key == WinSlot::Main && model.settings().main_bar && !model.no_bar;
+    model.skin.layout.window(key.def()).map_or(View::Normal, |d| d.view(as_bar, shaded(model, key)))
 }
 
 /// Where the window goes, for the look it has now.
-pub fn placement(model: &Model, key: WindowKey) -> Placement {
-    match model.skin.layout.window(key).map_or(Placement::Docked, |d| d.placement_in(view(model, key))) {
+pub fn placement(model: &Model, key: WinSlot) -> Placement {
+    match model.skin.layout.window(key.def()).map_or(Placement::Docked, |d| d.placement_in(view(model, key))) {
         Placement::Bar(_) if model.no_bar => Placement::Free,
         placement => placement,
     }
 }
 
 /// Whether the window shows its shade mode.
-pub fn shaded(model: &Model, key: WindowKey) -> bool {
+pub fn shaded(model: &Model, key: WinSlot) -> bool {
     let s = model.settings();
     match key {
-        WindowKey::Main => s.windowshade,
-        WindowKey::Eq => s.eq_ws,
-        WindowKey::Playlist => s.pe_ws,
-        WindowKey::Library | WindowKey::Plugin => false,
+        WinSlot::Main => s.windowshade,
+        WinSlot::Eq => s.eq_ws,
+        WinSlot::Playlist => s.pe_ws,
+        _ => false,
     }
 }
 
-pub fn title(key: WindowKey) -> &'static str {
+pub fn title(model: &Model, key: WinSlot) -> String {
     match key {
-        WindowKey::Main => "Popamp",
-        WindowKey::Eq => tr!("window.popampEqualizer"),
-        WindowKey::Playlist => tr!("window.popampPlaylistEditor"),
-        WindowKey::Library => tr!("window.popampMediaLibrary"),
+        WinSlot::Main => "Popamp".into(),
+        WinSlot::Eq => tr!("window.popampEqualizer").into(),
+        WinSlot::Playlist => tr!("window.popampPlaylistEditor").into(),
+        WinSlot::Library => tr!("window.popampMediaLibrary").into(),
         // Named by its plug-in.
-        WindowKey::Plugin => "Popamp",
+        _ => key.plugin_index().and_then(|n| model.plugin_window_title(n)).unwrap_or_else(|| "Popamp".into()),
     }
 }
 
 /// Whether the window is on screen: the skin has it and the user opened it.
-pub fn shown(model: &Model, key: WindowKey) -> bool {
+pub fn shown(model: &Model, key: WinSlot) -> bool {
     let s = model.settings();
     let open = match key {
-        WindowKey::Main => true,
-        WindowKey::Eq => s.eq_open,
-        WindowKey::Playlist => s.pe_open,
-        WindowKey::Library => s.ml_open,
+        WinSlot::Main => true,
+        WinSlot::Eq => s.eq_open,
+        WinSlot::Playlist => s.pe_open,
+        WinSlot::Library => s.ml_open,
         // Opened one by one, by their plug-ins.
-        WindowKey::Plugin => false,
+        _ => key.plugin_index().and_then(|n| model.plugin_window_title(n)).is_some(),
     };
-    open && model.skin.layout.window(key).is_some()
+    open && model.skin.layout.window(key.def()).is_some()
 }
 
-pub fn position(model: &Model, key: WindowKey) -> (i32, i32) {
+pub fn position(model: &Model, key: WinSlot) -> (i32, i32) {
     let s = model.settings();
     match key {
-        WindowKey::Main => (s.wx, s.wy),
-        WindowKey::Eq => (s.eq_wx, s.eq_wy),
-        WindowKey::Playlist => (s.pe_wx, s.pe_wy),
-        WindowKey::Library => (s.ml_wx, s.ml_wy),
+        WinSlot::Main => (s.wx, s.wy),
+        WinSlot::Eq => (s.eq_wx, s.eq_wy),
+        WinSlot::Playlist => (s.pe_wx, s.pe_wy),
+        WinSlot::Library => (s.ml_wx, s.ml_wy),
         // Each plug-in window keeps its own place.
-        WindowKey::Plugin => (0, 0),
+        _ => key.plugin_index().and_then(|n| model.plugin_window_pos(n)).unwrap_or((0, 0)),
     }
 }
 
 /// Remembers where the window is; not the maximized library's corner, so
 /// that it goes back to its own place.
-pub fn set_position(model: &mut Model, key: WindowKey, p: (i32, i32)) {
+pub fn set_position(model: &mut Model, key: WinSlot, p: (i32, i32)) {
     if maximized_area(model, key).is_some() {
         return;
     }
+    if let Some(n) = key.plugin_index() {
+        return model.set_plugin_window_pos(n, p);
+    }
     let s = model.settings_mut();
     match key {
-        WindowKey::Main => (s.wx, s.wy) = p,
-        WindowKey::Eq => (s.eq_wx, s.eq_wy) = p,
-        WindowKey::Playlist => (s.pe_wx, s.pe_wy) = p,
-        WindowKey::Library => (s.ml_wx, s.ml_wy) = p,
-        WindowKey::Plugin => {}
+        WinSlot::Main => (s.wx, s.wy) = p,
+        WinSlot::Eq => (s.eq_wx, s.eq_wy) = p,
+        WinSlot::Playlist => (s.pe_wx, s.pe_wy) = p,
+        WinSlot::Library => (s.ml_wx, s.ml_wy) = p,
+        _ => {}
     }
 }
 
 /// The window's stored size, for resizable dimensions.
-pub fn stored_size(model: &Model, key: WindowKey) -> (i32, i32) {
+pub fn stored_size(model: &Model, key: WinSlot) -> (i32, i32) {
     let s = model.settings();
     match key {
-        WindowKey::Playlist => (s.pe_width, s.pe_height),
-        WindowKey::Library => (s.ml_width, s.ml_height),
+        WinSlot::Playlist => (s.pe_width, s.pe_height),
+        WinSlot::Library => (s.ml_width, s.ml_height),
         // A bar covers its monitor's width.
-        WindowKey::Main => (model.screen.map_or(0, |m| scale(model, key).skin_up(m.w)), 0),
-        _ => (0, 0),
+        WinSlot::Main => (model.screen.map_or(0, |m| scale(model, key).skin_up(m.w)), 0),
+        WinSlot::Eq => (0, 0),
+        _ => key.plugin_index().and_then(|n| model.plugin_window_size(n)).unwrap_or((0, 0)),
     }
 }
 
 /// Resizes a window to its size at the start of a drag plus the drag: the
 /// width in the steps its layout allows, the height as `height` gives it
 /// from the layout's and the wanted one. True if the size changed.
-pub fn resize(model: &mut Model, key: WindowKey, start: (i32, i32), dx: i32, dy: i32, height: impl Fn(Dim, i32) -> i32) -> bool {
-    let Some(def) = model.skin.layout.window(key) else { return false };
+pub fn resize(model: &mut Model, key: WinSlot, start: (i32, i32), dx: i32, dy: i32, height: impl Fn(Dim, i32) -> i32) -> bool {
+    let Some(def) = model.skin.layout.window(key.def()) else { return false };
     let size = (def.normal.width.snap(start.0 + dx), height(def.normal.height, start.1 + dy));
     if size == stored_size(model, key) {
         return false;
     }
+    if let Some(n) = key.plugin_index() {
+        return model.set_plugin_window_size(n, size);
+    }
     let s = model.settings_mut();
     match key {
-        WindowKey::Playlist => (s.pe_width, s.pe_height) = size,
-        WindowKey::Library => (s.ml_width, s.ml_height) = size,
+        WinSlot::Playlist => (s.pe_width, s.pe_height) = size,
+        WinSlot::Library => (s.ml_width, s.ml_height) = size,
         _ => return false,
     }
     true
@@ -277,10 +285,10 @@ pub fn resize(model: &mut Model, key: WindowKey, start: (i32, i32), dx: i32, dy:
 /// The scale a window is shown at: a bar's own size for a bar, the
 /// window size for the rest.
 /// In the desktop's units: screen pixels, or points on macOS.
-pub fn scale(model: &Model, key: WindowKey) -> Scale {
+pub fn scale(model: &Model, key: WinSlot) -> Scale {
     let s = model.settings();
     match key {
-        WindowKey::Main if crate::bar::edge(model).is_some() => Scale::new(bar_zoom(model), s.wsz_scaling),
+        WinSlot::Main if crate::bar::edge(model).is_some() => Scale::new(bar_zoom(model), s.wsz_scaling),
         _ => Scale::of(s),
     }
 }
@@ -309,13 +317,13 @@ pub fn bar_zoom(model: &Model) -> i32 {
 }
 
 /// The area the library fills when it is maximized.
-pub fn maximized_area(model: &Model, key: WindowKey) -> Option<crate::bar::Screen> {
+pub fn maximized_area(model: &Model, key: WinSlot) -> Option<crate::bar::Screen> {
     let s = model.settings();
-    (key == WindowKey::Library && s.ml_max).then_some(model.library_area).flatten()
+    (key == WinSlot::Library && s.ml_max).then_some(model.library_area).flatten()
 }
 
-pub fn window_size(model: &Model, key: WindowKey) -> (i32, i32) {
-    let Some(def) = model.skin.layout.window(key) else { return (0, 0) };
+pub fn window_size(model: &Model, key: WinSlot) -> (i32, i32) {
+    let Some(def) = model.skin.layout.window(key.def()) else { return (0, 0) };
     if let Some(a) = maximized_area(model, key) {
         let s = scale(model, key);
         return (s.skin(a.w), s.skin(a.h));
@@ -339,14 +347,14 @@ mod tests {
         let mut m = Model::for_tests();
         (m.settings_mut().ml_width, m.settings_mut().ml_height) = (550, 348);
         m.library_area = Some(crate::bar::Screen { x: 0, y: 32, w: 1920, h: 1016 });
-        assert_eq!(window_size(&m, WindowKey::Library), (550, 348), "not maximized");
+        assert_eq!(window_size(&m, WinSlot::Library), (550, 348), "not maximized");
         m.settings_mut().ml_max = true;
-        assert_eq!(window_size(&m, WindowKey::Library), (1920, 1016));
-        assert_eq!(stored_size(&m, WindowKey::Library), (550, 348), "its own size is kept for later");
+        assert_eq!(window_size(&m, WinSlot::Library), (1920, 1016));
+        assert_eq!(stored_size(&m, WinSlot::Library), (550, 348), "its own size is kept for later");
         (m.settings_mut().dsize, m.settings_mut().zoom) = (true, 200);
-        assert_eq!(window_size(&m, WindowKey::Library), (960, 508), "in skin pixels");
+        assert_eq!(window_size(&m, WinSlot::Library), (960, 508), "in skin pixels");
         m.library_area = None;
-        assert_eq!(window_size(&m, WindowKey::Library), (550, 348), "until the player knows the area");
+        assert_eq!(window_size(&m, WinSlot::Library), (550, 348), "until the player knows the area");
     }
 
     #[test]
@@ -354,27 +362,27 @@ mod tests {
         let mut m = Model::for_tests();
         (m.settings_mut().ml_wx, m.settings_mut().ml_wy) = (375, 100);
         (m.settings_mut().ml_max, m.library_area) = (true, Some(crate::bar::Screen { x: 0, y: 0, w: 1280, h: 752 }));
-        set_position(&mut m, WindowKey::Library, (0, 0));
-        assert_eq!(position(&m, WindowKey::Library), (375, 100), "where it goes back to");
+        set_position(&mut m, WinSlot::Library, (0, 0));
+        assert_eq!(position(&m, WinSlot::Library), (375, 100), "where it goes back to");
         m.settings_mut().ml_max = false;
-        set_position(&mut m, WindowKey::Library, (10, 20));
-        assert_eq!(position(&m, WindowKey::Library), (10, 20));
+        set_position(&mut m, WinSlot::Library, (10, 20));
+        assert_eq!(position(&m, WinSlot::Library), (10, 20));
     }
 
     #[test]
     fn sizes_come_from_the_layout_and_settings() {
         let mut m = Model::for_tests();
-        assert_eq!(window_size(&m, WindowKey::Main), (275, 116));
+        assert_eq!(window_size(&m, WinSlot::Main), (275, 116));
         m.settings_mut().windowshade = true;
-        assert_eq!(window_size(&m, WindowKey::Main), (275, 14));
+        assert_eq!(window_size(&m, WinSlot::Main), (275, 14));
         m.settings_mut().pe_width = 450;
         m.settings_mut().pe_height = 290;
-        assert_eq!(window_size(&m, WindowKey::Playlist), (450, 290));
+        assert_eq!(window_size(&m, WinSlot::Playlist), (450, 290));
         m.settings_mut().pe_ws = true;
-        assert_eq!(window_size(&m, WindowKey::Playlist), (450, 14));
+        assert_eq!(window_size(&m, WinSlot::Playlist), (450, 14));
         m.settings_mut().ml_width = 500;
         m.settings_mut().ml_height = 300;
-        assert_eq!(window_size(&m, WindowKey::Library), (500, 300));
+        assert_eq!(window_size(&m, WinSlot::Library), (500, 300));
     }
 
     #[test]
@@ -382,14 +390,14 @@ mod tests {
         let mut m = Model::for_tests();
         m.skin.layout.windows[0].placement = Placement::Bar(BarEdge::Bottom);
         m.skin.layout.windows[0].normal.width = Dim::Free { min: 400, step: 1 };
-        assert_eq!(window_size(&m, WindowKey::Main).0, 400, "no monitor yet: the narrowest");
+        assert_eq!(window_size(&m, WinSlot::Main).0, 400, "no monitor yet: the narrowest");
         m.screen = Some(crate::bar::Screen { x: 0, y: 0, w: 1920, h: 1080 });
         m.settings_mut().bar_zoom = 100;
-        assert_eq!(window_size(&m, WindowKey::Main).0, 1920);
+        assert_eq!(window_size(&m, WinSlot::Main).0, 1920);
         m.settings_mut().bar_zoom = 150;
-        assert_eq!(window_size(&m, WindowKey::Main).0, 1280);
+        assert_eq!(window_size(&m, WinSlot::Main).0, 1280);
         m.settings_mut().bar_zoom = 175;
-        assert_eq!(window_size(&m, WindowKey::Main).0, 1098, "covers the monitor: 1097 would leave a pixel");
+        assert_eq!(window_size(&m, WinSlot::Main).0, 1098, "covers the monitor: 1097 would leave a pixel");
     }
 
     #[test]
@@ -403,8 +411,8 @@ mod tests {
         assert_eq!(bar_zooms(&m), popamp_core::config::ZOOMS);
         m.screen = Some(crate::bar::Screen { x: 0, y: 0, w: 900, h: 600 });
         assert_eq!(bar_zoom(&m), 200, "1000 pixels at x2.5, 800 at x2");
-        assert_eq!(scale(&m, WindowKey::Main).px(14), 28);
-        assert_eq!(window_size(&m, WindowKey::Main).0, 450, "the whole monitor");
+        assert_eq!(scale(&m, WinSlot::Main).px(14), 28);
+        assert_eq!(window_size(&m, WinSlot::Main).0, 450, "the whole monitor");
         assert_eq!(bar_zooms(&m), [100, 125, 150, 175, 200]);
         m.settings_mut().bar_zoom = 150;
         assert_eq!(bar_zoom(&m), 150, "a size that fits stays");
@@ -415,15 +423,15 @@ mod tests {
     #[test]
     fn a_bar_has_its_own_size_whatever_size_the_windows_are() {
         let mut m = Model::for_tests();
-        assert_eq!(scale(&m, WindowKey::Main).px(14), 14, "no bar: the window size");
+        assert_eq!(scale(&m, WinSlot::Main).px(14), 14, "no bar: the window size");
         m.skin.layout.windows[0].placement = Placement::Bar(BarEdge::Bottom);
-        assert_eq!(scale(&m, WindowKey::Main).px(14), 28, "as thick as jetAudio's bar");
+        assert_eq!(scale(&m, WinSlot::Main).px(14), 28, "as thick as jetAudio's bar");
         m.settings_mut().dsize = true;
         m.settings_mut().zoom = 300;
-        assert_eq!(scale(&m, WindowKey::Main).px(14), 28);
-        assert_eq!(scale(&m, WindowKey::Eq).px(14), 42, "the other windows follow the window size");
+        assert_eq!(scale(&m, WinSlot::Main).px(14), 28);
+        assert_eq!(scale(&m, WinSlot::Eq).px(14), 42, "the other windows follow the window size");
         m.settings_mut().bar_zoom = 150;
-        assert_eq!(scale(&m, WindowKey::Main).px(14), 21);
+        assert_eq!(scale(&m, WinSlot::Main).px(14), 21);
     }
 
     #[test]
@@ -431,21 +439,21 @@ mod tests {
         let mut m = Model::for_tests();
         m.settings_mut().eq_open = true;
         m.settings_mut().pe_open = false;
-        assert!(shown(&m, WindowKey::Main) && shown(&m, WindowKey::Eq) && !shown(&m, WindowKey::Playlist));
+        assert!(shown(&m, WinSlot::Main) && shown(&m, WinSlot::Eq) && !shown(&m, WinSlot::Playlist));
         m.skin.layout.windows.retain(|w| w.key == WindowKey::Main);
-        assert!(!shown(&m, WindowKey::Eq), "a skin without an equalizer");
-        assert_eq!(window_size(&m, WindowKey::Eq), (0, 0));
+        assert!(!shown(&m, WinSlot::Eq), "a skin without an equalizer");
+        assert_eq!(window_size(&m, WinSlot::Eq), (0, 0));
     }
 
     #[test]
     fn the_library_window_opens_on_its_command_and_resizes_in_steps() {
         let mut m = Model::for_tests();
-        assert!(!shown(&m, WindowKey::Library), "closed until asked for");
+        assert!(!shown(&m, WinSlot::Library), "closed until asked for");
         m.exec(Command::ToggleLibraryWindow);
-        assert!(shown(&m, WindowKey::Library) && flag(&m, Flag::LibraryWindow));
-        let start = window_size(&m, WindowKey::Library);
-        assert!(resize(&mut m, WindowKey::Library, start, 30, 0, Dim::snap));
-        assert_eq!(window_size(&m, WindowKey::Library), (start.0 + 25, start.1), "in the frame's steps");
+        assert!(shown(&m, WinSlot::Library) && flag(&m, Flag::LibraryWindow));
+        let start = window_size(&m, WinSlot::Library);
+        assert!(resize(&mut m, WinSlot::Library, start, 30, 0, Dim::snap));
+        assert_eq!(window_size(&m, WinSlot::Library), (start.0 + 25, start.1), "in the frame's steps");
         assert_eq!(text(&m, Text::LibraryStatus).as_deref(), Some("0 TRACKS"));
         assert_eq!(menu(&m, MenuRef::Library)[0].label, "Play");
     }

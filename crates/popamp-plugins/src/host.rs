@@ -321,13 +321,17 @@ impl Plugin {
 
     /// A panel plug-in that listens to an event has its handler.
     fn check_handlers(&self) -> Result<(), String> {
-        if self.manifest.events.is_empty() {
+        let commands = self.panel.as_ref().is_some_and(|p| !p.words.commands.is_empty());
+        if self.manifest.events.is_empty() && !commands {
             return Ok(());
         }
         let instance = extism::Plugin::new_from_compiled(&self.compiled).map_err(|e| format!("{e:#}"))?;
-        match self.manifest.events.iter().map(|e| e.export()).find(|export| !instance.function_exists(export)) {
-            Some(export) => Err(format!("it listens to [events] but has no {export} export")),
-            None => Ok(()),
+        if let Some(export) = self.manifest.events.iter().map(|e| e.export()).find(|export| !instance.function_exists(export)) {
+            return Err(format!("it listens to [events] but has no {export} export"));
+        }
+        match commands && !instance.function_exists(calls::ON_COMMAND) {
+            true => Err(format!("its panel has commands but it has no {} export", calls::ON_COMMAND)),
+            false => Ok(()),
         }
     }
 
@@ -1323,9 +1327,18 @@ default = "ffmpeg"
         assert_eq!(shown(&rx), pair("refused", "value \"v\" is not among the panel's words"));
         assert_eq!(p.panel().unwrap().size, (200, 100));
         let wrong = test_panel_with(None, Some(("text = \"plugin:title\"", "text = \"plugin:titel\""))).unwrap_err();
-        assert!(wrong.starts_with("panel.toml, line 8: `plugin:titel` is not declared"), "{wrong}");
+        assert!(wrong.starts_with("panel.toml, line 10: `plugin:titel` is not declared"), "{wrong}");
         let missing = test_panel(Some(("file = \"panel.toml\"", "file = \"gone.toml\""))).unwrap_err();
         assert!(missing.starts_with("gone.toml: "), "{missing}");
+    }
+
+    #[test]
+    fn a_button_of_the_panel_runs_the_plugins_command() {
+        let p = test_panel(None).unwrap();
+        let (listener, rx) = listening(&p);
+        shown(&rx);
+        listener.command("reload");
+        assert_eq!(shown(&rx), pair("command", "ran reload"));
     }
 
     #[test]

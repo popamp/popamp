@@ -16,6 +16,10 @@ pub enum MenuAction {
     /// Opens the visual plug-in with this id.
     #[cfg(feature = "visualizers")]
     Visualizer(String),
+    /// A plug-in window's item. A build without plug-ins has none, so
+    /// never makes one.
+    #[allow(dead_code)]
+    Plugin(crate::plugin_windows::PluginMenu),
     SaStyle(i32),
     OscStyle(i32),
     SaPeaks,

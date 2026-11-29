@@ -18,7 +18,7 @@ pub struct Screen {
 
 /// The edge the bar is at; `None` when the main window is no bar now.
 pub fn edge(model: &Model) -> Option<BarEdge> {
-    let now = matches!(crate::bind::placement(model, WindowKey::Main), Placement::Bar(_));
+    let now = matches!(crate::bind::placement(model, WindowKey::Main.into()), Placement::Bar(_));
     chosen_edge(model).filter(|_| now)
 }
 

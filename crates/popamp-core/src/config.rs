@@ -582,6 +582,12 @@ impl Config {
         self.plugins.set_value(id, key, value);
     }
 
+    /// Stores what the player keeps for plug-in `id`; see
+    /// [`PluginConfig::player_value`].
+    pub fn set_plugin_player_value(&mut self, id: &str, key: &str, value: &str) {
+        self.plugins.set_player_value(id, key, value);
+    }
+
     /// Stores a setting of type password apart from the others.
     pub fn set_plugin_secret(&mut self, id: &str, key: &str, value: &str) {
         self.plugins.set_secret(id, key, value);
@@ -774,6 +780,18 @@ mod tests {
         cfg.set_plugin_secret("radio", "password", "");
         cfg.save().unwrap();
         assert!(!folder.join("secrets.ini").exists(), "no password, no file");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn what_the_player_keeps_for_a_plugin_is_not_among_its_settings() {
+        let (dir, path) = temp_ini("player", "");
+        let mut cfg = Config::load(path.clone());
+        cfg.set_plugin_player_value("lyrics", "window", "1,20,30,275,232");
+        cfg.save().unwrap();
+        let p = Config::load(path).plugins();
+        assert_eq!(p.player_value("lyrics", "window"), Some("1,20,30,275,232"));
+        assert_eq!(p.value("lyrics", "window"), None, "the plug-in does not get it");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
