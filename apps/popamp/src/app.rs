@@ -2299,6 +2299,8 @@ impl App {
         // Here, not after each command: the engine pauses and stops on its
         // own thread, and nothing else wakes the UI to tell the desktop.
         self.media.update(self.model.media_snapshot());
+        #[cfg(feature = "plugins")]
+        self.model.tell_panels_state(state);
         self.hotkeys.want(settings.global_hotkeys);
     }
 
@@ -2485,6 +2487,8 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Plugins(n, list, effects) => self.model.on_plugins(n, list, effects),
             #[cfg(feature = "plugins")]
             AppEvent::PluginStopped(id, why) => self.model.on_plugin_stopped(&id, &why),
+            #[cfg(feature = "plugins")]
+            AppEvent::Published(n, id, words) => self.model.on_published(n, id, words),
             #[cfg(feature = "plugins")]
             AppEvent::BroadcastEnded(n, why) => self.model.on_broadcast_ended(n, why),
             #[cfg(feature = "visualizers")]

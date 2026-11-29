@@ -9,10 +9,14 @@ use popamp_audio::dsp::Effect;
 use popamp_audio::formats::Decoders;
 use popamp_audio::tap::Tap;
 use popamp_audio::EngineCmd;
+use popamp_audio::PlayState;
 use popamp_core::config::PluginConfig;
+use popamp_plugins::api::{self, NowPlaying, Publish};
 use popamp_plugins::broadcast::Station;
+use popamp_plugins::events::Listener;
 use popamp_plugins::installed::{self, Installed, State};
 use popamp_plugins::manifest::{Kind, Manifest, Setting, SettingKind};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// The plug-ins in the plug-ins folder and what became of each.
@@ -27,6 +31,14 @@ pub struct Plugins {
     station: Option<(String, Station)>,
     /// Stations put on the air so far; the last is the one on it.
     pub stations: u64,
+    /// The panel plug-ins that are on, by id, listening.
+    listeners: Vec<(String, Listener)>,
+    /// What each panel plug-in published so far, by its id.
+    pub words: HashMap<String, Publish>,
+    /// Tracks the panels heard so far; a plug-in knows a track by it.
+    heard: u64,
+    /// The state the panels were told last.
+    told_state: Option<PlayState>,
 }
 
 impl Model {
@@ -69,6 +81,90 @@ impl Model {
             self.stop_broadcast();
         }
         self.plugins.list = list;
+        self.start_listeners();
+    }
+
+    /// Starts each panel plug-in that is on listening anew, and tells it
+    /// what plays. What it showed before is gone: it publishes again.
+    fn start_listeners(&mut self) {
+        let n = self.plugins.loads;
+        let panels = installed::panels(&self.plugins.list);
+        self.plugins.listeners = panels
+            .iter()
+            .filter_map(|p| {
+                let (events, id) = (self.events.clone(), p.manifest().id.clone());
+                let sink = Box::new(move |words| {
+                    events.send(AppEvent::Published(n, id.clone(), words));
+                });
+                p.listener(sink)
+                    .map_err(|why| log::warn!("plug-in {} does not listen: {why}", p.manifest().id))
+                    .ok()
+                    .map(|l| (p.manifest().id.clone(), l))
+            })
+            .collect();
+        self.plugins.words.clear();
+        self.plugins.told_state = None;
+        if let Some(playing) = self.status.playing_id {
+            self.tell_panels(playing);
+        }
+    }
+
+    /// Keeps what panel plug-in `id` of load `n` published.
+    pub fn on_published(&mut self, n: u64, id: String, words: Publish) {
+        if n == self.plugins.loads {
+            self.plugins.words.entry(id).or_default().merge(words);
+        }
+    }
+
+    /// Tells the panel plug-ins that entry `id` is heard now. They get its
+    /// tags and never its name: an untagged file has no title for them.
+    pub(crate) fn tell_panels(&mut self, id: u64) {
+        if self.plugins.listeners.is_empty() {
+            return;
+        }
+        self.plugins.heard += 1;
+        let heard = self.plugins.heard;
+        let stream_title = self.status.stream_title.clone().filter(|_| self.status.playing_id == Some(id));
+        let Some(e) = self.entry_by_id(id) else { return };
+        let tags = e.meta.as_deref().map(popamp_plugins::host::tags_of).unwrap_or_default();
+        let track = NowPlaying {
+            id: heard,
+            title: tags.title,
+            artist: tags.artist,
+            album: tags.album,
+            length_ms: e.length_ms,
+            stream: e.is_url() && e.length_ms.is_none(),
+            stream_title,
+            location: Some(e.location.clone()),
+        };
+        for (_, l) in &self.plugins.listeners {
+            l.track(track.clone());
+        }
+    }
+
+    /// Tells the panel plug-ins that the player plays, pauses or stops,
+    /// when that changed. Called every frame: the engine pauses on its own
+    /// thread.
+    pub(crate) fn tell_panels_state(&mut self, state: PlayState) {
+        if self.plugins.told_state == Some(state) || self.plugins.listeners.is_empty() {
+            return;
+        }
+        self.plugins.told_state = Some(state);
+        let state = match state {
+            PlayState::Playing => api::PlayState::Playing,
+            PlayState::Paused => api::PlayState::Paused,
+            PlayState::Stopped => api::PlayState::Stopped,
+        };
+        for (_, l) in &self.plugins.listeners {
+            l.state(state);
+        }
+    }
+
+    /// Tells the panel plug-ins that the user moved the position to `ms`.
+    pub(crate) fn tell_panels_seek(&self, ms: u64) {
+        for (_, l) in &self.plugins.listeners {
+            l.seek(ms);
+        }
     }
 
     /// Deletes a plug-in's folder, one in the user's plug-ins folder and
@@ -1359,5 +1455,65 @@ mod tests {
         assert!(filter.contains(&"*.ptest".to_string()), "{filter:?}");
         m.on_plugins(m.plugins.loads, Vec::new(), Vec::new());
         assert!(!m.source_context().decoders.plays("song.ptest"), "a decoder turned off takes its formats along");
+    }
+
+    /// A model with the panel side of the test plug-in, allowed and
+    /// loaded, and the events its threads send.
+    fn with_panel() -> (Model, std::sync::mpsc::Receiver<AppEvent>) {
+        let mut m = crate::panels::tests::songs(&["Alpha", "Beta"]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        m.events = crate::model::Events::Test(tx);
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/popamp-plugins/tests/fixtures");
+        let dir = m.paths.plugins_dir().join("test-panel");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(fixtures.join("test-panel/plugin.toml"), dir.join("plugin.toml")).unwrap();
+        std::fs::copy(fixtures.join("test/plugin.wasm"), dir.join("plugin.wasm")).unwrap();
+        m.config.set_plugin_grant("test-panel", &grant_of(&std::fs::read_to_string(dir.join("plugin.toml")).unwrap()));
+        let list = installed::load_all(&m.paths.plugins_dirs(), &m.config.plugins(), &m.source_context(), &[]);
+        m.on_plugins(m.plugins.loads, list, Vec::new());
+        (m, rx)
+    }
+
+    /// Hands the model what the panel published until `word` says
+    /// something, and returns that.
+    fn shown(m: &mut Model, rx: &std::sync::mpsc::Receiver<AppEvent>, word: &str) -> String {
+        loop {
+            match rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the panel published nothing") {
+                AppEvent::Published(n, id, words) => m.on_published(n, id, words),
+                _ => continue,
+            }
+            if let Some(text) = m.plugins.words.get("test-panel").and_then(|w| w.texts.get(word)) {
+                return text.clone();
+            }
+        }
+    }
+
+    fn start(m: &mut Model, n: usize, title: &str) {
+        let id = m.playlist.entries()[n].id;
+        let meta = popamp_core::meta::TrackMeta { title: Some(title.into()), ..Default::default() };
+        m.on_engine(popamp_audio::engine::EngineEvent::Started { id, info: Default::default(), meta, stream: None });
+    }
+
+    #[test]
+    fn a_panel_plugin_hears_the_track_by_its_tags_and_not_its_name() {
+        let (mut m, rx) = with_panel();
+        assert_eq!(shown(&mut m, &rx, "loaded"), "0");
+        start(&mut m, 1, "Beta");
+        assert_eq!(shown(&mut m, &rx, "title"), "Beta #1 at none", "no files permission, no location");
+        m.tell_panels_state(PlayState::Paused);
+        m.tell_panels_state(PlayState::Paused);
+        assert_eq!(shown(&mut m, &rx, "state"), "Paused");
+    }
+
+    #[test]
+    fn a_panel_loaded_anew_forgets_its_words_and_hears_what_plays() {
+        let (mut m, rx) = with_panel();
+        start(&mut m, 0, "Alpha");
+        assert_eq!(shown(&mut m, &rx, "title"), "Alpha #1 at none");
+        let list = installed::load_all(&m.paths.plugins_dirs(), &m.config.plugins(), &m.source_context(), &[]);
+        m.load_plugins();
+        m.on_plugins(m.plugins.loads, list, Vec::new());
+        assert!(m.plugins.words.is_empty());
+        assert_eq!(shown(&mut m, &rx, "title"), "Alpha #1 at none", "a fresh plug-in, told on load");
     }
 }

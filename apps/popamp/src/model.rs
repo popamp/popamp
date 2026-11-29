@@ -31,12 +31,23 @@ use winit::event_loop::EventLoopProxy;
 /// Where background threads send their results. Headless rendering has
 /// no event loop, so its sink drops everything.
 #[derive(Clone)]
-pub struct Events(Option<EventLoopProxy<AppEvent>>);
+pub enum Events {
+    Loop(EventLoopProxy<AppEvent>),
+    Nowhere,
+    /// To a test, which reads them itself.
+    #[cfg(all(test, feature = "plugins"))]
+    Test(std::sync::mpsc::Sender<AppEvent>),
+}
 
 impl Events {
     /// Returns false once nobody is listening (or never was).
     pub fn send(&self, ev: AppEvent) -> bool {
-        self.0.as_ref().is_some_and(|p| p.send_event(ev).is_ok())
+        match self {
+            Events::Loop(p) => p.send_event(ev).is_ok(),
+            Events::Nowhere => false,
+            #[cfg(all(test, feature = "plugins"))]
+            Events::Test(tx) => tx.send(ev).is_ok(),
+        }
     }
 }
 
@@ -68,6 +79,9 @@ pub enum AppEvent {
     /// A plug-in stopped after failing: its id, and the last failure.
     #[cfg(feature = "plugins")]
     PluginStopped(String, String),
+    /// What panel plug-in `.1` published, for load number `.0`.
+    #[cfg(feature = "plugins")]
+    Published(u64, String, popamp_plugins::api::Publish),
     /// Station number `.0` went off: why, or `None` when it was asked to.
     #[cfg(feature = "plugins")]
     BroadcastEnded(u64, Option<String>),
@@ -239,7 +253,7 @@ impl Model {
         let engine = Engine::spawn(config.settings.output_device.clone(), sources.clone(), move |ev| {
             let _ = engine_proxy.send_event(AppEvent::Engine(ev));
         });
-        let mut m = Self::with_engine(paths, config, engine, sources, Events(Some(proxy)));
+        let mut m = Self::with_engine(paths, config, engine, sources, Events::Loop(proxy));
         if m.settings().ml_scan_at_start {
             m.library_rescan(crate::library::Reread::Changed);
         }
@@ -250,7 +264,7 @@ impl Model {
     /// A model with no audio device and no event loop, for drawing the
     /// windows offline (`--render`).
     pub fn headless(paths: Paths, config: Config) -> Model {
-        Self::with_engine(paths, config, Engine::headless(), Arc::default(), Events(None))
+        Self::with_engine(paths, config, Engine::headless(), Arc::default(), Events::Nowhere)
     }
 
     /// A headless model with default settings and its own empty settings
@@ -679,12 +693,14 @@ impl Model {
         }
         let pos = self.engine.position_ms() as i64;
         let len = self.engine.shared().length_ms().map(|l| l as i64).unwrap_or(i64::MAX);
-        self.engine.send(EngineCmd::Seek((pos + delta_ms).clamp(0, len.saturating_sub(500).max(0)) as u64));
+        self.seek_to((pos + delta_ms).clamp(0, len.saturating_sub(500).max(0)) as u64);
     }
 
     pub fn seek_to(&mut self, ms: u64) {
         if self.state() != PlayState::Stopped {
             self.engine.send(EngineCmd::Seek(ms));
+            #[cfg(feature = "plugins")]
+            self.tell_panels_seek(ms);
         }
     }
 
@@ -753,6 +769,10 @@ impl Model {
             }
             EngineEvent::StreamTitle { title, .. } => {
                 self.status.stream_title = Some(title);
+                #[cfg(feature = "plugins")]
+                if let Some(id) = self.status.playing_id {
+                    self.tell_panels(id);
+                }
             }
             EngineEvent::Listened { id } => self.listened(id),
         }
@@ -781,7 +801,10 @@ impl Model {
             self.history.record(&self.paths.history_file(), played);
         }
         #[cfg(feature = "plugins")]
-        self.tell_station(id);
+        {
+            self.tell_station(id);
+            self.tell_panels(id);
+        }
         if autoload {
             if let Some(name) = file_name {
                 if let Some(p) = self.eq_auto.iter().find(|p| p.name.eq_ignore_ascii_case(&name)).cloned() {
