@@ -1466,7 +1466,9 @@ mod tests {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/popamp-plugins/tests/fixtures");
         let dir = m.paths.plugins_dir().join("test-panel");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::copy(fixtures.join("test-panel/plugin.toml"), dir.join("plugin.toml")).unwrap();
+        for f in ["plugin.toml", "panel.toml"] {
+            std::fs::copy(fixtures.join("test-panel").join(f), dir.join(f)).unwrap();
+        }
         std::fs::copy(fixtures.join("test/plugin.wasm"), dir.join("plugin.wasm")).unwrap();
         m.config.set_plugin_grant("test-panel", &grant_of(&std::fs::read_to_string(dir.join("plugin.toml")).unwrap()));
         let list = installed::load_all(&m.paths.plugins_dirs(), &m.config.plugins(), &m.source_context(), &[]);

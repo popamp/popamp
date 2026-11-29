@@ -177,6 +177,64 @@ Arrange windows leaves panels where they are: with five or six plug-in
 panels open there is no good place to decide for each, so the user
 places them.
 
+**Every plug-in window has the skin's frame**, a panel's and a
+visualizer's alike, never the desktop's title bar. The frame is the
+skin's own window for plug-ins, described below; the panel is drawn in
+its `content` element, and the frame's title shows the panel's `title`
+or the visualizer's name.
+
+### The frame for plug-in windows (a change to the skin format)
+
+A skin describes it as one more `[[window]]`:
+
+```toml
+[[window]]
+key = "plugin"               # the frame of every plug-in window
+placement = "docked"
+
+[window.normal]
+size = [125, 58]             # the smallest frame
+resize_step = [25, 29]
+
+[[window.normal.element]]
+type = "content"             # where the panel or the visualizer goes
+edges = [12, 20, "end-20", "end-38"]
+
+[[window.normal.element]]
+type = "text"
+rect = ...
+text = "window-title"        # the panel's title or the visualizer's name
+
+[[window.normal.element]]
+type = "button"
+click = "close-window"       # closes this window
+...
+```
+
+- New for skins: the window key `plugin`, the element type `content`
+  (once, in the normal view), the text `window-title` and the command
+  `close-window`, which closes the window the element is in. A skin
+  with them sets `min_popamp` to the release that brings them.
+- **A skin without it** gets one made of its playlist's frame, as it
+  gets a library: the playlist's corners, sides and bottom without its
+  buttons, the title in the middle of the top, the close button. So a
+  classic skin and every vector skin out today frame plug-in windows
+  with nothing added.
+- **A panel's `size`** is the size of its content. The frame grows
+  around it; a resizable frame resizes the panel in the panel's
+  `resize_step` (the frame's own step when the panel has none). A
+  `drag` in a panel is no longer needed, since the frame's title moves
+  it, but it is still allowed.
+- **A visualizer** draws in the `content` rectangle and the player
+  draws the frame around it: the visualizer's GPU thread gets the frame
+  as a picture with a hole where the content is, and draws it over its
+  scene (in `popamp-visual`). Full screen (F, a double click) shows the
+  scene without the frame. A visualizer window docks like a panel.
+- Under Wayland a framed plug-in window is a part of the main window,
+  as the equalizer and the playlist are; a visualizer's GPU surface is
+  then a subsurface. This is to be tried before it is built, on KDE,
+  GNOME and COSMIC.
+
 **Text size.** The player has a text size of its own, in Preferences,
 for the playlist and the library (users have asked for it; it may come
 before panels do). Each plug-in whose panel has text (a `text` or
@@ -236,6 +294,23 @@ The plug-in publishes lines as a list:
 What is lit is decided by the times the plug-in gave. A plug-in that
 wants other rules (a line lit early for a fast reader, say) gives other
 times. It does not light lines by itself.
+
+**What a panel file has for now.** The player reads these keys and
+refuses any other, saying which file and line:
+
+- `size = [w, h]`, from 1 to 4000, and `resize_step = [w, h]` for a
+  panel that can be resized (its smallest size is then `size`);
+- `[words]` with `texts`, `flags`, `values`, `lines` and `commands`:
+  names of lower-case letters, digits and dashes, each declared once;
+- elements of type `drag`, `text` (`text`, `align`), `button` (`label`,
+  `click`), `lines` (`lines`, `align`, `follow`) and `resize` (only in a
+  resizable panel), each with `rect` or `edges` and a `tip`.
+
+`text` and `click` take a word of the player's (`title`, `play`) or a
+declared one of the plug-in's. `popamp_publish` refuses a word not in
+`[words]`, or one under another kind, and a plug-in without a panel
+publishes nothing. Pictures, sliders and toggles come with the broadcast
+desk (step 4).
 
 ## Kinds
 
@@ -351,13 +426,19 @@ nor the skins' extra windows.
    plug-in, as the other kinds are. API 1.3 in `popamp-plugin-api`, on
    its `events` branch until released. Built on `broadcast-kind`, which
    has the plug-in folders and the state.
-2. **The panel window**: `panel.toml` checked as strictly as a skin,
-   a panel without pictures drawn in the skin's colours, the `lines`,
-   `text` and `button` elements, `popamp_publish`, `on_command`,
-   docking, and the text size (the playlist's and the library's with it).
-3. **The lyrics plug-in**, `plugin-lyrics`, as its own repository like
+2. **The panel window**: `panel.toml` checked as strictly as a skin
+   (done), a panel without pictures drawn in the skin's colours, the
+   `lines`, `text` and `button` elements, `popamp_publish`, `on_command`,
+   the skin's frame for plug-in windows (the `plugin` window, and one
+   made of the playlist's frame for skins without it), docking, and the
+   text size (the playlist's and the library's with it).
+3. **The visualizer in the frame**: `popamp-visual` draws the frame over
+   its scene and the scene in the `content` rectangle; the visualizer
+   window docks; full screen without the frame. The default skin and
+   the other skins of ours get a drawn `plugin` window (skins 2.2.0).
+4. **The lyrics plug-in**, `plugin-lyrics`, as its own repository like
    `plugin-spectrum`.
-4. The broadcast desk on the same panels (`knob`, `meter`, `label` from
+5. The broadcast desk on the same panels (`knob`, `meter`, `label` from
    the broadcast plan), and restyling by `id` with skins 2.0.
 
 ## Decided (2026-11-29)
@@ -371,6 +452,9 @@ nor the skins' extra windows.
 - **Text size**: one for the player (the playlist and the library),
   and one for each plug-in whose panel has text, in that plug-in's
   settings, with "Follow the player's text size" on by default.
+- **Every plug-in window has the skin's frame** (added 2026-11-29), a
+  visualizer's too: the skin format gets a `plugin` window, and a skin
+  without one gets it from its playlist's frame.
 - **API 1.3**, keeping every 1.x plug-in working. It comes with the next
   player release, so that the new parts are tested in a release before
   skins 2.0.

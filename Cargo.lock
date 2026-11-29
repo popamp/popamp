@@ -3162,6 +3162,7 @@ dependencies = [
  "popamp-audio",
  "popamp-core",
  "popamp-plugin-api",
+ "popamp-skin",
  "rustls",
  "serde",
  "serde_json",

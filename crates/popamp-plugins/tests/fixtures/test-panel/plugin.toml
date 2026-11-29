@@ -7,3 +7,7 @@ description = "Answers the host's tests with the module of ../test; see tests/te
 
 [events]
 listen = ["track", "state"]
+
+[panel]
+file = "panel.toml"
+title = "Test"

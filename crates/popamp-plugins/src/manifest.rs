@@ -23,6 +23,19 @@ pub struct Manifest {
     pub settings: Vec<Setting>,
     /// What it listens to, each once; only a panel plug-in listens.
     pub events: Vec<Event>,
+    /// Its panel, which only a panel plug-in may have.
+    pub panel: Option<PanelSpec>,
+}
+
+/// `[panel]`: the file of a plug-in's panel and its name.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PanelSpec {
+    /// `panel.toml` in the language of a skin's windows, inside the
+    /// plug-in's folder.
+    pub file: String,
+    /// Its menu item and window name.
+    pub title: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -195,6 +208,7 @@ struct File {
     #[serde(default, rename = "setting")]
     settings: Vec<Setting>,
     events: Option<Events>,
+    panel: Option<PanelSpec>,
     #[serde(default)]
     #[allow(dead_code)] // Checked by `Head`.
     min_popamp: Option<String>,
@@ -237,6 +251,7 @@ impl Manifest {
         check_exec(&f.permissions, &f.settings)?;
         check_settings(&f.settings, api)?;
         let events = check_events(&kind, f.events)?;
+        check_panel(&kind, f.panel.as_ref())?;
         Ok(Manifest {
             id: f.id,
             name: f.name,
@@ -247,6 +262,7 @@ impl Manifest {
             permissions: f.permissions,
             settings: f.settings,
             events,
+            panel: f.panel,
         })
     }
 }
@@ -290,6 +306,23 @@ fn check_reach(kind: &Kind, name: &str, p: &Permissions) -> Result<(), String> {
         Kind::Panel => Ok(()),
         _ if *p != Permissions::default() => Err(format!("a {name} plug-in may not run programs, reach the network or read files")),
         _ => Ok(()),
+    }
+}
+
+/// A panel belongs to a panel plug-in, in a file inside its folder.
+fn check_panel(kind: &Kind, panel: Option<&PanelSpec>) -> Result<(), String> {
+    let Some(p) = panel else { return Ok(()) };
+    if *kind != Kind::Panel {
+        return Err("only a panel plug-in has a [panel] table".into());
+    }
+    let inside = Path::new(&p.file).components().all(|c| matches!(c, std::path::Component::Normal(_)));
+    if p.file.is_empty() || !inside {
+        return Err(format!("the panel's file {:?} is not a path inside the plug-in's folder", p.file));
+    }
+    let title = p.title.trim().chars().count();
+    match (1..=40).contains(&title) && !p.title.contains('\n') {
+        true => Ok(()),
+        false => Err("the panel's title is one line of 1 to 40 characters".into()),
     }
 }
 
@@ -739,6 +772,10 @@ kind = "panel"
 [events]
 listen = ["track", "seek"]
 
+[panel]
+file = "panel/panel.toml"
+title = "Lyrics"
+
 [permissions]
 net = ["lrclib.net"]
 "#;
@@ -755,6 +792,20 @@ net = ["lrclib.net"]
         assert_eq!(m.events, [Event::Track, Event::Seek]);
         assert!(lyrics(("[events]\nlisten = [\"track\", \"seek\"]", "")).unwrap().events.is_empty(), "it may listen to nothing");
         assert!(lyrics(("[permissions]", "[permissions]\nfiles = \"read\"")).is_ok());
+    }
+
+    #[test]
+    fn a_panel_is_a_file_inside_the_folder_with_a_short_title_of_a_panel_plugin() {
+        let spec = Manifest::parse(LYRICS).unwrap().panel.unwrap();
+        assert_eq!((spec.file.as_str(), spec.title.as_str()), ("panel/panel.toml", "Lyrics"));
+        let outside = "the panel's file \"../panel.toml\" is not a path inside the plug-in's folder";
+        assert_eq!(lyrics(("file = \"panel/panel.toml\"", "file = \"../panel.toml\"")).unwrap_err(), outside);
+        assert!(lyrics(("file = \"panel/panel.toml\"", "file = \"/etc/panel.toml\"")).is_err());
+        let title = "the panel's title is one line of 1 to 40 characters";
+        assert_eq!(lyrics(("title = \"Lyrics\"", "title = \" \"")).unwrap_err(), title);
+        assert!(lyrics(("[panel]\nfile = \"panel/panel.toml\"\ntitle = \"Lyrics\"", "")).unwrap().panel.is_none(), "events alone");
+        let radio = RADIO.to_string() + "\n[panel]\nfile = \"p.toml\"\ntitle = \"P\"\n";
+        assert_eq!(Manifest::parse(&radio).unwrap_err(), "only a panel plug-in has a [panel] table");
     }
 
     #[test]

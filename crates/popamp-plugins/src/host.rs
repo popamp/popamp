@@ -11,7 +11,7 @@ use crate::command::{self, Command, Vars};
 use crate::events::{self, Called, Failed, Listener, Sink};
 use crate::files::{Closed, Folders};
 use crate::journal::Journal;
-use crate::manifest::{Kind, Manifest, SourceSpec, MODULE};
+use crate::manifest::{Kind, Manifest, PanelSpec, SourceSpec, MODULE};
 use crate::net::Network;
 use crate::stream::Streams;
 use extism::{CompiledPlugin, CurrentPlugin, Function, Pool, PoolBuilder, UserData, Val, PTR};
@@ -26,6 +26,7 @@ use popamp_plugin_api::{
     bytes_of, calls, config, host, samples_of, Done, ExecOutput, ExecRequest, Feed, FileInfo, Format, HttpRequest, Play, Publish, Range,
     ReadRequest, SetTimer, Stream, StreamOpen, Tags, Timer, Track, Version, STATE_MAX, VERSION,
 };
+use popamp_skin::panel::{Panel, Words};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use std::cell::RefCell;
@@ -71,6 +72,8 @@ pub struct Plugin {
     /// The failure that stopped it.
     why: Mutex<Option<String>>,
     notice: OnceLock<StopNotice>,
+    /// The panel of a panel plug-in that has one.
+    panel: Option<Arc<Panel>>,
 }
 
 /// What the user decided about a plug-in, past what its manifest asks.
@@ -176,6 +179,8 @@ impl Plugin {
             Kind::Panel => call_time,
         };
         let wasm = std::fs::read(dir.join(MODULE)).map_err(|e| format!("{MODULE}: {e}"))?;
+        let panel = manifest.panel.as_ref().map(|spec| load_panel(dir, spec)).transpose()?.map(Arc::new);
+        let words = panel.as_ref().map(|p| p.words.clone());
         let settings = settings_of(&manifest, values);
         let programs = Arc::new(Programs::new(&manifest, &settings, &cx.proxy, access.journal.clone()));
         let network = Network::new(&access.hosts, &cx.proxy, access.journal.clone());
@@ -212,7 +217,10 @@ impl Plugin {
                 Function::new(host::STATE_GET, [], [PTR], UserData::new(access.state.clone()), state_get),
                 Function::new(host::STATE_SET, [PTR], [], UserData::new(access.state), state_set),
                 Function::new(host::OFF_AIR, [PTR], [], UserData::new(matches!(manifest.kind, Kind::Broadcast)), off_air),
-                event_function(host::PUBLISH, |p: Publish, r| p.check().map(|()| r.called.published.get_or_insert_default().merge(p))),
+                event_function(host::PUBLISH, move |p: Publish, r| {
+                    check_words(&p, words.as_ref())?;
+                    p.check().map(|()| r.called.published.get_or_insert_default().merge(p))
+                }),
                 event_function(host::TIMER, set_timer),
                 event_function(host::CANCEL_TIMER, |t: Timer, r| {
                     r.called.timers.push((t.id, None));
@@ -233,6 +241,7 @@ impl Plugin {
             off: AtomicBool::new(false),
             why: Mutex::new(None),
             notice: OnceLock::new(),
+            panel,
         };
         let api: Version = plugin.call(calls::API_VERSION, &())?;
         if !VERSION.loads(api) {
@@ -244,6 +253,11 @@ impl Plugin {
 
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
+    }
+
+    /// Its panel, checked when it was loaded.
+    pub fn panel(&self) -> Option<&Arc<Panel>> {
+        self.panel.as_ref()
     }
 
     /// True when it failed too often and waits for the user to turn it on.
@@ -734,6 +748,37 @@ fn event_function<I: DeserializeOwned>(
     })
 }
 
+/// The largest panel file.
+const PANEL_MAX: u64 = 256 << 10;
+
+/// Reads and checks the panel of `spec` in the plug-in's folder `dir`.
+fn load_panel(dir: &Path, spec: &PanelSpec) -> Result<Panel, String> {
+    let mut text = String::new();
+    let file = std::fs::File::open(dir.join(&spec.file)).map_err(|e| format!("{}: {e}", spec.file))?;
+    std::io::Read::read_to_string(&mut std::io::Read::take(file, PANEL_MAX + 1), &mut text).map_err(|e| format!("{}: {e}", spec.file))?;
+    if text.len() as u64 > PANEL_MAX {
+        return Err(format!("{}: larger than {} KiB", spec.file, PANEL_MAX >> 10));
+    }
+    popamp_skin::panel::parse(&spec.file, &text)
+}
+
+/// Each word published is one the panel declared, of its kind.
+fn check_words(p: &Publish, words: Option<&Words>) -> Result<(), String> {
+    let Some(words) = words else { return Err("this plug-in has no panel to show it".into()) };
+    let lists = [
+        ("text", p.texts.keys().collect::<Vec<_>>(), &words.texts),
+        ("flag", p.flags.keys().collect(), &words.flags),
+        ("value", p.values.keys().collect(), &words.values),
+        ("lines", p.lines.keys().collect(), &words.lines),
+    ];
+    for (what, published, declared) in lists {
+        if let Some(word) = published.into_iter().find(|w| !declared.contains(*w)) {
+            return Err(format!("{what} {word:?} is not among the panel's words"));
+        }
+    }
+    Ok(())
+}
+
 fn set_timer(t: SetTimer, running: &mut Running) -> Result<(), String> {
     if !running.timed {
         return Err(format!("a plug-in sets timers only with an {} export", calls::ON_TIMER));
@@ -1207,6 +1252,11 @@ default = "ffmpeg"
 
     /// The test panel, its manifest changed by `change` when given.
     fn test_panel(change: Option<(&str, &str)>) -> Result<Arc<Plugin>, String> {
+        test_panel_with(change, None)
+    }
+
+    /// The test panel, its manifest and its panel file changed when asked.
+    fn test_panel_with(change: Option<(&str, &str)>, panel: Option<(&str, &str)>) -> Result<Arc<Plugin>, String> {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1218,6 +1268,12 @@ default = "ffmpeg"
             manifest = manifest.replacen(from, to, 1);
         }
         std::fs::write(dir.join("plugin.toml"), manifest).unwrap();
+        let mut words = std::fs::read_to_string(fixtures.join("test-panel/panel.toml")).unwrap();
+        if let Some((from, to)) = panel {
+            assert!(words.contains(from), "{from}");
+            words = words.replacen(from, to, 1);
+        }
+        std::fs::write(dir.join("panel.toml"), words).unwrap();
         std::fs::copy(fixtures.join("test/plugin.wasm"), dir.join("plugin.wasm")).unwrap();
         Plugin::load(&dir, &HashMap::new(), &Context::default(), Access::default()).map(Arc::new)
     }
@@ -1256,6 +1312,20 @@ default = "ffmpeg"
         assert_eq!(shown(&rx), pair("title", "B #2 at none"));
         listener.state(popamp_plugin_api::PlayState::Paused);
         assert_eq!(shown(&rx), pair("state", "Paused"));
+    }
+
+    #[test]
+    fn a_panel_publishes_only_its_words_and_a_wrong_panel_file_is_refused_on_load() {
+        let p = test_panel_with(None, Some(("values = [\"v\"]", ""))).unwrap();
+        let (listener, rx) = listening(&p);
+        shown(&rx);
+        listener.track(titled(1, "bad"));
+        assert_eq!(shown(&rx), pair("refused", "value \"v\" is not among the panel's words"));
+        assert_eq!(p.panel().unwrap().size, (200, 100));
+        let wrong = test_panel_with(None, Some(("text = \"plugin:title\"", "text = \"plugin:titel\""))).unwrap_err();
+        assert!(wrong.starts_with("panel.toml, line 8: `plugin:titel` is not declared"), "{wrong}");
+        let missing = test_panel(Some(("file = \"panel.toml\"", "file = \"gone.toml\""))).unwrap_err();
+        assert!(missing.starts_with("gone.toml: "), "{missing}");
     }
 
     #[test]

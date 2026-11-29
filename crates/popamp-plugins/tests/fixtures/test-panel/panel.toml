@@ -1,0 +1,11 @@
+# The words the test plug-in publishes; see tests/test-plugin.
+size = [200, 100]
+
+[words]
+texts = ["loaded", "title", "state", "timer", "refused"]
+values = ["v"]
+
+[[element]]
+type = "text"
+rect = [0, 0, 200, 12]
+text = "plugin:title"

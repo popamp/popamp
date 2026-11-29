@@ -359,7 +359,7 @@ fn rising() -> N<FrameMap> {
 
 /// An edge: a number counts from the window's start, `"end-20"` from its
 /// end, `"center+5"` from its middle.
-struct PosFile(Pos);
+pub(crate) struct PosFile(pub(crate) Pos);
 
 impl<'de> Deserialize<'de> for PosFile {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
@@ -756,7 +756,12 @@ fn show(f: &ElementFile) -> Result<Cond, String> {
 }
 
 fn place(f: &ElementFile) -> Result<Place, String> {
-    match (f.rect, &f.edges) {
+    place_of(f.rect, f.edges.as_ref())
+}
+
+/// Where an element is, from its `rect` or its `edges`.
+pub(crate) fn place_of(rect: Option<[i32; 4]>, edges: Option<&[PosFile; 4]>) -> Result<Place, String> {
+    match (rect, edges) {
         (Some([x, y, w, h]), None) if w >= 0 && h >= 0 => Ok(Place::fixed(x, y, w, h)),
         (Some(_), None) => Err("`rect` is x, y, width, height; width and height cannot be negative".into()),
         (None, Some([l, t, r, b])) => Ok(Place { left: l.0, top: t.0, right: r.0, bottom: b.0 }),

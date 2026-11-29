@@ -7,6 +7,7 @@ mod colors;
 pub mod cursors;
 pub mod layout;
 mod names;
+pub mod panel;
 pub mod sprites;
 pub mod svg;
 pub mod textcfg;

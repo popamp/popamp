@@ -14,6 +14,7 @@ extism.workspace = true
 log.workspace = true
 popamp-audio.workspace = true
 popamp-core.workspace = true
+popamp-skin.workspace = true
 serde_json.workspace = true
 popamp-plugin-api.workspace = true
 serde.workspace = true
