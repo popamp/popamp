@@ -3,6 +3,7 @@
 
 pub mod broadcast;
 pub mod command;
+pub mod events;
 pub mod files;
 pub mod host;
 pub mod installed;

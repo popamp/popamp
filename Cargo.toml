@@ -21,7 +21,7 @@ homepage = "https://github.com/popamp/popamp"
 popamp-core = { path = "crates/popamp-core" }
 popamp-audio = { path = "crates/popamp-audio" }
 popamp-skin = { path = "crates/popamp-skin" }
-popamp-plugin-api = { git = "https://github.com/popamp/popamp-plugin-api", branch = "main" }
+popamp-plugin-api = { git = "https://github.com/popamp/popamp-plugin-api", branch = "events" }
 popamp-plugins = { path = "crates/popamp-plugins" }
 # Popamp's default skin, a repository of its own so it can be forked alone.
 popamp-skin-default = { git = "https://github.com/popamp/popamp-skin-default", branch = "main" }

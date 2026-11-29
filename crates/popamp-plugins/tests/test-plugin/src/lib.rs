@@ -2,7 +2,9 @@
 //! the path of a location under `https://test.invalid/` says what to do,
 //! a dsp with `fixtures/test-dsp`, where its `mode` setting does, a
 //! visual with `fixtures/test-visual`, a decoder with
-//! `fixtures/test-decoder` and a broadcast with `fixtures/test-broadcast`.
+//! `fixtures/test-decoder`, a broadcast with `fixtures/test-broadcast`
+//! and a panel with `fixtures/test-panel`, where a track's title says
+//! what to do.
 
 use extism_pdk::*;
 use popamp_plugin_api::{
@@ -27,6 +29,8 @@ extern "ExtismHost" {
     fn popamp_stream_close(handle: Json<u32>);
     fn popamp_state_set(value: String);
     fn popamp_off_air(why: String);
+    fn popamp_publish(p: Json<popamp_plugin_api::Publish>) -> Json<popamp_plugin_api::Done>;
+    fn popamp_timer(t: Json<popamp_plugin_api::SetTimer>) -> Json<popamp_plugin_api::Done>;
 }
 
 fn path(location: &str) -> &str {
@@ -312,3 +316,67 @@ pub fn relay(address: String) -> FnResult<String> {
     unsafe { popamp_stream_close(Json(h))? };
     Ok(String::from_utf8_lossy(&got).into_owned())
 }
+
+/// Tracks this instance heard: what it keeps in its memory between events.
+static HEARD: AtomicU32 = AtomicU32::new(0);
+
+fn publish(p: popamp_plugin_api::Publish) -> Result<popamp_plugin_api::Done, Error> {
+    Ok(unsafe { popamp_publish(Json(p))? }.0)
+}
+
+fn says(word: &str, text: &str) -> popamp_plugin_api::Publish {
+    popamp_plugin_api::Publish::default().text(word, text)
+}
+
+#[plugin_fn]
+pub fn on_load(_: String) -> FnResult<()> {
+    publish(says("loaded", &HEARD.load(Ordering::Relaxed).to_string()))?;
+    Ok(())
+}
+
+/// The title says what to do: `crash`, `refuse` (an error of its own after
+/// publishing), `bad` (a value out of range, then what the refusal said),
+/// `timer` (one in 100 ms) or `short` (one too short); any other is
+/// published with the count of tracks heard.
+#[plugin_fn]
+pub fn on_track(Json(t): Json<popamp_plugin_api::NowPlaying>) -> FnResult<()> {
+    let heard = HEARD.fetch_add(1, Ordering::Relaxed) + 1;
+    let title = t.title.unwrap_or_default();
+    let timer = |ms| popamp_plugin_api::SetTimer { id: "t".into(), when: popamp_plugin_api::When::After(ms) };
+    match title.as_str() {
+        "crash" => panic!("a bug in the plug-in"),
+        "refuse" => {
+            publish(says("title", "not found"))?;
+            Err(WithReturnCode::new(Error::msg("no lyrics found"), 1))
+        }
+        "bad" => {
+            let refused = publish(popamp_plugin_api::Publish::default().value("v", 2.0))?;
+            publish(says("refused", &refused.error.unwrap_or_default()))?;
+            Ok(())
+        }
+        "timer" | "short" => {
+            let done = unsafe { popamp_timer(Json(timer(if title == "timer" { 100 } else { 10 })))? }.0;
+            publish(says("timer", &done.error.unwrap_or_else(|| "set".into())))?;
+            Ok(())
+        }
+        _ => {
+            let location = t.location.unwrap_or_else(|| "none".into());
+            publish(says("title", &format!("{title} #{heard} at {location}")))?;
+            Ok(())
+        }
+    }
+}
+
+#[plugin_fn]
+pub fn on_state(Json(s): Json<popamp_plugin_api::StateChange>) -> FnResult<()> {
+    publish(says("state", &format!("{:?}", s.state)))?;
+    Ok(())
+}
+
+#[plugin_fn]
+pub fn on_timer(Json(t): Json<popamp_plugin_api::Timer>) -> FnResult<()> {
+    publish(says("timer", &format!("rang {}", t.id)))?;
+    Ok(())
+}
+
+// No on_seek: a manifest that listens to seeks is refused.

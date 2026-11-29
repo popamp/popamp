@@ -4,7 +4,7 @@
 
 use crate::command::Command;
 use crate::net::NetEntry;
-use popamp_plugin_api::{Version, VERSION};
+use popamp_plugin_api::{Event, Version, VERSION};
 use serde::Deserialize;
 use std::path::Path;
 
@@ -21,6 +21,8 @@ pub struct Manifest {
     pub kind: Kind,
     pub permissions: Permissions,
     pub settings: Vec<Setting>,
+    /// What it listens to, each once; only a panel plug-in listens.
+    pub events: Vec<Event>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -38,6 +40,9 @@ pub enum Kind {
     /// Sends what the player plays to a server, such as a radio station.
     /// It may reach the network but not run programs or read files.
     Broadcast,
+    /// Listens to the player and shows what it finds in a panel the player
+    /// draws. It may reach the network and read files, not run programs.
+    Panel,
 }
 
 /// The files a decoder plays.
@@ -53,6 +58,15 @@ const DECODER_API: Version = Version { major: 1, minor: 1 };
 /// The first with broadcast plug-ins, settings on tabs and the setting
 /// types after `path` and `text`.
 const BROADCAST_API: Version = Version { major: 1, minor: 2 };
+/// The first with panel plug-ins and their events.
+const PANEL_API: Version = Version { major: 1, minor: 3 };
+
+/// `[events]`: what a plug-in listens to.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Events {
+    listen: Vec<Event>,
+}
 
 /// Which locations a source takes, so the player can tell without
 /// calling the plug-in.
@@ -180,6 +194,7 @@ struct File {
     permissions: Permissions,
     #[serde(default, rename = "setting")]
     settings: Vec<Setting>,
+    events: Option<Events>,
     #[serde(default)]
     #[allow(dead_code)] // Checked by `Head`.
     min_popamp: Option<String>,
@@ -221,6 +236,7 @@ impl Manifest {
         f.permissions.stream.iter().filter(|a| *a != "*").try_for_each(|a| NetEntry::parse(a).map(|_| ()))?;
         check_exec(&f.permissions, &f.settings)?;
         check_settings(&f.settings, api)?;
+        let events = check_events(&kind, f.events)?;
         Ok(Manifest {
             id: f.id,
             name: f.name,
@@ -230,6 +246,7 @@ impl Manifest {
             kind,
             permissions: f.permissions,
             settings: f.settings,
+            events,
         })
     }
 }
@@ -252,6 +269,7 @@ fn check_kind_api(kind: &Kind, api: Version) -> Result<(), String> {
     let (needed, what) = match kind {
         Kind::Decoder(_) => (DECODER_API, "a decoder"),
         Kind::Broadcast => (BROADCAST_API, "a broadcast plug-in"),
+        Kind::Panel => (PANEL_API, "a panel plug-in"),
         _ => return Ok(()),
     };
     match api.loads(needed) {
@@ -268,9 +286,27 @@ fn check_reach(kind: &Kind, name: &str, p: &Permissions) -> Result<(), String> {
         Kind::Source(_) => Ok(()),
         Kind::Broadcast if !p.exec.is_empty() || p.files.is_some() => Err("a broadcast plug-in may not run programs or read files".into()),
         Kind::Broadcast => Ok(()),
+        Kind::Panel if !p.exec.is_empty() || !p.stream.is_empty() => Err("a panel plug-in may not run programs or stream".into()),
+        Kind::Panel => Ok(()),
         _ if *p != Permissions::default() => Err(format!("a {name} plug-in may not run programs, reach the network or read files")),
         _ => Ok(()),
     }
+}
+
+/// The events of `[events]`, each once; a panel plug-in alone has them.
+fn check_events(kind: &Kind, events: Option<Events>) -> Result<Vec<Event>, String> {
+    let Some(Events { listen }) = events else { return Ok(Vec::new()) };
+    if *kind != Kind::Panel {
+        return Err("only a panel plug-in has an [events] table".into());
+    }
+    let mut seen = Vec::with_capacity(listen.len());
+    for event in listen {
+        if seen.contains(&event) {
+            return Err(format!("[events] listens to {event:?} twice"));
+        }
+        seen.push(event);
+    }
+    Ok(seen)
 }
 
 fn check_id(id: &str) -> Result<(), String> {
@@ -291,14 +327,17 @@ fn check_api(api: &str) -> Result<Version, String> {
 fn kind_of(kind: &str, source: Option<SourceSpec>, decoder: Option<DecoderSpec>) -> Result<Kind, String> {
     let extra = |table: &str| Err(format!("a {kind} plug-in has no [{table}] table"));
     match kind {
-        "source" | "dsp" | "visual" | "broadcast" if decoder.is_some() => extra("decoder"),
-        "decoder" | "dsp" | "visual" | "broadcast" if source.is_some() => extra("source"),
+        "source" | "dsp" | "visual" | "broadcast" | "panel" if decoder.is_some() => extra("decoder"),
+        "decoder" | "dsp" | "visual" | "broadcast" | "panel" if source.is_some() => extra("source"),
         "source" => Ok(Kind::Source(check_hosts(source.ok_or("a source needs a [source] table with its hosts")?)?)),
         "decoder" => Ok(Kind::Decoder(check_extensions(decoder.ok_or("a decoder needs a [decoder] table with its extensions")?)?)),
         "dsp" => Ok(Kind::Dsp),
         "visual" => Ok(Kind::Visual),
         "broadcast" => Ok(Kind::Broadcast),
-        other => Err(format!("unknown kind {other:?}; this Popamp knows \"source\", \"dsp\", \"visual\", \"decoder\" and \"broadcast\"")),
+        "panel" => Ok(Kind::Panel),
+        other => Err(format!(
+            "unknown kind {other:?}; this Popamp knows \"source\", \"dsp\", \"visual\", \"decoder\", \"broadcast\" and \"panel\""
+        )),
     }
 }
 
@@ -525,7 +564,7 @@ min_popamp = \"{}\"",
             (("id = \"youtube\"", "id = \"You Tube\""), "id \"You Tube\" must be [a-z0-9-]"),
             (
                 ("kind = \"source\"", "kind = \"vis\""),
-                "unknown kind \"vis\"; this Popamp knows \"source\", \"dsp\", \"visual\", \"decoder\" and \"broadcast\"",
+                "unknown kind \"vis\"; this Popamp knows \"source\", \"dsp\", \"visual\", \"decoder\", \"broadcast\" and \"panel\"",
             ),
             (("[source]", "[other]"), "unknown field"),
             (("program = \"yt-dlp\"", "program = \"/usr/bin/yt-dlp\""), "must be a program name, not a path"),
@@ -688,6 +727,52 @@ tab = "Server"
         }
         let source = YOUTUBE.replace("[[permissions.exec]]", "[permissions]\nstream = [\"*\"]\n\n[[permissions.exec]]");
         assert_eq!(Manifest::parse(&source).unwrap_err(), "only a broadcast plug-in may stream");
+    }
+
+    const LYRICS: &str = r#"
+id = "lyrics"
+name = "Lyrics"
+version = "1.0.0"
+api = "1.3"
+kind = "panel"
+
+[events]
+listen = ["track", "seek"]
+
+[permissions]
+net = ["lrclib.net"]
+"#;
+
+    fn lyrics(change: (&str, &str)) -> Result<Manifest, String> {
+        assert!(LYRICS.contains(change.0), "{}", change.0);
+        Manifest::parse(&LYRICS.replacen(change.0, change.1, 1))
+    }
+
+    #[test]
+    fn reads_a_panel_manifest_with_the_events_it_listens_to() {
+        let m = Manifest::parse(LYRICS).unwrap();
+        assert_eq!(m.kind, Kind::Panel);
+        assert_eq!(m.events, [Event::Track, Event::Seek]);
+        assert!(lyrics(("[events]\nlisten = [\"track\", \"seek\"]", "")).unwrap().events.is_empty(), "it may listen to nothing");
+        assert!(lyrics(("[permissions]", "[permissions]\nfiles = \"read\"")).is_ok());
+    }
+
+    #[test]
+    fn a_panel_plugin_needs_api_1_3_and_may_not_run_programs_or_stream() {
+        assert_eq!(lyrics(("api = \"1.3\"", "api = \"1.2\"")).unwrap_err(), "a panel plug-in needs plug-in API 1.3, this one says 1.2");
+        let may_not = "a panel plug-in may not run programs or stream";
+        assert_eq!(lyrics(("[permissions]", "[permissions]\nstream = [\"*\"]")).unwrap_err(), may_not);
+        let exec = "[[permissions.exec]]\nid = \"a\"\nprogram = \"echo\"\nargs = []\n[permissions]";
+        assert_eq!(lyrics(("[permissions]", exec)).unwrap_err(), may_not);
+    }
+
+    #[test]
+    fn events_are_known_and_each_listened_to_once_by_a_panel_alone() {
+        assert_eq!(lyrics(("\"seek\"]", "\"track\"]")).unwrap_err(), "[events] listens to Track twice");
+        assert!(lyrics(("\"seek\"]", "\"volume\"]")).unwrap_err().contains("unknown variant `volume`"));
+        assert!(lyrics(("listen =", "hear = []\nlisten =")).is_err());
+        let radio_with_events = RADIO.replacen("[permissions]", "[events]\nlisten = [\"track\"]\n\n[permissions]", 1);
+        assert_eq!(Manifest::parse(&radio_with_events).unwrap_err(), "only a panel plug-in has an [events] table");
     }
 
     #[test]

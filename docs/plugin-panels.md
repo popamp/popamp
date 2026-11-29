@@ -130,8 +130,10 @@ stream, `stream_title` follows the station's ICY title, and an
 - **Limits** are those of a source call: 60 s per call, 64 MiB of
   memory. A call that traps or runs out of time fails, and three
   failures in a row switch the plug-in off until the user presses OK in
-  Preferences. An error the plug-in returns itself ("no lyrics found")
-  is not a failure.
+  Preferences. After a failure the plug-in starts afresh, since its
+  memory may be broken: its timers are gone and `on_load` comes again.
+  An error the plug-in returns itself ("no lyrics found") is not a
+  failure, and what it published before it is shown.
 
 ## Host functions
 
@@ -141,10 +143,16 @@ The ones a plug-in has today stay (`popamp_http`, `popamp_now`, and
 | Function | Input | Does |
 |---|---|---|
 | `popamp_publish` | `{"texts": {…}, "flags": {…}, "values": {…}, "lines": {…}}` | sets the plug-in's words; applied when the call returns |
-| `popamp_timer` | `{"id": "fade", "after_ms": 500}` or `"every_ms"` | sets a timer, at least 100 ms; the same `id` replaces it |
+| `popamp_timer` | `{"id": "fade", "after_ms": 500}` or `"every_ms"` | sets a timer, at least 100 ms; the same `id` replaces it; only with an `on_timer` export |
 | `popamp_cancel_timer` | `{"id": "fade"}` | |
-| `popamp_store_get` / `popamp_store_set` | `{"key": "…"}` / `{"key": "…", "value": "…"}` | a small store of its own, at most 1 MiB in all, kept in the plug-in's settings folder (branch `plugin-folders`); a lyrics cache, say |
 | `popamp_open_panel` | `{}` | opens its panel; only during `on_command`, so a plug-in cannot pop windows up by itself |
+
+The three first answer `{}`, or `{"error": "…"}` when they refuse: an
+error of a host function would trap the plug-in and end its handler.
+
+A cache, of lyrics say, goes in `popamp_state_get` and
+`popamp_state_set` (API 1.2, at most 256 KiB of JSON), not in a store of
+its own.
 
 `popamp_publish` checks each word against those the panel declared
 (`[words]` in `panel.toml`) and each value against its type: a value is
@@ -232,8 +240,10 @@ times. It does not light lines by itself.
 ## Kinds
 
 A plug-in whose only job is a panel with events has the new kind
-`panel`. The other kinds may add `[events]` and `[panel]` too: a
-`broadcast` plug-in gets its desk this way, a `dsp` one its knobs.
+`panel`. It may reach the network and read files, not run programs or
+stream. For now only it has `[events]`; the other kinds get `[events]`
+and `[panel]` when the broadcast desk needs them (a `dsp` plug-in its
+knobs, too).
 
 ## Example: lyrics from LRCLIB
 
@@ -335,9 +345,12 @@ nor the skins' extra windows.
 ## Order of work
 
 1. **Events**, without any window: the plug-in thread, its queue,
-   dropping late results, `on_load`, `on_track`, `on_state`, timers and
-   the store. Tested in `popamp-plugins` with a test plug-in, as the
-   other kinds are. API 1.3 in `popamp-plugin-api`.
+   dropping late results, `on_load`, `on_track`, `on_state`, `on_seek`,
+   timers and `popamp_publish`, checked by its limits (the words of a
+   panel come with step 2). Tested in `popamp-plugins` with a test
+   plug-in, as the other kinds are. API 1.3 in `popamp-plugin-api`, on
+   its `events` branch until released. Built on `broadcast-kind`, which
+   has the plug-in folders and the state.
 2. **The panel window**: `panel.toml` checked as strictly as a skin,
    a panel without pictures drawn in the skin's colours, the `lines`,
    `text` and `button` elements, `popamp_publish`, `on_command`,

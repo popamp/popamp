@@ -8,6 +8,7 @@
 //! opens, see [`Decoding`].
 
 use crate::command::{self, Command, Vars};
+use crate::events::{self, Called, Failed, Listener, Sink};
 use crate::files::{Closed, Folders};
 use crate::journal::Journal;
 use crate::manifest::{Kind, Manifest, SourceSpec, MODULE};
@@ -22,8 +23,8 @@ use popamp_audio::source::{Context, Playback, Source};
 use popamp_core::meta::TrackMeta;
 use popamp_core::plformats::Item;
 use popamp_plugin_api::{
-    bytes_of, calls, config, host, samples_of, ExecOutput, ExecRequest, Feed, FileInfo, Format, HttpRequest, Play, Range, ReadRequest,
-    Stream, StreamOpen, Tags, Track, Version, STATE_MAX, VERSION,
+    bytes_of, calls, config, host, samples_of, Done, ExecOutput, ExecRequest, Feed, FileInfo, Format, HttpRequest, Play, Publish, Range,
+    ReadRequest, SetTimer, Stream, StreamOpen, Tags, Timer, Track, Version, STATE_MAX, VERSION,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -172,6 +173,7 @@ impl Plugin {
             Kind::Decoder(_) => call_time.min(DECODER_CALL_TIME),
             Kind::Dsp | Kind::Visual => call_time.min(DSP_CALL_TIME),
             Kind::Broadcast => call_time.min(BROADCAST_CALL_TIME),
+            Kind::Panel => call_time,
         };
         let wasm = std::fs::read(dir.join(MODULE)).map_err(|e| format!("{MODULE}: {e}"))?;
         let settings = settings_of(&manifest, values);
@@ -210,6 +212,12 @@ impl Plugin {
                 Function::new(host::STATE_GET, [], [PTR], UserData::new(access.state.clone()), state_get),
                 Function::new(host::STATE_SET, [PTR], [], UserData::new(access.state), state_set),
                 Function::new(host::OFF_AIR, [PTR], [], UserData::new(matches!(manifest.kind, Kind::Broadcast)), off_air),
+                event_function(host::PUBLISH, |p: Publish, r| p.check().map(|()| r.called.published.get_or_insert_default().merge(p))),
+                event_function(host::TIMER, set_timer),
+                event_function(host::CANCEL_TIMER, |t: Timer, r| {
+                    r.called.timers.push((t.id, None));
+                    Ok(())
+                }),
             ])
             .compile()
             .map_err(|e| format!("cannot compile {MODULE}: {e}"))?;
@@ -230,6 +238,7 @@ impl Plugin {
         if !VERSION.loads(api) {
             return Err(format!("built for plug-in API {api}, this Popamp has {VERSION}"));
         }
+        plugin.check_handlers()?;
         Ok(plugin)
     }
 
@@ -274,7 +283,7 @@ impl Plugin {
     fn spec(&self) -> Option<&SourceSpec> {
         match &self.manifest.kind {
             Kind::Source(spec) => Some(spec),
-            Kind::Dsp | Kind::Visual | Kind::Decoder(_) | Kind::Broadcast => None,
+            Kind::Dsp | Kind::Visual | Kind::Decoder(_) | Kind::Broadcast | Kind::Panel => None,
         }
     }
 
@@ -294,6 +303,26 @@ impl Plugin {
     pub fn broadcaster(self: &Arc<Self>) -> Result<Broadcaster, String> {
         let instance = extism::Plugin::new_from_compiled(&self.compiled).map_err(|e| format!("{e:#}"))?;
         Ok(Broadcaster { plugin: self.clone(), instance, ended: None })
+    }
+
+    /// A panel plug-in that listens to an event has its handler.
+    fn check_handlers(&self) -> Result<(), String> {
+        if self.manifest.events.is_empty() {
+            return Ok(());
+        }
+        let instance = extism::Plugin::new_from_compiled(&self.compiled).map_err(|e| format!("{e:#}"))?;
+        match self.manifest.events.iter().map(|e| e.export()).find(|export| !instance.function_exists(export)) {
+            Some(export) => Err(format!("it listens to [events] but has no {export} export")),
+            None => Ok(()),
+        }
+    }
+
+    /// Starts a panel plug-in listening on a thread of its own; what it
+    /// publishes goes to `sink`.
+    pub fn listener(self: &Arc<Self>, sink: Sink) -> Result<Listener, String> {
+        let handler = EventHandler::new(self.clone())?;
+        let reads_files = self.manifest.permissions.files.is_some();
+        Listener::start(Box::new(handler), self.manifest.events.clone(), reads_files, sink)
     }
 
     /// Calls `name` with `input` as JSON and reads its JSON answer.
@@ -600,7 +629,123 @@ impl Visual {
     }
 }
 
+/// A panel plug-in as its events' thread runs it. A call that traps or
+/// runs out of time counts as a failure, and the instance is started
+/// afresh, since its memory may be broken.
+struct EventHandler {
+    plugin: Arc<Plugin>,
+    instance: extism::Plugin,
+    cancel: Arc<Mutex<extism::CancelHandle>>,
+}
+
+impl EventHandler {
+    fn new(plugin: Arc<Plugin>) -> Result<EventHandler, String> {
+        let instance = extism::Plugin::new_from_compiled(&plugin.compiled).map_err(|e| format!("{e:#}"))?;
+        let cancel = Arc::new(Mutex::new(instance.cancel_handle()));
+        Ok(EventHandler { plugin, instance, cancel })
+    }
+
+    /// After a crash: a new instance, which the next cancel stops.
+    fn start_afresh(&mut self) -> bool {
+        match extism::Plugin::new_from_compiled(&self.plugin.compiled) {
+            Ok(instance) => {
+                *self.cancel.lock().unwrap_or_else(|e| e.into_inner()) = instance.cancel_handle();
+                self.instance = instance;
+                true
+            }
+            Err(e) => {
+                log::warn!("plug-in {}: cannot start afresh: {e:#}", self.plugin.manifest.id);
+                false
+            }
+        }
+    }
+}
+
+impl events::Handler for EventHandler {
+    fn call(&mut self, export: &str, input: &str) -> Result<Called, Failed> {
+        if self.plugin.is_off() {
+            let why = format!("plug-in {} is off after failing {FAILURES_TO_STOP} times", self.plugin.manifest.id);
+            return Err(Failed { why, fresh: false });
+        }
+        let timed = self.has(calls::ON_TIMER);
+        EVENT.with(|e| *e.borrow_mut() = Some(Running { called: Called::default(), timed }));
+        let answer = self.instance.call::<&str, &[u8]>(export, input).map(|_| ());
+        let called = EVENT.with(|e| e.borrow_mut().take()).map(|r| r.called).unwrap_or_default();
+        // Only an event heard clears the failures, not on_load: a plug-in
+        // that loads afresh and crashes on every track would never stop.
+        let heard = export != calls::ON_LOAD;
+        match answer {
+            Ok(()) => {
+                if heard {
+                    self.plugin.failures.store(0, Ordering::Relaxed);
+                }
+                Ok(called)
+            }
+            Err(e) if is_crash(&format!("{e:#}")) => {
+                let why = e.root_cause().to_string();
+                self.plugin.count_failure(&why);
+                Err(Failed { why, fresh: self.start_afresh() })
+            }
+            // "No lyrics found" is an answer, not a failure: what was
+            // published before it is shown.
+            Err(e) => {
+                log::info!("plug-in {} {export}: {}", self.plugin.manifest.id, e.root_cause());
+                if heard {
+                    self.plugin.failures.store(0, Ordering::Relaxed);
+                }
+                Ok(called)
+            }
+        }
+    }
+
+    fn has(&self, export: &str) -> bool {
+        self.instance.function_exists(export)
+    }
+
+    fn canceller(&self) -> Box<dyn Fn() + Send + Sync> {
+        let cancel = self.cancel.clone();
+        Box::new(move || {
+            let _ = cancel.lock().unwrap_or_else(|e| e.into_inner()).cancel();
+        })
+    }
+}
+
+/// What the event handler running on this thread did so far.
+struct Running {
+    called: Called,
+    /// It exports `on_timer`, so it may set timers.
+    timed: bool,
+}
+
+/// A host function of event handlers: JSON in, [`Done`] out. It changes
+/// what the handler running on this thread did so far, or says why not,
+/// also outside a handler of a panel plug-in. A refusal is an answer, so
+/// the handler may go on.
+fn event_function<I: DeserializeOwned>(
+    name: &str,
+    change: impl Fn(I, &mut Running) -> Result<(), String> + Send + Sync + 'static,
+) -> Function {
+    function(name, move |input: I, _| {
+        let result = EVENT.with(|e| match e.borrow_mut().as_mut() {
+            Some(running) => change(input, running),
+            None => Err("only a panel plug-in's event handler may do this".into()),
+        });
+        Done { error: result.err() }
+    })
+}
+
+fn set_timer(t: SetTimer, running: &mut Running) -> Result<(), String> {
+    if !running.timed {
+        return Err(format!("a plug-in sets timers only with an {} export", calls::ON_TIMER));
+    }
+    events::check_timer(&t)?;
+    running.called.timers.push((t.id, Some(t.when)));
+    Ok(())
+}
+
 thread_local! {
+    /// What the event handler running on this thread published and set.
+    static EVENT: RefCell<Option<Running>> = const { RefCell::new(None) };
     /// The file the decoder called on this thread plays: the call runs on
     /// the caller's thread, so `popamp_input` finds it here.
     static INPUT: RefCell<Option<File>> = const { RefCell::new(None) };
@@ -1058,6 +1203,113 @@ default = "ffmpeg"
         std::fs::copy(fixtures.join("test/plugin.wasm"), dir.join("plugin.wasm")).unwrap();
         let values = HashMap::from([("mode".to_string(), mode.to_string())]);
         Arc::new(Plugin::load(&dir, &values, &Context::default(), Access::default()).unwrap())
+    }
+
+    /// The test panel, its manifest changed by `change` when given.
+    fn test_panel(change: Option<(&str, &str)>) -> Result<Arc<Plugin>, String> {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("popamp-panel-{}-{n}", std::process::id())).join("test-panel");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut manifest = std::fs::read_to_string(fixtures.join("test-panel/plugin.toml")).unwrap();
+        if let Some((from, to)) = change {
+            assert!(manifest.contains(from), "{from}");
+            manifest = manifest.replacen(from, to, 1);
+        }
+        std::fs::write(dir.join("plugin.toml"), manifest).unwrap();
+        std::fs::copy(fixtures.join("test/plugin.wasm"), dir.join("plugin.wasm")).unwrap();
+        Plugin::load(&dir, &HashMap::new(), &Context::default(), Access::default()).map(Arc::new)
+    }
+
+    /// A panel listening, and what it shows, word by word.
+    fn listening(p: &Arc<Plugin>) -> (Listener, std::sync::mpsc::Receiver<(String, String)>) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let sink: Sink = Box::new(move |published: Publish| {
+            for (word, text) in published.texts {
+                let _ = tx.send((word, text));
+            }
+        });
+        (p.listener(sink).unwrap(), rx)
+    }
+
+    fn shown(rx: &std::sync::mpsc::Receiver<(String, String)>) -> (String, String) {
+        rx.recv_timeout(Duration::from_secs(5)).expect("something shown")
+    }
+
+    fn titled(id: u64, title: &str) -> popamp_plugin_api::NowPlaying {
+        popamp_plugin_api::NowPlaying { id, title: Some(title.into()), location: Some("/home/me/a.mp3".into()), ..Default::default() }
+    }
+
+    fn pair(word: &str, text: &str) -> (String, String) {
+        (word.into(), text.into())
+    }
+
+    #[test]
+    fn a_panel_plugin_hears_its_events_and_remembers_between_them() {
+        let p = test_panel(None).unwrap();
+        let (listener, rx) = listening(&p);
+        assert_eq!(shown(&rx), pair("loaded", "0"));
+        listener.track(titled(1, "A"));
+        assert_eq!(shown(&rx), pair("title", "A #1 at none"), "it may not read files, so it does not learn where the track is");
+        listener.track(titled(2, "B"));
+        assert_eq!(shown(&rx), pair("title", "B #2 at none"));
+        listener.state(popamp_plugin_api::PlayState::Paused);
+        assert_eq!(shown(&rx), pair("state", "Paused"));
+    }
+
+    #[test]
+    fn a_panel_that_listens_without_its_handler_is_refused() {
+        let deaf = test_panel(Some(("\"state\"]", "\"state\", \"seek\"]"))).unwrap_err();
+        assert_eq!(deaf, "it listens to [events] but has no on_seek export");
+    }
+
+    #[test]
+    fn a_crashing_handler_counts_and_the_plugin_starts_afresh() {
+        let p = test_panel(None).unwrap();
+        let (listener, rx) = listening(&p);
+        assert_eq!(shown(&rx), pair("loaded", "0"));
+        listener.track(titled(1, "A"));
+        assert_eq!(shown(&rx), pair("title", "A #1 at none"));
+        listener.track(titled(2, "crash"));
+        assert_eq!(shown(&rx), pair("loaded", "0"), "loaded again, its memory new");
+        assert_eq!(p.failures.load(Ordering::Relaxed), 1);
+        listener.track(titled(3, "C"));
+        assert_eq!(shown(&rx), pair("title", "C #1 at none"));
+        assert_eq!(p.failures.load(Ordering::Relaxed), 0);
+        for id in 4..7 {
+            listener.track(titled(id, "crash"));
+            if id < 6 {
+                assert_eq!(shown(&rx), pair("loaded", "0"));
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(p.is_off(), "loading afresh between crashes does not clear them");
+    }
+
+    #[test]
+    fn an_error_of_its_own_is_no_failure_and_a_refused_publish_is_an_answer() {
+        let p = test_panel(None).unwrap();
+        let (listener, rx) = listening(&p);
+        shown(&rx);
+        listener.track(titled(1, "refuse"));
+        assert_eq!(shown(&rx), pair("title", "not found"), "what it published before its error shows");
+        listener.track(titled(2, "bad"));
+        let (word, why) = shown(&rx);
+        assert_eq!((word.as_str(), why.contains("value \"v\" is not from 0.0 to 1.0")), ("refused", true), "{why}");
+        assert_eq!(p.failures.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn a_panel_plugin_sets_timers_of_at_least_the_shortest() {
+        let p = test_panel(None).unwrap();
+        let (listener, rx) = listening(&p);
+        shown(&rx);
+        listener.track(titled(1, "timer"));
+        assert_eq!(shown(&rx), pair("timer", "set"));
+        assert_eq!(shown(&rx), pair("timer", "rang t"));
+        listener.track(titled(2, "short"));
+        assert_eq!(shown(&rx), pair("timer", "timer \"t\" is shorter than 100 ms"));
     }
 
     #[test]
