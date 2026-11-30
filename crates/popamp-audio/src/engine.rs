@@ -8,6 +8,7 @@ use crate::decoder::{AudioSource, Decoder, Status, StreamInfo};
 use crate::dsp::{balance_gains, db_to_gain, volume_gain, Effect, Effects, EqSettings, Equalizer};
 use crate::output::{self, Pcm};
 use crate::pipe::PipeSource;
+use crate::prefetch::{Link, LinkState};
 use crate::source::{Context, Playback, Sources};
 use crate::stream::{self, StreamHeaders, TitleSlot};
 use crate::tap::Tap;
@@ -162,6 +163,9 @@ pub struct Shared {
     played_frames: AtomicU64,
     /// Seeks the worker has made.
     seeks: AtomicU64,
+    /// The connection of the stream being heard, or of the one being
+    /// opened to play now; each open has its own.
+    link: Mutex<Arc<LinkState>>,
     pub vis: Mutex<VisRing>,
 }
 
@@ -176,6 +180,7 @@ impl Shared {
             channels: AtomicU32::new(0),
             played_frames: AtomicU64::new(0),
             seeks: AtomicU64::new(0),
+            link: Mutex::default(),
             vis: Mutex::new(VisRing::new()),
         }
     }
@@ -201,6 +206,10 @@ impl Shared {
     }
     pub fn channels(&self) -> u32 {
         self.channels.load(Ordering::Relaxed)
+    }
+    /// What the connection of the stream being heard is up to.
+    pub fn link(&self) -> Option<Link> {
+        self.link.lock().get()
     }
     /// Global count of audible frames (for vis alignment).
     pub fn played_frames(&self) -> u64 {
@@ -334,6 +343,7 @@ const LOOK_AHEAD_MS: u64 = 5000;
 struct Upcoming {
     id: u64,
     result: Result<Opened, String>,
+    link: Arc<LinkState>,
 }
 
 /// The end of the previous track fading out under the start of the new
@@ -393,6 +403,7 @@ struct OpenDone {
     id: u64,
     start: Start,
     result: Result<Opened, String>,
+    link: Arc<LinkState>,
 }
 
 struct Track {
@@ -566,6 +577,10 @@ impl Worker {
         }
     }
 
+    fn show_link(&self, link: &Arc<LinkState>) {
+        *self.shared.link.lock() = link.clone();
+    }
+
     fn set_state(&mut self, s: PlayState) {
         self.state = s;
         self.shared.state.store(s as u8, Ordering::Relaxed);
@@ -693,6 +708,10 @@ impl Worker {
         let ticket = self.tickets;
         self.opening = Some(ticket);
         let (tx, sources, cx) = (self.opened_tx.clone(), self.sources.clone(), self.cx.clone());
+        let link = Arc::new(LinkState::default());
+        if let Start::Now { .. } = start {
+            self.show_link(&link);
+        }
         let start_ms = match start {
             Start::Now { start_ms } => start_ms,
             Start::Gapless | Start::Ahead => 0,
@@ -701,8 +720,8 @@ impl Worker {
             self.ahead = Some((ticket, id));
         }
         let spawned = std::thread::Builder::new().name("popamp-open".into()).spawn(move || {
-            let result = open_location(&sources, &location, start_ms, &cx);
-            let _ = tx.send(OpenDone { ticket, id, start, result });
+            let result = open_location(&sources, &location, start_ms, &cx, link.clone());
+            let _ = tx.send(OpenDone { ticket, id, start, result, link });
         });
         if let Err(e) = spawned {
             self.opening = None;
@@ -718,10 +737,10 @@ impl Worker {
         self.ahead = None;
         match done.start {
             Start::Now { start_ms } => self.start_now(done.id, start_ms, done.result),
-            Start::Gapless => self.continue_with(done.id, done.result),
+            Start::Gapless => self.continue_with(done.id, done.result, done.link),
             // The current track ran out while this one opened.
-            Start::Ahead if self.track.is_none() => self.continue_with(done.id, done.result),
-            Start::Ahead => self.upcoming = Some(Upcoming { id: done.id, result: done.result }),
+            Start::Ahead if self.track.is_none() => self.continue_with(done.id, done.result, done.link),
+            Start::Ahead => self.upcoming = Some(Upcoming { id: done.id, result: done.result, link: done.link }),
         }
     }
 
@@ -834,7 +853,8 @@ impl Worker {
         }
     }
 
-    fn continue_with(&mut self, id: u64, opened: Result<Opened, String>) {
+    fn continue_with(&mut self, id: u64, opened: Result<Opened, String>, link: Arc<LinkState>) {
+        self.show_link(&link);
         match opened {
             Ok((dec, meta, title, _, _)) => {
                 let same_rate = self.pcm.as_ref().is_some_and(|p| p.rate == dec.info().sample_rate);
@@ -946,6 +966,7 @@ impl Worker {
         self.drop_ahead();
         self.blend = None;
         self.opening = None;
+        self.show_link(&Arc::default());
         self.set_state(PlayState::Stopped);
         self.shared.position_ms.store(0, Ordering::Relaxed);
         self.shared.bitrate_kbps.store(0, Ordering::Relaxed);
@@ -1094,7 +1115,8 @@ impl Worker {
         if !fits || self.pending.is_some() || left > self.rate() * self.crossfade_ms as u64 / 1000 {
             return;
         }
-        let Some(Upcoming { id, result: Ok((dec, meta, title, _, _)) }) = self.upcoming.take() else { return };
+        let Some(Upcoming { id, result: Ok((dec, meta, title, _, _)), link }) = self.upcoming.take() else { return };
+        self.show_link(&link);
         let info = dec.info().clone();
         let gain = self.track_gain(&meta);
         let new = Track { id, dec, gain, title, last_title: None };
@@ -1110,7 +1132,7 @@ impl Worker {
         self.blend = None;
         if let Some(up) = self.upcoming.take() {
             self.track = None;
-            return self.continue_with(up.id, up.result);
+            return self.continue_with(up.id, up.result, up.link);
         }
         if self.ahead.is_some() {
             // The device still plays its buffer; the answer continues.
@@ -1135,13 +1157,20 @@ impl Worker {
 }
 
 /// Opens a file or a stream; slow for streams, so never on the worker.
-fn open_location(sources: &Sources, location: &str, start_ms: u64, cx: &Context) -> Result<Opened, String> {
-    open_playback(sources.of(location).open(location, cx)?, location, start_ms, cx)
+fn open_location(sources: &Sources, location: &str, start_ms: u64, cx: &Context, link: Arc<LinkState>) -> Result<Opened, String> {
+    open_playback(sources.of(location).open(location, cx)?, location, start_ms, cx, link)
 }
 
 /// Opens what a source said `location` plays as; a local track gets the
-/// ReplayGain values Popamp measured for it.
-pub(crate) fn open_playback(playback: Playback, location: &str, start_ms: u64, cx: &Context) -> Result<Opened, String> {
+/// ReplayGain values Popamp measured for it. `link` follows a stream's
+/// connection.
+pub(crate) fn open_playback(
+    playback: Playback,
+    location: &str,
+    start_ms: u64,
+    cx: &Context,
+    link: Arc<LinkState>,
+) -> Result<Opened, String> {
     match playback {
         Playback::Pipe(pipe) => {
             // The program seeks on its own; start where asked.
@@ -1149,7 +1178,7 @@ pub(crate) fn open_playback(playback: Playback, location: &str, start_ms: u64, c
             Ok((Box::new(src), meta, None, None, start_ms))
         }
         Playback::Http(url) => {
-            let (src, ext, headers, title) = stream::open(&url, &cx.proxy)?;
+            let (src, ext, headers, title) = stream::open(&url, &cx.proxy, cx.stream_buffer_s, link)?;
             let (mut dec, mut meta) = Decoder::open_source(src, ext, false)?;
             dec.name_songs_in(title.clone());
             if meta.title.is_none() {
@@ -1568,7 +1597,7 @@ mod tests {
         sources.set_plugins(vec![Arc::new(ShellSource)], Default::default());
         let (_, rx) = crossbeam_channel::unbounded();
         let mut w = Worker::new("null".into(), Arc::new(sources), rx, Arc::new(Shared::new()), Box::new(|_| {}));
-        let opened = open_location(&w.sources, location, 0, &w.cx);
+        let opened = open_location(&w.sources, location, 0, &w.cx, Arc::default());
         w.start_now(1, 0, opened);
         for _ in 0..5 {
             w.step();

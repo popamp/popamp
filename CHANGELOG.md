@@ -28,6 +28,27 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Internet radio no longer breaks off on a slow connection.** A stream
+  is now read ahead by a thread of its own; it starts playing once a few
+  seconds are gathered, and after a stall that used them up it gathers
+  them again instead of stuttering. How many seconds is set in
+  Preferences > Internet > Stream buffer (s): 2 by default, up to 60.
+  The main window shows what the connection is up to in place of the
+  title: CONNECTING… while the server is slow to answer, BUFFERING (12%)
+  while the seconds are gathered, and DISCONNECTED once the connection
+  broke and what was read ahead has played.
+- **Alt+3 no longer types a 3 into the track title** of the File info
+  dialog it opens (#83). On X11 a window that gains focus is handed the
+  keys still held down as fresh presses; those are now ignored in every
+  window.
+- **A shaded equalizer pulls the playlist under it up** while the media
+  library is docked beside them (as Arrange windows leaves it): the
+  library, which stays put, held the playlist in place. A window now
+  follows the one it hangs under before one beside it.
+- **A playlist down to the bottom of the screen stays down to it** when
+  the main window or the equalizer above it is shaded or unshaded: it
+  grows or shrinks with the move, as Arrange windows left it. A playlist
+  short of the bottom only moves, and one the user makes shorter stays so.
 - **Sound no longer stutters while the disk is busy** (a large copy to
   the same drive, say). A played file is now read ahead by a thread of
   its own, so a slow read stalls that thread instead of the sound. How

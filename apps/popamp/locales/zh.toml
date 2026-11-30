@@ -53,6 +53,10 @@ mediaLibrary = "媒体库"
 nothingToAdd = "没有可添加的内容"
 # CONNECTING…
 connecting = "正在连接…"
+# BUFFERING ({pct}%)
+buffering = "正在缓冲 ({pct}%)"
+# DISCONNECTED
+disconnected = "连接已断开"
 # VOLUME: {pct}%
 volumePct = "音量：{pct}%"
 # BALANCE: CENTER
@@ -895,6 +899,8 @@ forgotMissing = ["已清除 {n} 个丢失文件的播放记录和评分。"]
   outputBufferMs = "输出缓冲 (ms)"
   # Read-ahead buffer (MB)
   readAheadMb = "预读缓冲区 (MB)"
+  # Stream buffer (s)
+  streamBufferS = "流缓冲 (秒)"
   # HTTP proxy
   httpProxy = "HTTP 代理"
   # MIDI SoundFont
@@ -919,6 +925,8 @@ forgotMissing = ["已清除 {n} 个丢失文件的播放记录和评分。"]
   scanEveryRange = "扫描间隔：1 到 {max} 分钟"
   # Read-ahead buffer: 1 to {max} MB
   readAheadRange = "预读缓冲区：1 到 {max} MB"
+  # Stream buffer: 1 to {max} seconds
+  streamBufferRange = "流缓冲：1 到 {max} 秒"
   # Title format: must not be empty
   titleFormatEmpty = "标题格式：不能为空"
   # MIDI SoundFont: no such file (leave it empty for the system's)

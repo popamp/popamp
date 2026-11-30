@@ -53,6 +53,10 @@ mediaLibrary = "BIBLIOTECA"
 nothingToAdd = "NADA QUE AÑADIR"
 # CONNECTING…
 connecting = "CONECTANDO…"
+# BUFFERING ({pct}%)
+buffering = "ALMACENANDO EN BÚFER ({pct}%)"
+# DISCONNECTED
+disconnected = "CONEXIÓN PERDIDA"
 # VOLUME: {pct}%
 volumePct = "VOLUMEN: {pct}%"
 # BALANCE: CENTER
@@ -895,6 +899,8 @@ forgotMissing = ["Se olvidaron las reproducciones y valoraciones de {n} archivo 
   outputBufferMs = "Búfer de salida (ms)"
   # Read-ahead buffer (MB)
   readAheadMb = "Búfer de lectura anticipada (MB)"
+  # Stream buffer (s)
+  streamBufferS = "Búfer de stream (s)"
   # HTTP proxy
   httpProxy = "Proxy HTTP"
   # MIDI SoundFont
@@ -919,6 +925,8 @@ forgotMissing = ["Se olvidaron las reproducciones y valoraciones de {n} archivo 
   scanEveryRange = "Analizar cada: de 1 a {max} minutos"
   # Read-ahead buffer: 1 to {max} MB
   readAheadRange = "Búfer de lectura anticipada: de 1 a {max} MB"
+  # Stream buffer: 1 to {max} seconds
+  streamBufferRange = "Búfer de stream: de 1 a {max} segundos"
   # Title format: must not be empty
   titleFormatEmpty = "Formato del título: no puede estar vacío"
   # MIDI SoundFont: no such file (leave it empty for the system's)

@@ -53,6 +53,10 @@ mediaLibrary = "МЕДИАТЕКА"
 nothingToAdd = "НЕЧЕГО ДОБАВИТЬ"
 # CONNECTING…
 connecting = "ПОДКЛЮЧЕНИЕ…"
+# BUFFERING ({pct}%)
+buffering = "БУФЕРИЗАЦИЯ ({pct}%)"
+# DISCONNECTED
+disconnected = "ОБРЫВ СВЯЗИ"
 # VOLUME: {pct}%
 volumePct = "ГРОМКОСТЬ: {pct}%"
 # BALANCE: CENTER
@@ -895,6 +899,8 @@ forgotMissing = ["Забыты история и оценки {n} пропавш
   outputBufferMs = "Буфер вывода (мс)"
   # Read-ahead buffer (MB)
   readAheadMb = "Буфер чтения (МБ)"
+  # Stream buffer (s)
+  streamBufferS = "Буфер потока (с)"
   # HTTP proxy
   httpProxy = "HTTP-прокси"
   # MIDI SoundFont
@@ -919,6 +925,8 @@ forgotMissing = ["Забыты история и оценки {n} пропавш
   scanEveryRange = "Интервал сканирования: от 1 до {max} минут"
   # Read-ahead buffer: 1 to {max} MB
   readAheadRange = "Буфер чтения: от 1 до {max} МБ"
+  # Stream buffer: 1 to {max} seconds
+  streamBufferRange = "Буфер потока: от 1 до {max} секунд"
   # Title format: must not be empty
   titleFormatEmpty = "Формат заголовка: не может быть пустым"
   # MIDI SoundFont: no such file (leave it empty for the system's)

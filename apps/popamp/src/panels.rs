@@ -13,7 +13,7 @@ use crate::museum::{self, Fetched, Job};
 use crate::shortcuts;
 use crate::widgets::{Event, Form, PageEntry, Rect, Widget, BUTTON, PAGE_H, ROW_H};
 use popamp_audio::output::Device;
-use popamp_core::config::{Settings, MAX_READ_AHEAD_MB, MAX_RESCAN_MINUTES};
+use popamp_core::config::{Settings, MAX_READ_AHEAD_MB, MAX_RESCAN_MINUTES, MAX_STREAM_BUFFER_S};
 use popamp_core::Command;
 use popamp_skin::Bitmap;
 use std::collections::HashMap;
@@ -467,6 +467,7 @@ pub enum Field {
     BufferMs,
     ReadAheadMb,
     Proxy,
+    StreamBufferS,
     SoundFont,
     ListenPercent,
     RescanMinutes,
@@ -482,6 +483,7 @@ impl Field {
             Field::BufferMs => tr!("prefs.field.outputBufferMs"),
             Field::ReadAheadMb => tr!("prefs.field.readAheadMb"),
             Field::Proxy => tr!("prefs.field.httpProxy"),
+            Field::StreamBufferS => tr!("prefs.field.streamBufferS"),
             Field::SoundFont => tr!("prefs.field.midiSoundFont"),
             Field::ListenPercent => tr!("prefs.field.countPlayAfterHearing"),
             Field::RescanMinutes => tr!("prefs.field.scanEveryMinutes"),
@@ -497,6 +499,7 @@ impl Field {
             Field::BufferMs => s.buffer_ms.to_string(),
             Field::ReadAheadMb => s.read_ahead_mb.to_string(),
             Field::Proxy => s.proxy.clone(),
+            Field::StreamBufferS => s.stream_buffer_s.to_string(),
             Field::SoundFont => s.soundfont.clone(),
             Field::ListenPercent => s.listen_percent.to_string(),
             Field::RescanMinutes => s.ml_rescan_minutes.to_string(),
@@ -514,6 +517,10 @@ impl Field {
             Field::ReadAheadMb => match text.trim().parse::<u32>() {
                 Ok(n) if (1..=MAX_READ_AHEAD_MB).contains(&n) => Ok(()),
                 _ => Err(tr!("prefs.field.readAheadRange", max = MAX_READ_AHEAD_MB)),
+            },
+            Field::StreamBufferS => match text.trim().parse::<u32>() {
+                Ok(n) if (1..=MAX_STREAM_BUFFER_S).contains(&n) => Ok(()),
+                _ => Err(tr!("prefs.field.streamBufferRange", max = MAX_STREAM_BUFFER_S)),
             },
             Field::ListenPercent => match text.trim().parse::<u32>() {
                 Ok(n) if (50..=100).contains(&n) && n % 5 == 0 => Ok(()),
@@ -540,6 +547,7 @@ impl Field {
             Field::CrossfadeMs => model.settings_mut().crossfade_ms = n(),
             Field::BufferMs => model.settings_mut().buffer_ms = n(),
             Field::ReadAheadMb => model.settings_mut().read_ahead_mb = n(),
+            Field::StreamBufferS => model.settings_mut().stream_buffer_s = n(),
             Field::ListenPercent => model.settings_mut().listen_percent = n(),
             Field::RescanMinutes => model.settings_mut().ml_rescan_minutes = n(),
             Field::Proxy => model.settings_mut().proxy = text.trim().to_string(),
@@ -632,7 +640,7 @@ impl Section {
         match self {
             Section::Playlist => &[Field::FontSize, Field::TitleFormat],
             Section::Playback => &[Field::FadeMs, Field::CrossfadeMs, Field::BufferMs, Field::ReadAheadMb, Field::SoundFont],
-            Section::Internet => &[Field::Proxy],
+            Section::Internet => &[Field::Proxy, Field::StreamBufferS],
             Section::Library => &[Field::RescanMinutes, Field::ListenPercent],
             Section::Windows | Section::Desktop | Section::Shortcuts => &[],
         }
