@@ -266,6 +266,24 @@ mod tests {
     }
 
     #[test]
+    fn the_skins_own_window_closes_by_its_close_button() {
+        let mut m = Model::for_tests();
+        let red = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#f00"/></svg>"##;
+        let toml = "[meta]\nname = \"Own\"\nformat_version = 1\nmin_popamp = \"1.4.0\"\n\
+            [[window]]\nid = \"main\"\nnormal.size = [275, 116]\n\
+            [[window]]\nid = \"lyrics\"\nnormal.size = [200, 100]\n\
+            [[window.normal.element]]\ntype = \"button\"\nrect = [5, 5, 10, 10]\nnormal = \"red.svg\"\nclick = \"close-window\"\n";
+        let files = [("skin.toml", toml.as_bytes()), ("red.svg", &red[..])];
+        m.skin = popamp_skin::vector::load(&files.map(|(n, d)| (n.to_string(), d.to_vec())).into(), None).unwrap();
+        m.toggle_window(WindowKey::Own(0));
+        let mut win = crate::skinwin::SkinWin::new(WinSlot::own(0));
+        let at = crate::ui::Input { x: 8, y: 8, right: false, shift: false, ctrl: false, double: false };
+        win.mouse_down(&mut m, &at);
+        win.mouse_up(&mut m, &at);
+        assert!(!bind::shown(&m, WinSlot::own(0)));
+    }
+
+    #[test]
     fn a_hotkey_opens_its_window_unless_the_player_has_the_key() {
         let mut m = model();
         let (ctrl_alt, alt) = (Mods { ctrl: true, alt: true, shift: false }, Mods { alt: true, ..Mods::default() });

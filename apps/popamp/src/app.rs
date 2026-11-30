@@ -677,7 +677,11 @@ impl App {
                 }
                 w.window.request_redraw();
             }
-            self.store_pos(k, pos);
+            // A window not made has no place to keep: a skin's own one
+            // keeps where it was last, or opens beside the main window.
+            if self.win(k).is_some() {
+                self.store_pos(k, pos);
+            }
         }
         if let Some((edge, screen)) = bar {
             self.reserve_bar_strip(edge, screen, sizes[0].1);
