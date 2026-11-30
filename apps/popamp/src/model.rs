@@ -930,6 +930,7 @@ impl Model {
                 }
             },
         }
+        self.warn_of_taken_hotkeys();
         self.settings_mut().skin = path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         self.skin_changed_at = path.as_deref().and_then(popamp_skin::changed_at);
         self.skin_path = path;
@@ -976,6 +977,7 @@ impl Model {
         match self.load_skin(path) {
             Ok(s) => {
                 self.skin = s;
+                self.warn_of_taken_hotkeys();
                 self.ui.push(UiReq::SkinChanged);
             }
             Err(e) => {

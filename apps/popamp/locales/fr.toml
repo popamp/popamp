@@ -69,6 +69,8 @@ eqBandDb = "ÉG : {db} DB"
 preampDb = "PRÉAMPLI : {db} DB"
 # SKIN ERROR: {e}
 skinError = "ERREUR DE SKIN : {e}"
+# SKIN: THE PLAYER USES {key}; {window} HAS NO HOTKEY
+skinHotkeyTaken = "SKIN : {key} EST AU LECTEUR ; {window} SANS RACCOURCI"
 # STOP AFTER CURRENT: ON
 stopAfterCurrentOn = "ARRÊT APRÈS LE MORCEAU : OUI"
 # STOP AFTER CURRENT: OFF

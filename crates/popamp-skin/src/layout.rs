@@ -35,6 +35,82 @@ pub struct OwnWindow {
     pub id: String,
     /// What the player calls it in its menu and on the taskbar.
     pub title: String,
+    /// The keys that open and close it.
+    pub hotkey: Option<Hotkey>,
+}
+
+/// A key with Ctrl or Alt, and maybe Shift: `Ctrl+Alt+Y`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hotkey {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub key: HotkeyKey,
+}
+
+/// The key of a hotkey without its modifiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HotkeyKey {
+    /// `A` to `Z`.
+    Letter(char),
+    /// `0` to `9`.
+    Digit(u8),
+    /// `F1` to `F12`.
+    F(u8),
+}
+
+impl Hotkey {
+    /// Reads `Ctrl+Alt+Y`: modifiers in any order, then the key; Ctrl or
+    /// Alt is needed, so the key is never one that types.
+    pub fn parse(text: &str) -> Result<Hotkey, String> {
+        let bad = || format!("`{text}`: a hotkey is Ctrl or Alt, maybe Shift, and a letter, a digit or F1 to F12, as \"Ctrl+Alt+Y\"");
+        let mut parts: Vec<&str> = text.split('+').map(str::trim).collect();
+        let key = parts.pop().ok_or_else(bad)?;
+        let mut hotkey = Hotkey { ctrl: false, alt: false, shift: false, key: HotkeyKey::parse(key).ok_or_else(bad)? };
+        for part in parts {
+            let flag = match part.to_ascii_lowercase().as_str() {
+                "ctrl" => &mut hotkey.ctrl,
+                "alt" => &mut hotkey.alt,
+                "shift" => &mut hotkey.shift,
+                _ => return Err(bad()),
+            };
+            if std::mem::replace(flag, true) {
+                return Err(bad());
+            }
+        }
+        if !hotkey.ctrl && !hotkey.alt {
+            return Err(bad());
+        }
+        Ok(hotkey)
+    }
+}
+
+impl HotkeyKey {
+    fn parse(key: &str) -> Option<HotkeyKey> {
+        let mut chars = key.chars();
+        match (chars.next(), chars.as_str()) {
+            (Some(c), "") if c.is_ascii_alphabetic() => Some(HotkeyKey::Letter(c.to_ascii_uppercase())),
+            (Some(c), "") if c.is_ascii_digit() => Some(HotkeyKey::Digit(c as u8 - b'0')),
+            (Some('F' | 'f'), n) => n.parse().ok().filter(|n| (1..=12).contains(n)).map(HotkeyKey::F),
+            _ => None,
+        }
+    }
+}
+
+/// As menus write it: `Ctrl+Alt+Shift+Y`.
+impl std::fmt::Display for Hotkey {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        for (on, name) in [(self.ctrl, "Ctrl+"), (self.alt, "Alt+"), (self.shift, "Shift+")] {
+            if on {
+                f.write_str(name)?;
+            }
+        }
+        match self.key {
+            HotkeyKey::Letter(c) => write!(f, "{c}"),
+            HotkeyKey::Digit(d) => write!(f, "{d}"),
+            HotkeyKey::F(n) => write!(f, "F{n}"),
+        }
+    }
 }
 
 impl Layout {
@@ -680,6 +756,17 @@ pub enum MenuRef {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hotkey_reads_and_writes_as_menus_show_it() {
+        let read = |t: &str| Hotkey::parse(t).map(|h| h.to_string());
+        assert_eq!(read("Ctrl+Alt+Y"), Ok("Ctrl+Alt+Y".into()));
+        assert_eq!(read("shift + alt + f5"), Ok("Alt+Shift+F5".into()), "any order and case");
+        assert_eq!(read("Ctrl+7"), Ok("Ctrl+7".into()));
+        for bad in ["Y", "Shift+Y", "Ctrl+Ctrl+Y", "Ctrl+", "Ctrl+F13", "Ctrl+YY", "Meta+Y", "Ctrl+Alt"] {
+            assert!(read(bad).unwrap_err().contains("a hotkey is Ctrl or Alt"), "{bad}");
+        }
+    }
 
     #[test]
     fn places_follow_their_anchors() {

@@ -69,6 +69,8 @@ eqBandDb = "EQ: {db} DB"
 preampDb = "VOORVERSTERKER: {db} DB"
 # SKIN ERROR: {e}
 skinError = "SKINFOUT: {e}"
+# SKIN: THE PLAYER USES {key}; {window} HAS NO HOTKEY
+skinHotkeyTaken = "SKIN: {key} IS VAN DE SPELER; {window} ZONDER SNELTOETS"
 # STOP AFTER CURRENT: ON
 stopAfterCurrentOn = "STOPPEN NA HUIDIGE: AAN"
 # STOP AFTER CURRENT: OFF

@@ -69,6 +69,8 @@ eqBandDb = "EQ: {db} DB"
 preampDb = "프리앰프: {db} DB"
 # SKIN ERROR: {e}
 skinError = "스킨 오류: {e}"
+# SKIN: THE PLAYER USES {key}; {window} HAS NO HOTKEY
+skinHotkeyTaken = "스킨: {key}은(는) 플레이어 단축키; {window} 단축키 없음"
 # STOP AFTER CURRENT: ON
 stopAfterCurrentOn = "현재 곡 후 정지: 켬"
 # STOP AFTER CURRENT: OFF

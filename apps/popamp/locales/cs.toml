@@ -69,6 +69,8 @@ eqBandDb = "EQ: {db} DB"
 preampDb = "PŘEDZESILOVAČ: {db} DB"
 # SKIN ERROR: {e}
 skinError = "CHYBA SKINU: {e}"
+# SKIN: THE PLAYER USES {key}; {window} HAS NO HOTKEY
+skinHotkeyTaken = "SKIN: {key} PATŘÍ PŘEHRÁVAČI; {window} BEZ ZKRATKY"
 # STOP AFTER CURRENT: ON
 stopAfterCurrentOn = "STOP PO AKTUÁLNÍ: ZAP."
 # STOP AFTER CURRENT: OFF

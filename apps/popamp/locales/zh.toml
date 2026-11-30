@@ -69,6 +69,8 @@ eqBandDb = "EQ：{db} DB"
 preampDb = "前置放大：{db} DB"
 # SKIN ERROR: {e}
 skinError = "皮肤错误：{e}"
+# SKIN: THE PLAYER USES {key}; {window} HAS NO HOTKEY
+skinHotkeyTaken = "皮肤：{key} 已被播放器占用；{window} 无快捷键"
 # STOP AFTER CURRENT: ON
 stopAfterCurrentOn = "播完当前后停止：开"
 # STOP AFTER CURRENT: OFF

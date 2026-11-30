@@ -69,6 +69,8 @@ eqBandDb = "EQ: {db} DB"
 preampDb = "PRZEDWZMACNIACZ: {db} DB"
 # SKIN ERROR: {e}
 skinError = "BŁĄD SKÓRKI: {e}"
+# SKIN: THE PLAYER USES {key}; {window} HAS NO HOTKEY
+skinHotkeyTaken = "SKÓRKA: {key} NALEŻY DO ODTWARZACZA; {window} BEZ SKRÓTU"
 # STOP AFTER CURRENT: ON
 stopAfterCurrentOn = "STOP PO BIEŻĄCYM: WŁ."
 # STOP AFTER CURRENT: OFF

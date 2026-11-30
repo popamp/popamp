@@ -27,6 +27,7 @@ mod history;
 mod hold;
 mod hotkeys;
 mod ipc;
+mod keys;
 mod library;
 #[cfg(any(target_os = "macos", test))]
 mod mac_keys;

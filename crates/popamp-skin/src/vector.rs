@@ -99,17 +99,37 @@ fn which_windows(
             (false, Some(key), None) => (key.0, key.0.name().to_string()),
             (false, ..) => return Err(format!("{FILE}: each window has a `key` (`id` is for skins with min_popamp 1.4.0)")),
         };
-        match (&w.title, key) {
-            (Some(title), WindowKey::Own(n)) => own[n as usize].title = title.get_ref().clone(),
-            (Some(title), _) => {
-                return Err(at(text, Some(title.span()), "`title` is for windows of the skin's own: the player names its windows"))
-            }
-            (None, _) => {}
-        }
+        name_own(text, w, key, &mut own)?;
         ids.insert(name.clone(), key);
         w.which = Some((key, name));
     }
     Ok((ids, own))
+}
+
+/// The `title` and `hotkey` of a window of the skin's own; other windows
+/// have neither.
+fn name_own(text: &str, w: &WindowFile, key: WindowKey, own: &mut [OwnWindow]) -> Result<(), String> {
+    let WindowKey::Own(n) = key else {
+        return match (&w.title, &w.hotkey) {
+            (Some(title), _) => Err(at(text, Some(title.span()), "`title` is for windows of the skin's own: the player names its windows")),
+            (_, Some(hotkey)) => {
+                Err(at(text, Some(hotkey.span()), "`hotkey` is for windows of the skin's own: the player's have their keys"))
+            }
+            (None, None) => Ok(()),
+        };
+    };
+    if let Some(title) = &w.title {
+        own[n as usize].title = title.get_ref().clone();
+    }
+    if let Some(hotkey) = &w.hotkey {
+        let fail = |msg: &str| at(text, Some(hotkey.span()), msg);
+        let read = Hotkey::parse(hotkey.get_ref()).map_err(|e| fail(&e))?;
+        if own.iter().any(|o| o.hotkey == Some(read)) {
+            return Err(fail(&format!("{read} opens another window already")));
+        }
+        own[n as usize].hotkey = Some(read);
+    }
+    Ok(())
 }
 
 /// The window an `id` names: one of the player's, or else the next of the
@@ -129,7 +149,7 @@ fn own_key(text: &str, id: &Spanned<String>, ids: &HashMap<String, WindowKey>, o
     if own.len() == WindowKey::OWN {
         return fail(&format!("a skin has at most {} windows besides the player's", WindowKey::OWN));
     }
-    own.push(OwnWindow { id: name.clone(), title: name.clone() });
+    own.push(OwnWindow { id: name.clone(), title: name.clone(), hotkey: None });
     Ok(WindowKey::Own(own.len() as u8 - 1))
 }
 
@@ -344,6 +364,8 @@ struct WindowFile {
     id: Option<Spanned<String>>,
     /// What the player calls a window of the skin's own.
     title: Option<Spanned<String>>,
+    /// The keys that open and close a window of the skin's own.
+    hotkey: Option<Spanned<String>>,
     /// The two read as one by [`which_windows`]: the window and its name.
     #[serde(skip)]
     which: Option<(WindowKey, String)>,
@@ -1720,6 +1742,15 @@ min_popamp = \"0.8\"
         assert!(e.ends_with("a button with `window` opens and closes it, with no `click`, `press` or menu"), "{e}");
         let e = skin(&format!("{OWN}{}", own("main", "main"))).err().unwrap();
         assert!(e.ends_with("`title` is for windows of the skin's own: the player names its windows"), "{e}");
+        let hotkey = |id: &str| format!("[[window]]\nid = \"{id}\"\nnormal.size = [9, 9]\nhotkey = \"Ctrl+Alt+Y\"\n");
+        let e = skin(&format!("{OWN}{MAIN}{}{}", hotkey("a"), hotkey("b"))).err().unwrap();
+        assert!(e.ends_with("Ctrl+Alt+Y opens another window already"), "{e}");
+        let e = skin(&format!("{OWN}{}", hotkey("main"))).err().unwrap();
+        assert!(e.ends_with("`hotkey` is for windows of the skin's own: the player's have their keys"), "{e}");
+        let e = skin(&format!("{OWN}{MAIN}{}", hotkey("a").replace("Ctrl+Alt+Y", "Y"))).err().unwrap();
+        assert!(e.contains("a hotkey is Ctrl or Alt"), "{e}");
+        let s = skin(&format!("{OWN}{MAIN}{}", hotkey("a"))).unwrap();
+        assert_eq!(s.layout.own[0].hotkey.map(|h| h.to_string()), Some("Ctrl+Alt+Y".into()));
         let untitled = skin(&format!("{OWN}{MAIN}[[window]]\nid = \"vis\"\nnormal.size = [200, 100]\n")).unwrap();
         assert_eq!(untitled.layout.own[0].title, "vis", "named by its id when it has no title");
     }

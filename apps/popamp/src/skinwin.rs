@@ -52,7 +52,7 @@ struct ListState {
     drag_row: Option<usize>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Nav {
     Up,
     Down,

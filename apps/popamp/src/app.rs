@@ -13,7 +13,7 @@ use crate::pen::Pen;
 use crate::platform::{self, Mask, Platform, Surface, Win, WinId, WindowRole};
 use crate::scale::Scale;
 use crate::shortcuts::{self, Click};
-use crate::skinwin::{Nav, SkinWin};
+use crate::skinwin::SkinWin;
 use crate::ui::{Input, Out};
 use crate::widgets::{self, Event};
 use crate::win_slot::WinSlot;
@@ -1897,8 +1897,8 @@ impl App {
         }
         #[cfg(not(target_os = "macos"))]
         let (ctrl, shift, alt) = (self.mods.control_key(), self.mods.shift_key(), self.mods.alt_key());
+        #[cfg(target_os = "macos")]
         use Command as C;
-        use KeyCode as K;
         // A Mac's keys become the ones below, or a Mac action of their own.
         #[cfg(target_os = "macos")]
         let (code, ctrl, alt, shift) = {
@@ -1912,6 +1912,11 @@ impl App {
                         WinSlot::Eq => C::ToggleEqWindow,
                         WinSlot::Playlist => C::TogglePlaylistWindow,
                         WinSlot::Library => C::ToggleLibraryWindow,
+                        _ => {
+                            crate::skinwin::run(k, &mut self.model, C::CloseWindow);
+                            self.after_model(el);
+                            return self.redraw_all();
+                        }
                     };
                     return self.run(el, c);
                 }
@@ -1919,91 +1924,6 @@ impl App {
                 Mac::Nothing => return,
             }
         };
-        // Window-specific keys first.
-        if k == WinSlot::Eq && !ctrl && !alt {
-            const UP: [K; 10] =
-                [K::Digit1, K::Digit2, K::Digit3, K::Digit4, K::Digit5, K::Digit6, K::Digit7, K::Digit8, K::Digit9, K::Digit0];
-            const DOWN: [K; 10] = [K::KeyQ, K::KeyW, K::KeyE, K::KeyR, K::KeyT, K::KeyY, K::KeyU, K::KeyI, K::KeyO, K::KeyP];
-            if let Some(b) = UP.iter().position(|&c| c == code) {
-                let v = self.model.settings().eq_bands()[b] as i32 - 1;
-                self.model.set_eq_band(b, v);
-                return self.redraw_after(el, k);
-            }
-            if let Some(b) = DOWN.iter().position(|&c| c == code) {
-                let v = self.model.settings().eq_bands()[b] as i32 + 1;
-                self.model.set_eq_band(b, v);
-                return self.redraw_after(el, k);
-            }
-            match code {
-                K::Backquote => {
-                    let v = self.model.settings().preamp - 1;
-                    self.model.set_preamp(v);
-                    return self.redraw_after(el, k);
-                }
-                K::Tab => {
-                    let v = self.model.settings().preamp + 1;
-                    self.model.set_preamp(v);
-                    return self.redraw_after(el, k);
-                }
-                K::KeyN => return self.run(el, C::ToggleEq),
-                K::KeyA => return self.run(el, C::ToggleEqAutoload),
-                K::KeyS => {
-                    let items = self.model.eq_presets_menu();
-                    let at = self.cursor_screen(k);
-                    self.open_popup(el, items, at, false);
-                    return;
-                }
-                _ => {}
-            }
-        }
-        if k == WinSlot::Eq && ctrl && alt && code == K::KeyS {
-            return self.run(el, C::EqPresetLoad);
-        }
-        if k == WinSlot::Playlist {
-            let nav = match code {
-                K::ArrowUp if !alt => Some(Nav::Up),
-                K::ArrowDown if !alt => Some(Nav::Down),
-                K::PageUp => Some(Nav::PageUp),
-                K::PageDown => Some(Nav::PageDown),
-                K::Home => Some(Nav::Home),
-                K::End => Some(Nav::End),
-                _ => None,
-            };
-            if let Some(n) = nav {
-                self.skins[WinSlot::Playlist.index()].key_nav(&mut self.model, n, shift);
-                return self.redraw_after(el, k);
-            }
-            let cmd = match code {
-                K::ArrowUp if alt => Some(C::MoveSelectionUp),
-                K::ArrowDown if alt => Some(C::MoveSelectionDown),
-                K::Enter | K::NumpadEnter => Some(C::PlaySelected),
-                K::Delete if ctrl && shift => Some(C::ClearPlaylist),
-                K::Delete if ctrl => Some(C::PlCropSelected),
-                K::Delete if alt => Some(C::RemoveMissing),
-                K::Delete => Some(C::PlRemoveSelected),
-                K::KeyA if ctrl && alt => Some(C::ToggleAlwaysOnTop),
-                K::KeyA if ctrl => Some(C::SelectAll),
-                K::KeyI if ctrl => Some(C::InvertSelection),
-                K::KeyN if ctrl => Some(C::ClearPlaylist),
-                K::KeyO if ctrl => Some(C::PlaylistOpen),
-                K::KeyS if ctrl => Some(C::PlaylistSave),
-                K::KeyE if ctrl => Some(C::EditPlaylistEntry),
-                K::KeyW if ctrl => Some(C::TogglePlShade),
-                K::KeyR if ctrl && shift => Some(C::RandomizeList),
-                K::KeyR if ctrl => Some(C::ReverseList),
-                K::Digit1 if ctrl && shift => Some(C::SortByTitle),
-                K::Digit2 if ctrl && shift => Some(C::SortByFileName),
-                K::Digit3 if ctrl && shift => Some(C::SortByPath),
-                K::KeyL if ctrl => Some(C::PlAddUrl),
-                K::KeyL if shift => Some(C::PlAddFolder),
-                K::KeyL if !alt => Some(C::PlAddFiles),
-                K::Insert => Some(C::PlAddFolder),
-                _ => None,
-            };
-            if let Some(c) = cmd {
-                return self.run(el, c);
-            }
-        }
         // On a Mac ⌥ types accents and symbols (⌥E é): into the search,
         // never to a shortcut.
         #[cfg(target_os = "macos")]
@@ -2011,86 +1931,54 @@ impl App {
         #[cfg(not(target_os = "macos"))]
         let typing = false;
         if k == WinSlot::Library && (!alt || typing) {
-            let used = match (ctrl, code) {
-                (true, K::KeyA) => {
-                    self.model.library.select_all();
-                    true
-                }
-                (true, _) => false,
-                (false, _) => form_key(ev, false).is_some_and(|key| self.skins[k.index()].library_key(&mut self.model, key, shift)),
-            };
+            let used = !ctrl && form_key(ev, false).is_some_and(|key| self.skins[k.index()].library_key(&mut self.model, key, shift));
             if used || typing {
                 self.after_model(el);
                 return self.redraw_all();
             }
         }
-        if k == WinSlot::Eq && ctrl && code == K::KeyW {
-            return self.run(el, C::ToggleEqShade);
-        }
-        let cmd = match code {
-            K::F1 if ctrl => Some(C::About),
-            K::F1 => Some(C::About),
-            K::KeyA if ctrl => Some(C::ToggleAlwaysOnTop),
-            K::KeyW if ctrl => Some(C::ToggleWindowshade),
-            K::KeyD if ctrl => Some(C::ToggleDoubleSize),
-            K::KeyE if ctrl => Some(C::ToggleEasyMove),
-            K::KeyT if ctrl => Some(C::ToggleTimeMode),
-            K::KeyJ if ctrl => Some(C::JumpToTime),
-            K::KeyH if ctrl => Some(C::History),
-            K::KeyP if ctrl => Some(C::Preferences),
-            K::KeyK if ctrl && shift => Some(C::ToggleVis),
-            K::KeyK if ctrl || alt => Some(C::SelectVisPlugin),
-            K::KeyZ if ctrl => Some(C::StartOfList),
-            K::KeyB if ctrl => Some(C::EndOfList),
-            K::KeyV if ctrl => Some(C::StopAfterCurrent),
-            K::KeyL if ctrl => Some(C::OpenUrl),
-            K::KeyW if alt => Some(C::ToggleMainWindow),
-            K::KeyE if alt => Some(C::TogglePlaylistWindow),
-            K::KeyG if alt => Some(C::ToggleEqWindow),
-            K::KeyL if alt => Some(C::ToggleLibraryWindow),
-            K::KeyS if alt => Some(C::SkinBrowser),
-            K::KeyM if alt => Some(C::Minimize),
-            K::Digit3 if alt => Some(C::FileInfo),
-            K::KeyA if alt => Some(C::AlbumArt),
-            K::KeyI if ctrl && alt => Some(C::RemoveBookmark),
-            K::KeyI if alt && k == WinSlot::Playlist => Some(C::BookmarkSelected),
-            K::KeyI if alt => Some(C::AddBookmark),
-            K::KeyF if alt => {
+        let mods = crate::keys::Mods { ctrl, alt, shift };
+        let Some(key) = crate::keys::player_key(k, code, mods) else {
+            if let Some(window) = self.model.window_of_hotkey(code, mods) {
+                self.model.toggle_window(window);
+                self.after_model(el);
+                self.redraw_all();
+            }
+            return;
+        };
+        use crate::keys::Key;
+        match key {
+            Key::Run(c) => self.run(el, c),
+            Key::EqBand(b, by) => {
+                let v = self.model.settings().eq_bands()[b] as i32 + by;
+                self.model.set_eq_band(b, v);
+                self.redraw_after(el, k);
+            }
+            Key::Preamp(by) => {
+                let v = self.model.settings().preamp + by;
+                self.model.set_preamp(v);
+                self.redraw_after(el, k);
+            }
+            Key::EqPresetsMenu => {
+                let items = self.model.eq_presets_menu();
+                let at = self.cursor_screen(k);
+                self.open_popup(el, items, at, false);
+            }
+            Key::MainMenu => {
                 let items = self.model.main_menu();
                 let at = self.cursor_screen(k);
                 self.open_popup(el, items, at, false);
-                return;
             }
-            K::Tab if ctrl => {
-                self.cycle_focus(k);
-                return;
+            Key::CycleFocus => self.cycle_focus(k),
+            Key::Nav(n) => {
+                self.skins[WinSlot::Playlist.index()].key_nav(&mut self.model, n, shift);
+                self.redraw_after(el, k);
             }
-            K::ArrowLeft if ctrl && shift => Some(C::ArrangeTopLeft),
-            K::ArrowRight if ctrl && shift => Some(C::ArrangeTopRight),
-            _ if ctrl || alt => None,
-            K::KeyZ | K::Numpad4 => Some(C::Previous),
-            K::KeyX | K::Numpad5 => Some(C::Play),
-            K::KeyC => Some(C::Pause),
-            K::KeyV if shift => Some(C::StopFadeout),
-            K::KeyV => Some(C::Stop),
-            K::KeyB | K::Numpad6 => Some(C::Next),
-            K::KeyR if shift => Some(C::ToggleManualAdvance),
-            K::KeyR => Some(C::ToggleRepeat),
-            K::KeyS => Some(C::ToggleShuffle),
-            K::KeyJ | K::NumpadDecimal => Some(C::JumpToFile),
-            K::KeyL if shift => Some(C::OpenFolder),
-            K::KeyL | K::Numpad0 => Some(C::OpenFile),
-            K::Insert => Some(C::OpenFolder),
-            K::ArrowLeft | K::Numpad7 => Some(C::Back5s),
-            K::ArrowRight | K::Numpad9 => Some(C::Fwd5s),
-            K::ArrowUp | K::Numpad8 => Some(C::VolumeUp),
-            K::ArrowDown | K::Numpad2 => Some(C::VolumeDown),
-            K::Numpad1 => Some(C::TenTracksBack),
-            K::Numpad3 => Some(C::TenTracksForward),
-            _ => None,
-        };
-        if let Some(c) = cmd {
-            self.run(el, c);
+            Key::LibrarySelectAll => {
+                self.model.library.select_all();
+                self.after_model(el);
+                self.redraw_all();
+            }
         }
     }
 

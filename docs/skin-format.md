@@ -432,6 +432,7 @@ player's parts among them, and may have a shade view:
 [[window]]
 id = "lyrics"
 title = "Lyrics"
+hotkey = "Ctrl+Alt+Y"        # optional: the keys that open and close it
 placement = "docked"
 
 [window.normal]
@@ -453,6 +454,14 @@ player keeps whether each window is open and shaded, where it is and its
 size under its id, so another skin with a window of the same id finds it
 as the user left it. The player's windows have their ids of their own;
 call yours by other names.
+
+A `hotkey` is Ctrl or Alt, maybe Shift as well, and a letter, a digit or
+F1 to F12, such as `"Ctrl+Alt+Y"` or `"Alt+Shift+5"`; the main menu shows
+it beside the window's name. Two windows cannot have the same one. Keys
+the player has for itself (`Alt+G` opens the equalizer, `Ctrl+O` opens a
+playlist in the playlist window...) stay the player's: such a hotkey
+does nothing, and the player says so as the skin loads. The player's
+windows have their own keys and take no `hotkey`.
 
 ### A window that can also be a bar
 

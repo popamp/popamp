@@ -3,10 +3,12 @@
 //! its size under that id, in `popamp.ini`'s `[window.<id>]`, so another
 //! skin with a window of the same id finds it the same way.
 
+use crate::keys::{taken, Mods};
 use crate::menu::{MenuAction, MenuItem};
 use crate::model::{Model, UiReq};
 use popamp_core::Command;
-use popamp_skin::layout::WindowKey;
+use popamp_skin::layout::{Hotkey, HotkeyKey, WindowKey};
+use winit::keyboard::KeyCode;
 
 const OPEN: &str = "open";
 const SHADED: &str = "shade";
@@ -92,10 +94,84 @@ impl Model {
     /// The main menu's items for the skin's own windows, ticked while open.
     pub fn own_window_items(&self) -> Vec<MenuItem> {
         let item = |(n, w): (usize, &popamp_skin::layout::OwnWindow)| {
-            MenuItem::action(&w.title, "", MenuAction::Window(WindowKey::Own(n as u8))).checked(self.own_window_open(n))
+            let keys = self.own_hotkey(n).map(|h| h.to_string()).unwrap_or_default();
+            MenuItem::action(&w.title, &keys, MenuAction::Window(WindowKey::Own(n as u8))).checked(self.own_window_open(n))
         };
         let items = self.skin.layout.own.iter().enumerate().map(item);
         self.skin.layout.own.first().map(|_| MenuItem::sep()).into_iter().chain(items).collect()
+    }
+}
+
+impl Model {
+    /// The keys of the skin's own window `n`, unless they are the player's.
+    fn own_hotkey(&self, n: usize) -> Option<Hotkey> {
+        self.skin.layout.own.get(n)?.hotkey.filter(|&h| !taken(key_code(h.key), mods(h)))
+    }
+
+    /// The skin's own window that `code` with `m` opens and closes.
+    pub fn window_of_hotkey(&self, code: KeyCode, m: Mods) -> Option<WindowKey> {
+        let theirs = |&n: &usize| self.own_hotkey(n).is_some_and(|h| key_code(h.key) == code && mods(h) == m);
+        (0..self.skin.layout.own.len()).find(theirs).map(|n| WindowKey::Own(n as u8))
+    }
+
+    /// Says which of the skin's hotkeys are the player's own, and so do
+    /// nothing; a skin's author sees it as the skin loads.
+    pub fn warn_of_taken_hotkeys(&mut self) {
+        let taken: Vec<String> = (self.skin.layout.own.iter())
+            .filter_map(|w| {
+                w.hotkey.filter(|&h| taken(key_code(h.key), mods(h))).map(|key| tr!("player.skinHotkeyTaken", key, window = &w.title))
+            })
+            .collect();
+        for warning in &taken {
+            log::warn!("{warning}");
+        }
+        if let Some(first) = taken.into_iter().next() {
+            self.flash(first);
+        }
+    }
+}
+
+fn mods(h: Hotkey) -> Mods {
+    Mods { ctrl: h.ctrl, alt: h.alt, shift: h.shift }
+}
+
+/// The key on the keyboard a hotkey names.
+fn key_code(key: HotkeyKey) -> KeyCode {
+    use KeyCode as K;
+    const LETTERS: [K; 26] = [
+        K::KeyA,
+        K::KeyB,
+        K::KeyC,
+        K::KeyD,
+        K::KeyE,
+        K::KeyF,
+        K::KeyG,
+        K::KeyH,
+        K::KeyI,
+        K::KeyJ,
+        K::KeyK,
+        K::KeyL,
+        K::KeyM,
+        K::KeyN,
+        K::KeyO,
+        K::KeyP,
+        K::KeyQ,
+        K::KeyR,
+        K::KeyS,
+        K::KeyT,
+        K::KeyU,
+        K::KeyV,
+        K::KeyW,
+        K::KeyX,
+        K::KeyY,
+        K::KeyZ,
+    ];
+    const DIGITS: [K; 10] = [K::Digit0, K::Digit1, K::Digit2, K::Digit3, K::Digit4, K::Digit5, K::Digit6, K::Digit7, K::Digit8, K::Digit9];
+    const F: [K; 12] = [K::F1, K::F2, K::F3, K::F4, K::F5, K::F6, K::F7, K::F8, K::F9, K::F10, K::F11, K::F12];
+    match key {
+        HotkeyKey::Letter(c) => LETTERS[(c as u8 - b'A') as usize],
+        HotkeyKey::Digit(d) => DIGITS[d as usize],
+        HotkeyKey::F(n) => F[n as usize - 1],
     }
 }
 
@@ -113,11 +189,20 @@ mod tests {
 
     /// A skin with a main window and its own `lyrics` window.
     fn model() -> Model {
+        with_hotkeys("Ctrl+Alt+Y", "Alt+G")
+    }
+
+    /// The same with the `lyrics` window opened by `hotkey` and a `vis`
+    /// window by `vis`.
+    fn with_hotkeys(hotkey: &str, vis: &str) -> Model {
         let mut m = Model::for_tests();
-        let toml = "[meta]\nname = \"Own\"\nformat_version = 1\nmin_popamp = \"1.4.0\"\n\
+        let toml = format!(
+            "[meta]\nname = \"Own\"\nformat_version = 1\nmin_popamp = \"1.4.0\"\n\
             [[window]]\nid = \"main\"\nnormal.size = [275, 116]\n\
-            [[window]]\nid = \"lyrics\"\ntitle = \"Lyrics\"\nnormal.size = [200, 100]\nnormal.resize_step = [10, 10]\n\
-            shade.size = [200, 14]\n";
+            [[window]]\nid = \"lyrics\"\ntitle = \"Lyrics\"\nhotkey = \"{hotkey}\"\nnormal.size = [200, 100]\nnormal.resize_step = [10, 10]\n\
+            shade.size = [200, 14]\n\
+            [[window]]\nid = \"vis\"\ntitle = \"Vis\"\nhotkey = \"{vis}\"\nnormal.size = [200, 100]\n"
+        );
         m.skin = popamp_skin::vector::load(&[("skin.toml".to_string(), toml.as_bytes().to_vec())].into(), None).unwrap();
         m
     }
@@ -181,12 +266,36 @@ mod tests {
     }
 
     #[test]
+    fn a_hotkey_opens_its_window_unless_the_player_has_the_key() {
+        let mut m = model();
+        let (ctrl_alt, alt) = (Mods { ctrl: true, alt: true, shift: false }, Mods { alt: true, ..Mods::default() });
+        assert_eq!(m.window_of_hotkey(KeyCode::KeyY, ctrl_alt), Some(WindowKey::Own(0)));
+        assert_eq!(m.window_of_hotkey(KeyCode::KeyY, alt), None, "with its own modifiers only");
+        assert_eq!(m.window_of_hotkey(KeyCode::KeyG, alt), None, "Alt+G is the equalizer's");
+        m.warn_of_taken_hotkeys();
+        let warning = m.transient.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+        assert_eq!(warning, tr!("player.skinHotkeyTaken", key = "Alt+G", window = "Vis"));
+        let mut quiet = with_hotkeys("Ctrl+Alt+Y", "Ctrl+Alt+U");
+        quiet.warn_of_taken_hotkeys();
+        assert!(quiet.transient.is_none() && quiet.window_of_hotkey(KeyCode::KeyU, ctrl_alt) == Some(WindowKey::Own(1)));
+    }
+
+    #[test]
+    fn every_hotkey_names_a_key_on_the_keyboard() {
+        assert_eq!(key_code(HotkeyKey::Letter('A')), KeyCode::KeyA);
+        assert_eq!(key_code(HotkeyKey::Letter('Z')), KeyCode::KeyZ);
+        assert_eq!(key_code(HotkeyKey::Digit(0)), KeyCode::Digit0);
+        assert_eq!(key_code(HotkeyKey::F(12)), KeyCode::F12);
+    }
+
+    #[test]
     fn the_main_menu_lists_the_skins_own_windows() {
         let mut m = model();
         m.toggle_window(WindowKey::Own(0));
         let items = m.own_window_items();
-        assert_eq!(items.len(), 2, "a line, then the window");
-        assert_eq!((items[1].label.as_str(), items[1].checked), ("Lyrics", true));
+        assert_eq!(items.len(), 3, "a line, then the windows");
+        assert_eq!((items[1].label.as_str(), items[1].accel.as_str(), items[1].checked), ("Lyrics", "Ctrl+Alt+Y", true));
+        assert_eq!((items[2].label.as_str(), items[2].accel.as_str()), ("Vis", ""), "the player's key is not the skin's");
         let labels: Vec<String> = m.main_menu().into_iter().map(|i| i.label).collect();
         assert!(labels.iter().any(|l| l == "Lyrics"), "{labels:?}");
         let players = [tr!("menu.main.playlistEditor"), tr!("menu.main.equalizer"), tr!("menu.main.mediaLibrary")];

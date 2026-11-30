@@ -69,6 +69,8 @@ eqBandDb = "EQ: {db} ДБ"
 preampDb = "ПІДСИЛЕННЯ: {db} ДБ"
 # SKIN ERROR: {e}
 skinError = "ПОМИЛКА СКІНА: {e}"
+# SKIN: THE PLAYER USES {key}; {window} HAS NO HOTKEY
+skinHotkeyTaken = "СКІН: {key} ЗАЙНЯТА ПЛЕЄРОМ; ВІКНО {window} БЕЗ КЛАВІШ"
 # STOP AFTER CURRENT: ON
 stopAfterCurrentOn = "ЗУПИНКА ПІСЛЯ ПОТОЧНОГО: УВІМК."
 # STOP AFTER CURRENT: OFF

@@ -20,7 +20,8 @@ All notable changes to this project are documented here. The format follows
   each named by an id and listed in the main menu. A skin's button opens
   any of its windows by id, and a window can give one part a share of its
   width, such as `"70%"`. The player keeps each window's place, size and
-  state under its id.
+  state under its id. A skin can give each of its windows a hotkey; one
+  the player already uses is left out, with a warning.
 
 ### Fixed
 
