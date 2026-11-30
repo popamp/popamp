@@ -28,16 +28,21 @@ While a skin is in use, Popamp checks its files twice a second and loads
 it again after you save a change. If the change breaks the skin, the
 current look stays and the title display shows the error.
 
-## Two ways to build a skin
+## Skins for Popamp 1.4.0
 
-1. **Draw the classic sheets in SVG** (`[sheets]`). You get the classic
-   layout of all three windows and their shade modes, with every button,
-   slider and text, and only draw the pictures. This is the easy way.
-2. **Describe your own windows** (`[[window]]`). You place every element
-   yourself and can give windows any size and set of controls.
+A skin that sets `min_popamp = "1.4.0"` or a later version has exactly
+the windows it describes in `[[window]]`, each once. The `main` window is
+required; any other is optional, and a skin without, say, an `eq`
+window has no equalizer window. A media library is there only if the
+skin describes a `library` window. You place every element yourself and
+can give windows any size and set of controls.
 
-Both can be mixed: windows you describe replace the classic ones, the rest
-keep the classic layout.
+Older skins (no `min_popamp`, or one before 1.4.0) are read the old
+way: the classic layout gives every window they leave out, including a
+media library made of the playlist's pictures, `[shapes]` shapes the
+classic windows, and a window may give only its `bar` view beside the
+classic one. This is kept for a while for the skins already published
+and will be removed; make new skins for 1.4.0.
 
 ## A minimal skin
 
@@ -46,14 +51,22 @@ keep the classic layout.
 name = "My Skin"
 author = "Me"
 format_version = 1
+min_popamp = "1.4.0"
 
-[sheets]
-main = "main.svg"
-cbuttons = "cbuttons.svg"
+[[window]]
+key = "main"
+
+[window.normal]
+size = [275, 116]
+
+[[window.normal.element]]
+type = "image"
+rect = [0, 0, 275, 116]
+normal = "main.svg"
 ```
 
-Sheets you leave out, and anything else missing, come from Popamp's
-default skin.
+Pictures and fonts the skin does not give come from Popamp's default
+skin.
 
 ## `[meta]`
 
@@ -72,6 +85,11 @@ it; a skin with it does not load in older ones at all.
 
 ## `[sheets]`: SVG drawings of the classic sheets
 
+In a skin for Popamp 1.4.0, sheets are pictures for the parts the player
+still draws from them: the small texts without `[text]`, the play time
+without `[clock]`, and the equalizer graph's colours. In an older skin
+they are drawn with the classic layout wherever the sheet would be.
+
 Each key is a classic skin bitmap without `.bmp`; the value is an SVG
 drawing of it at the same size and with the same sprite positions as the
 classic bitmap:
@@ -88,6 +106,9 @@ normal picture at 0, 0, 23 x 18 and its pressed picture at 0, 18. Any
 reference on classic Winamp 2 skins describes where each sprite is.
 
 ## `[shapes]`: window shapes for the classic layout
+
+For skins before Popamp 1.4.0 only; a skin for 1.4.0 gives each view its
+own `shape`.
 
 The opaque part of the picture is the visible window; transparent parts
 let the desktop show through. Keys are `main`, `eq`, `playlist`, and the
@@ -375,8 +396,7 @@ The `library` window is the media library. Its frame is the skin's; one
 Each of its lists has its own scroll bar along its right side, as wide as
 the element's `thumb` picture, which is the bar's thumb (`pressed` while
 it is dragged); without a `thumb` the player draws narrow bars of its
-own. The window needs no `list-scroll`. A skin without a `library` window gets one made of its playlist's
-pictures. It came in Popamp 1.0.0.
+own. The window needs no `list-scroll`. It came in Popamp 1.0.0.
 
 The library has no shade mode. It can be maximized over its monitor:
 `toggle-library-maximize` does it and undoes it, and a double click on a
@@ -393,8 +413,7 @@ its close button does). A plug-in window has no shade view and is no
 bar. In a skin without a `plugin` window, classic skins included, the
 player's built-in skin draws the plug-in windows, with its own pictures
 and letters, whatever skin the player wears. The `plugin` window,
-`[bars]`, `[shade_bars]` and bar buttons come with Popamp 1.3.0; a skin that has them sets
-`min_popamp = "1.3.0"`.
+`[bars]`, `[shade_bars]` and bar buttons come with Popamp 1.4.0.
 
 `[window.shade]` describes the shade mode the same way. Elements are drawn
 in the order they are listed; the mouse goes to the last one under it.

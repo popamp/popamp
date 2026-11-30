@@ -377,6 +377,13 @@ mod tests {
     }
 
     #[test]
+    fn the_built_in_main_window_is_a_window_and_a_bar() {
+        let skin = Skin::builtin_vector(None);
+        let main = skin.layout.window(WindowKey::Main).unwrap();
+        assert!(main.bar.is_some() && main.shade.is_some());
+    }
+
+    #[test]
     fn the_built_in_skin_comes_in_the_colour_set_asked_for() {
         let first = Skin::builtin_vector(None);
         assert!(first.color_sets.len() > 1, "the built-in skin has colour sets");

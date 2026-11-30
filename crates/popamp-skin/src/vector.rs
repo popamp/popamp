@@ -29,7 +29,7 @@ pub fn load(files: &HashMap<String, Vec<u8>>, colors: Option<&str>) -> Result<Sk
 pub(crate) fn load_onto(base: Skin, files: &HashMap<String, Vec<u8>>, colors: Option<&str>) -> Result<Skin, String> {
     let text = files.get(FILE).ok_or(format!("no {FILE}"))?;
     let text = std::str::from_utf8(text).map_err(|e| format!("{FILE}: not UTF-8 text: {e}"))?;
-    check_head(text)?;
+    let own_windows = check_head(text)?;
     let file: SkinFile = toml::from_str(text).map_err(|e| at(text, e.span(), e.message()))?;
     let palette = Palette::read(&file.colors, colors).map_err(|(span, msg)| at(text, Some(span), &msg))?;
     let mut build = Builder {
@@ -46,36 +46,44 @@ pub(crate) fn load_onto(base: Skin, files: &HashMap<String, Vec<u8>>, colors: Op
     build.skin.color_sets = build.palette.sets.clone();
     build.skin.color_set = build.palette.chosen;
     build.skin.vector = true;
-    // The built-in skin's frame for plug-in windows is drawn by the
-    // built-in skin itself, not in this one's pictures and fonts.
-    build.skin.layout.windows.retain(|w| w.key != WindowKey::Plugin);
     build.skin.title = None;
     build.sheets(&file.sheets)?;
-    build.shapes(&file.shapes)?;
-    build.texts(&file)?;
-    build.bars(&file.bars)?;
-    build.shade_bars(&file.shade_bars)?;
-    for w in &file.windows {
-        build.window(w)?;
+    if !own_windows {
+        // A stopgap for skins before 1.4.0, on the classic layout: delete
+        // this line and the `old` module to drop them.
+        return old::build(build, &file);
     }
-    build.skin.layout.windows.sort_by_key(|w| w.key.index());
-    Ok(build.skin)
+    if let Some(shape) = file.shapes.values().next() {
+        return Err(at(text, Some(shape.span()), "`[shapes]` is for skins before Popamp 1.4.0; a view has its own `shape`"));
+    }
+    build.skin.layout.windows.clear();
+    let skin = build.rest(&file, Builder::window)?;
+    skin.layout.window(WindowKey::Main).ok_or(format!("{FILE}: a skin has a `main` window"))?;
+    Ok(skin)
 }
+
+mod old;
+
+/// The first Popamp whose skins describe all their windows: a skin that
+/// needs it or a newer one has only the windows it describes, `main` among
+/// them. Older skins get the classic layout's windows it leaves out.
+const OWN_WINDOWS: &str = "1.4.0";
 
 /// Whether this player may read the file at all, from `min_popamp` and
 /// `format_version`, read before the rest and leniently: a skin for a newer
 /// Popamp is refused for that, not for a key this one does not know. A file
-/// this cannot read gets its error from the full reading.
-fn check_head(text: &str) -> Result<(), String> {
-    let Ok(Head { meta: Some(meta) }) = toml::from_str::<Head>(text) else { return Ok(()) };
-    if let Some(min) = meta.min_popamp {
+/// this cannot read gets its error from the full reading. Ok(true) for a
+/// skin with all its windows, one for [`OWN_WINDOWS`] or newer.
+fn check_head(text: &str) -> Result<bool, String> {
+    let Ok(Head { meta: Some(meta) }) = toml::from_str::<Head>(text) else { return Ok(false) };
+    if let Some(min) = &meta.min_popamp {
         popamp_core::version::check_min(min.get_ref()).map_err(|e| at(text, Some(min.span()), &e))?;
     }
     match meta.format_version {
         Some(v) if *v.get_ref() != FORMAT_VERSION => {
             Err(at(text, Some(v.span()), &format!("this player reads format_version {FORMAT_VERSION}")))
         }
-        _ => Ok(()),
+        _ => Ok(meta.min_popamp.is_some_and(|m| popamp_core::version::at_least(m.get_ref(), OWN_WINDOWS))),
     }
 }
 
@@ -579,33 +587,20 @@ impl Builder<'_> {
                 self.skin.sheets.insert(sheet, b);
             }
         }
-        self.skin = std::mem::replace(&mut self.skin, Skin::bare()).with_layout(crate::Regions::default());
         Ok(())
     }
 
-    fn shapes(&mut self, shapes: &HashMap<String, Spanned<PaintFile>>) -> Result<(), String> {
-        for (name, file) in shapes {
-            let fail = |msg: &str| at(self.text, Some(file.span()), msg);
-            let (key, shade) = match name.strip_suffix("_shade") {
-                Some(k) => (k, true),
-                None => (name.as_str(), false),
-            };
-            let key = WindowKey::all().into_iter().find(|w| w.name() == key);
-            let window = key.and_then(|k| self.skin.layout.windows.iter().position(|w| w.key == k));
-            let Some(window) = window else {
-                return Err(fail(&format!(
-                    "unknown window `{name}`; it can be main, eq, playlist, library, plugin, or one of the first three with _shade"
-                )));
-            };
-            let paint = self.paint(Some(file)).map_err(|e| at(self.text, e.span, &e.msg))?.map(Shape::Picture);
-            let w = &mut self.skin.layout.windows[window];
-            match (shade, &mut w.shade) {
-                (false, _) => w.normal.shape = paint,
-                (true, Some(mode)) => mode.shape = paint,
-                (true, None) => return Err(fail(&format!("window `{}` has no shade mode", key.map(Named::name).unwrap_or_default()))),
-            }
+    /// What follows the pictures: the fonts, the bars and the windows, each
+    /// window added by `window`.
+    fn rest(mut self, file: &SkinFile, window: impl Fn(&mut Self, &WindowFile) -> Result<(), String>) -> Result<Skin, String> {
+        self.texts(file)?;
+        self.bars(&file.bars)?;
+        self.shade_bars(&file.shade_bars)?;
+        for w in &file.windows {
+            window(&mut self, w)?;
         }
-        Ok(())
+        self.skin.layout.windows.sort_by_key(|w| w.key.index());
+        Ok(self.skin)
     }
 
     fn texts(&mut self, file: &SkinFile) -> Result<(), String> {
@@ -682,16 +677,11 @@ impl Builder<'_> {
     /// anew, or as a bar view added to the classic one.
     fn window(&mut self, w: &WindowFile) -> Result<(), String> {
         let name = w.key.0.name();
+        let Some(normal) = &w.normal else { return Err(format!("{name}: a window needs `normal`")) };
+        if self.skin.layout.window(w.key.0).is_some() {
+            return Err(format!("{name}: a skin describes each window once"));
+        }
         let bar = w.bar.as_ref().map(|b| self.bar(w, b)).transpose()?;
-        let Some(normal) = &w.normal else {
-            let described = w.placement.is_some() || w.empty_press.is_some() || w.wheel_volume.is_some() || w.wheel_scrolls_list.is_some();
-            if bar.is_none() || described || w.shade.is_some() {
-                return Err(format!("{name}: a window needs `normal`; without it only `bar` can be given, beside the classic layout"));
-            }
-            let classic = self.skin.layout.windows.iter_mut().find(|old| old.key == w.key.0);
-            classic.ok_or(format!("{name}: there is no classic window to add a bar to"))?.bar = bar;
-            return Ok(());
-        };
         self.check_bar_buttons(w)?;
         let buttons = &w.bar_buttons;
         let mut normal = self.mode(normal, ViewOf::Normal, buttons)?;
@@ -724,7 +714,6 @@ impl Builder<'_> {
                 }
             }
         }
-        self.skin.layout.windows.retain(|old| old.key != def.key);
         self.skin.layout.windows.push(def);
         Ok(())
     }
@@ -1515,7 +1504,7 @@ key = 1
 name = \"X\"
 format_version = 1
 min_popamp = \"{}\"
-",
+{BOTH}",
             popamp_core::version::POPAMP
         ))
         .is_ok());
@@ -1535,6 +1524,29 @@ min_popamp = \"0.8\"
     fn other_format_versions_are_refused() {
         let e = skin("[meta]\nname = \"X\"\nformat_version = 2\n").err().unwrap();
         assert_eq!(e, "skin.toml, line 3: this player reads format_version 1");
+    }
+
+    /// The head of a skin for Popamp 1.4.0, which has only the windows it describes.
+    const OWN: &str = "[meta]\nname = \"Test\"\nformat_version = 1\nmin_popamp = \"1.4.0\"\n";
+
+    #[test]
+    fn a_skin_for_popamp_1_4_has_only_the_windows_it_describes() {
+        let s = skin(&format!("{OWN}{BOTH}[[window]]\nkey = \"playlist\"\nnormal.size = [275, 116]\n")).unwrap();
+        let keys: Vec<_> = s.layout.windows.iter().map(|w| w.key).collect();
+        assert_eq!(keys, [WindowKey::Main, WindowKey::Playlist], "no equalizer, no library, no plug-in frame");
+        assert!(s.layout.window(WindowKey::Main).unwrap().bar.is_none(), "and no classic parts in the main window");
+    }
+
+    #[test]
+    fn a_skin_for_popamp_1_4_needs_its_main_window_once_with_its_views() {
+        let e = skin(&format!("{OWN}[[window]]\nkey = \"eq\"\nnormal.size = [275, 116]\n")).err().unwrap();
+        assert_eq!(e, "skin.toml: a skin has a `main` window");
+        let e = skin(&format!("{OWN}{BOTH}{BOTH}")).err().unwrap();
+        assert_eq!(e, "main: a skin describes each window once");
+        let e = skin(&format!("{OWN}[[window]]\nkey = \"main\"\n[window.bar]\nedge = \"top\"\nsize = [400, 20]\n")).err().unwrap();
+        assert_eq!(e, "main: a window needs `normal`");
+        let e = skin(&format!("{OWN}[shapes]\nmain = \"play.svg\"\n{BOTH}")).err().unwrap();
+        assert!(e.contains("`[shapes]` is for skins before Popamp 1.4.0; a view has its own `shape`"), "{e}");
     }
 
     #[test]

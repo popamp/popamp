@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Skins for Popamp 1.4.0 describe all their windows.** A skin with
+  `min_popamp = "1.4.0"` has only the windows it describes, the main
+  window among them: no equalizer, playlist or media library unless the
+  skin draws one. Older skins keep the classic windows they leave out for
+  now; that way will be removed once the published skins are redrawn.
+
 ### Fixed
 
 - **Sound no longer stutters while the disk is busy** (a large copy to
