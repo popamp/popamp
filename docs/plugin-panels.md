@@ -447,6 +447,16 @@ nor the skins' extra windows.
    its scene and the scene in the `content` rectangle; the visualizer
    window docks; full screen without the frame. The default skin and
    the other skins of ours get a drawn `plugin` window (skins 2.2.0).
+   Done (2026-11-30) but for the skins: the visualizer is a plug-in
+   window like a panel's (moved, resized, closed and placed by the
+   frame, one at a time), the player hands `popamp-visual` the frame as
+   a picture with the content's rectangle (`Control::frame`), and F, a
+   double click on the scene or Esc go to and from full screen. Unlike
+   the plan above, its window is an ordinary one, not a tool window
+   (window managers give only those the whole screen), and under
+   Wayland a window of its own, not a subsurface: there it does not
+   dock. Tried under X11 (openbox) with software Vulkan; Windows and
+   macOS built, not yet run.
 4. **The lyrics plug-in**, `plugin-lyrics`, as its own repository like
    `plugin-spectrum`.
 5. The broadcast desk on the same panels (`knob`, `meter`, `label` from

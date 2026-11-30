@@ -25,7 +25,7 @@ popamp-plugin-api = { git = "https://github.com/popamp/popamp-plugin-api", branc
 popamp-plugins = { path = "crates/popamp-plugins" }
 # Popamp's default skin, a repository of its own so it can be forked alone.
 popamp-skin-default = { git = "https://github.com/popamp/popamp-skin-default", branch = "plugin-frame" }
-popamp-visual = { git = "https://github.com/popamp/popamp-visual", branch = "main" }
+popamp-visual = { git = "https://github.com/popamp/popamp-visual", branch = "frame" }
 symphonia = { version = "0.5", features = ["all", "opt-simd"] }
 symphonia-metadata = "0.5"
 libloading = "0.8"

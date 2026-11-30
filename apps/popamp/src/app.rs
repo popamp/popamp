@@ -273,6 +273,11 @@ impl App {
         if k == WinSlot::Library && self.model.settings().ml_max {
             return WindowRole::Main;
         }
+        // A visualizer's is an ordinary window too: a window manager lets
+        // only those take the whole screen.
+        if self.is_scene(k) {
+            return WindowRole::Main;
+        }
         match self.placement(k) {
             Placement::Free => WindowRole::Main,
             Placement::Docked => WindowRole::Docked,
@@ -354,6 +359,9 @@ impl App {
         }
         let role = self.role(k);
         let own = k == WinSlot::Library && self.model.settings().ml_max;
+        // A visualizer's window is the GPU's to draw on: a window of the
+        // system's own, also under Wayland.
+        let scene = self.is_scene(k);
         let mut attrs = platform::attributes(role)
             .with_title(crate::bind::title(&self.model, k))
             .with_inner_size(platform::size(scale.px(w), scale.px(h)))
@@ -368,7 +376,7 @@ impl App {
         }
         // Under Wayland only the main window is a window; its picture
         // carries its shape, so it has see-through pixels.
-        let made = if wayland && k != WinSlot::Main && !own {
+        let made = if wayland && k != WinSlot::Main && !own && !scene {
             self.platform.child(pos, true).ok_or_else(|| "no main window to place it against".to_string())
         } else if let (true, Some(edge)) = (wayland, bar::edge(&self.model).filter(|_| role == WindowRole::Bar)) {
             // The bar is a layer of the desktop. A window of winit's is
@@ -382,13 +390,17 @@ impl App {
             }
             self.platform.bar(edge, pos, (scale.px(w), scale.px(h))).ok_or_else(|| "the compositor makes no bar".to_string())
         } else {
-            el.create_window(attrs.with_transparent(wayland)).map_err(|e| e.to_string()).and_then(|w| {
+            el.create_window(attrs.with_transparent(wayland && !scene)).map_err(|e| e.to_string()).and_then(|w| {
                 let w = Arc::new(w);
                 w.set_cursor(CursorIcon::Default);
                 // The window made through the platform is the main one: under
                 // Wayland the one the others are parts of. The library's own
-                // is not it.
-                let surface = if own { Surface::soft(&w)? } else { self.platform.surface(&w, pos)? };
+                // is not it, nor a visualizer's.
+                let surface = match (own, scene) {
+                    (_, true) => Surface::Gpu,
+                    (true, false) => Surface::soft(&w)?,
+                    (false, false) => self.platform.surface(&w, pos)?,
+                };
                 Ok((Win::Top(w.clone()), surface))
             })
         };
@@ -546,6 +558,7 @@ impl App {
             }
         }
         self.attach_docked();
+        self.follow_visualizer();
         if left_bar {
             self.off_bar = [false; WinSlot::COUNT];
             for k in [WinSlot::Eq, WinSlot::Playlist, WinSlot::Library] {
@@ -909,7 +922,48 @@ impl App {
         let factor = if platform::DESKTOP_IN_POINTS { w.window.scale_factor() } else { 1.0 };
         let (pw, ph) = surface_size(layout, (lw, lh), factor);
         let frame = &w.frame;
+        // A visualizer's frame goes to the GPU, which puts the scene in it.
+        let content = (self.visualizer.slot() == Some(k)).then(|| self.skins[i].content_rect(&self.model)).flatten();
+        if self.visualizer.present(k, frame, scale, (pw, ph), (lw, lh), content) {
+            return;
+        }
         w.surface.present((pw as i32, ph as i32), |buf| scale.present(frame, buf, pw as usize, ph as usize));
+    }
+
+    /// Whether `k` is the visualizer's window.
+    fn is_scene(&self, k: WinSlot) -> bool {
+        k.plugin_index().is_some_and(|n| self.model.scene_window().is_some_and(|(open, _)| open == n))
+    }
+
+    /// The visualizer draws in the window made for it, and stops when the
+    /// window goes.
+    fn follow_visualizer(&mut self) {
+        let wins = &self.wins;
+        self.visualizer.follow(&mut self.model, |k| wins[k.index()].as_ref().and_then(|w| w.window.top().cloned()));
+    }
+
+    /// After the visualizer's scene took the whole screen or gave it back:
+    /// a shaped frame's shape is off in full screen, and on again after.
+    fn scene_full_changed(&mut self, was: bool) {
+        let (Some(k), full) = (self.visualizer.slot(), self.visualizer.full()) else { return };
+        if full == was {
+            return;
+        }
+        let Some(w) = self.wins[k.index()].as_mut() else { return };
+        w.shape_sig = None;
+        if full {
+            // No mask is the whole window; under X11 a rectangle as big as any screen.
+            let whole = (i16::MAX as i32, i16::MAX as i32);
+            if let Some(Err(e)) = w.window.top().map(|top| self.platform.set_shape(top, None, whole)) {
+                log::debug!("shape: {e}");
+            }
+        } else {
+            // Back to the skin's size, which the window manager may not
+            // give back by itself.
+            self.apply_layout(WinSlot::Main);
+            self.update_shapes();
+            self.render(k);
+        }
     }
 
     /// Draws the plug-in windows on screen again.
@@ -2045,7 +2099,11 @@ impl App {
                     });
                 }
                 UiReq::Panel(kind) => self.open_panel(el, kind),
-                UiReq::Visualizer(id) => self.visualizer.open(el, &mut self.model, id),
+                UiReq::SceneFullScreen => {
+                    let was = self.visualizer.full();
+                    self.visualizer.toggle_full();
+                    self.scene_full_changed(was);
+                }
                 UiReq::Menu(items) => {
                     let at = self.cursor_screen(WinSlot::Main);
                     self.open_popup(el, items, at, false);
@@ -2419,7 +2477,19 @@ impl ApplicationHandler<AppEvent> for App {
             return;
         }
         if self.visualizer.owns(id) {
-            return self.visualizer.event(ev);
+            let was = self.visualizer.full();
+            let took = self.visualizer.event(&ev);
+            self.scene_full_changed(was);
+            match took {
+                crate::visualizer::Took::Pass => {}
+                crate::visualizer::Took::Used => return,
+                crate::visualizer::Took::Close => {
+                    if let Some(n) = self.visualizer.slot().and_then(WinSlot::plugin_index) {
+                        self.model.close_plugin_window(n);
+                    }
+                    return self.after_model(el);
+                }
+            }
         }
         if let Some(i) = self.panels.iter().position(|p| p.window.id() == id) {
             return self.panel_event(el, i, ev);

@@ -97,10 +97,10 @@ pub enum UiReq {
     /// Open (or raise) one of Popamp's own dialog windows.
     Panel(PanelKind),
     Menu(Vec<MenuItem>),
-    /// Open this visual plug-in. A build without visualizers has none to
-    /// open.
+    /// The visualizer's scene to the whole screen, or back into its frame.
+    /// A build without visualizers never asks.
     #[allow(dead_code)]
-    Visualizer(crate::visualizer::VisualId),
+    SceneFullScreen,
     /// Window visibility/size/scale changed; re-layout and redraw.
     Layout,
     Minimize,
@@ -1707,7 +1707,7 @@ impl Model {
             MenuAction::Cmd(c) => self.exec(c),
             MenuAction::Skin(p) => self.set_skin(p),
             MenuAction::VisMode(m) => self.settings_mut().sa = m,
-            MenuAction::Visualizer(id) => self.ui.push(UiReq::Visualizer(id)),
+            MenuAction::Visualizer(id) => self.open_visualizer(id),
             MenuAction::Plugin(item) => self.plugin_menu(item),
             MenuAction::Window(key) => self.toggle_window(key),
             MenuAction::SaStyle(s) => self.settings_mut().sa_style = s,

@@ -249,8 +249,8 @@ impl Model {
         for (_, l) in &self.plugins.listeners {
             l.track(track.clone());
         }
-        for w in self.plugins.windows.iter().flatten() {
-            w.view.borrow_mut().new_track();
+        for (_, view) in self.plugins.windows.iter().flatten().filter_map(|w| w.panel()) {
+            view.borrow_mut().new_track();
         }
     }
 
@@ -1717,6 +1717,60 @@ mod tests {
         assert_eq!(m.plugin_window(0).map(|w| w.pos), Some((500, 300)), "open when the player last ran");
         m.on_plugins(m.plugins.loads, Vec::new(), Vec::new());
         assert!(m.plugin_window(0).is_none(), "its plug-in turned off");
+    }
+
+    /// The test panel and the test visualizer, both on.
+    #[cfg(feature = "visualizers")]
+    fn with_visual() -> Model {
+        let (mut m, _rx) = with_panel();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/popamp-plugins/tests/fixtures");
+        let dir = m.paths.plugins_dir().join("test-visual");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(fixtures.join("test-visual/plugin.toml"), dir.join("plugin.toml")).unwrap();
+        std::fs::copy(fixtures.join("test/plugin.wasm"), dir.join("plugin.wasm")).unwrap();
+        m.config.set_plugin_grant("test-visual", &grant_of(&std::fs::read_to_string(dir.join("plugin.toml")).unwrap()));
+        let list = installed::load_all(&m.paths.plugins_dirs(), &m.config.plugins(), &m.source_context(), &[]);
+        m.on_plugins(m.plugins.loads, list, Vec::new());
+        m
+    }
+
+    #[cfg(feature = "visualizers")]
+    #[test]
+    fn a_visualizer_opens_in_a_resizable_frame_beside_the_panels() {
+        use crate::visualizer::VisualId;
+        use crate::win_slot::WinSlot;
+        let mut m = with_visual();
+        m.toggle_plugin_window("test-panel");
+        m.open_visualizer(VisualId("test-visual".into()));
+        assert_eq!(m.scene_window(), Some((1, "test-visual")), "the panel keeps window 0");
+        let slot = WinSlot::plugin(1);
+        assert!(crate::bind::shown(&m, slot));
+        assert_eq!(crate::bind::title(&m, slot), "Test Visual");
+        let def = m.window_def(popamp_skin::layout::WindowKey::Plugin).unwrap().clone();
+        let size = frame_size(&def, (400, 225));
+        assert_eq!(m.plugin_window(1).unwrap().size, size, "the skin's frame around a 16:9 scene");
+        assert!(m.plugin_window_def(1).is_none(), "in the skin's frame");
+        assert!(m.set_plugin_window_size(1, (size.0 + 50, size.1 + 50)), "a scene resizes");
+        let ticked: Vec<_> = m.visualizer_items().into_iter().filter(|i| i.checked).map(|i| i.label).collect();
+        assert_eq!(ticked, ["Test Visual"]);
+        m.open_visualizer(VisualId("test-visual".into()));
+        assert_eq!(m.plugins.windows.iter().flatten().count(), 2, "opened again, still one");
+        crate::skinwin::run(slot, &mut m, popamp_core::Command::CloseWindow);
+        assert!(m.scene_window().is_none() && m.plugin_window(0).is_some() && !m.quit, "its frame's close button closes it alone");
+        m.open_visualizer(VisualId("test-visual".into()));
+        assert_eq!(m.plugin_window(1).unwrap().size, (size.0 + 50, size.1 + 50), "at its last size");
+    }
+
+    #[cfg(feature = "visualizers")]
+    #[test]
+    fn a_visualizer_s_window_stays_while_its_plug_in_is_on() {
+        let mut m = with_visual();
+        m.open_visualizer(crate::visualizer::VisualId("test-visual".into()));
+        let list = installed::load_all(&m.paths.plugins_dirs(), &m.config.plugins(), &m.source_context(), &[]);
+        m.on_plugins(m.plugins.loads, list, Vec::new());
+        assert_eq!(m.scene_window(), Some((0, "test-visual")), "the plug-ins loaded anew");
+        m.on_plugins(m.plugins.loads, Vec::new(), Vec::new());
+        assert!(m.scene_window().is_none(), "its plug-in turned off");
     }
 
     #[test]

@@ -50,6 +50,10 @@ impl Model {
     }
 
     pub fn close_plugin_window(&mut self, _: usize) {}
+
+    pub fn scene_window(&self) -> Option<(usize, &str)> {
+        None
+    }
 }
 
 /// A window of the player's has no `content`.
@@ -64,6 +68,10 @@ impl SkinWin {
 
     pub(crate) fn content_wheel(&mut self, _: &Model, _: (i32, i32), _: i32) -> bool {
         false
+    }
+
+    pub(crate) fn content_rect(&self, _: &Model) -> Option<Rect> {
+        None
     }
 }
 
