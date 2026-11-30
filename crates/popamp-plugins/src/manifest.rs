@@ -36,6 +36,14 @@ pub struct PanelSpec {
     pub file: String,
     /// Its menu item and window name.
     pub title: String,
+    /// Whether the player's skin frames its window; without, the panel is
+    /// the whole window and moves, resizes and closes by its own elements.
+    #[serde(default = "framed")]
+    pub frame: bool,
+}
+
+fn framed() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -798,6 +806,8 @@ net = ["lrclib.net"]
     fn a_panel_is_a_file_inside_the_folder_with_a_short_title_of_a_panel_plugin() {
         let spec = Manifest::parse(LYRICS).unwrap().panel.unwrap();
         assert_eq!((spec.file.as_str(), spec.title.as_str()), ("panel/panel.toml", "Lyrics"));
+        assert!(spec.frame, "framed unless it says not");
+        assert!(!lyrics(("title = \"Lyrics\"", "title = \"Lyrics\"\nframe = false")).unwrap().panel.unwrap().frame);
         let outside = "the panel's file \"../panel.toml\" is not a path inside the plug-in's folder";
         assert_eq!(lyrics(("file = \"panel/panel.toml\"", "file = \"../panel.toml\"")).unwrap_err(), outside);
         assert!(lyrics(("file = \"panel/panel.toml\"", "file = \"/etc/panel.toml\"")).is_err());

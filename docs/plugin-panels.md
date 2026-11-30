@@ -168,6 +168,7 @@ A plug-in may have one panel. The manifest says so:
 [panel]
 file = "panel/panel.toml"
 title = "Lyrics"                 # its menu item and window name
+frame = false                    # optional: no skin frame around it
 ```
 
 **A panel docks** to the main window, the playlist and the library, and
@@ -178,7 +179,8 @@ panels open there is no good place to decide for each, so the user
 places them.
 
 **Every plug-in window has the skin's frame**, a panel's and a
-visualizer's alike, never the desktop's title bar. The frame is the
+visualizer's alike, never the desktop's title bar, unless the panel's
+manifest says `frame = false` (see below). The frame is the
 skin's own window for plug-ins, described below; the panel is drawn in
 its `content` element, and the frame's title shows the panel's `title`
 or the visualizer's name.
@@ -224,6 +226,13 @@ click = "close-window"       # closes this window
   `resize_step` (the frame's own step when the panel has none). A
   `drag` in a panel is no longer needed, since the frame's title moves
   it, but it is still allowed.
+- **`frame = false`** in `[panel]` is the plug-in's to say, not the
+  user's: the player then draws no frame, and the panel is the whole
+  window, of the panel's `size` (and `resize_step`). It still docks.
+  It has no title bar, so the panel does what the frame would with
+  its own elements: a `drag` moves the window, a `resize` resizes it
+  and a button with `click = "close-window"` closes it. Without them it
+  is closed from the main menu. The default is `true`, a frame.
 - **A visualizer** draws in the `content` rectangle and the player
   draws the frame around it: the visualizer's GPU thread gets the frame
   as a picture with a hole where the content is, and draws it over its

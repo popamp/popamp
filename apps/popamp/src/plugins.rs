@@ -1600,15 +1600,19 @@ mod tests {
     /// A model with the panel side of the test plug-in, allowed and
     /// loaded, and the events its threads send.
     fn with_panel() -> (Model, std::sync::mpsc::Receiver<AppEvent>) {
+        with_panel_of(|manifest| manifest)
+    }
+
+    /// The test panel, its manifest changed by `edit`.
+    fn with_panel_of(edit: fn(String) -> String) -> (Model, std::sync::mpsc::Receiver<AppEvent>) {
         let mut m = crate::panels::tests::songs(&["Alpha", "Beta"]);
         let (tx, rx) = std::sync::mpsc::channel();
         m.events = crate::model::Events::Test(tx);
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/popamp-plugins/tests/fixtures");
         let dir = m.paths.plugins_dir().join("test-panel");
         std::fs::create_dir_all(&dir).unwrap();
-        for f in ["plugin.toml", "panel.toml"] {
-            std::fs::copy(fixtures.join("test-panel").join(f), dir.join(f)).unwrap();
-        }
+        std::fs::copy(fixtures.join("test-panel/panel.toml"), dir.join("panel.toml")).unwrap();
+        std::fs::write(dir.join("plugin.toml"), edit(std::fs::read_to_string(fixtures.join("test-panel/plugin.toml")).unwrap())).unwrap();
         std::fs::copy(fixtures.join("test/plugin.wasm"), dir.join("plugin.wasm")).unwrap();
         m.config.set_plugin_grant("test-panel", &grant_of(&std::fs::read_to_string(dir.join("plugin.toml")).unwrap()));
         let list = installed::load_all(&m.paths.plugins_dirs(), &m.config.plugins(), &m.source_context(), &[]);
@@ -1673,6 +1677,26 @@ mod tests {
         assert!(r.w >= 200 && r.h >= 100, "the panel fits: {r:?}");
         assert!(crate::bind::shown(&m, crate::win_slot::WinSlot::plugin(0)));
         assert_eq!(crate::bind::title(&m, crate::win_slot::WinSlot::plugin(0)), "Test");
+    }
+
+    #[test]
+    fn a_panel_without_a_frame_is_its_window_whole_and_closes_by_its_own_button() {
+        use crate::win_slot::WinSlot;
+        let (mut m, _rx) = with_panel_of(|t| t.replace("title = \"Test\"", "title = \"Test\"\nframe = false"));
+        m.toggle_plugin_window("test-panel");
+        let slot = WinSlot::plugin(0);
+        assert_eq!(crate::bind::window_size(&m, slot), (200, 100), "the panel's size, no frame around it");
+        let (w, h) = (200, 100);
+        let mut b = popamp_skin::Bitmap::new(w, h, 0);
+        let win = crate::skinwin::SkinWin::new(slot);
+        let mut fonts = crate::font::Fonts::for_skin(m.skin_of(popamp_skin::layout::WindowKey::Plugin));
+        win.draw(&m, &mut fonts, &mut crate::canvas::Canvas::new(&mut b, crate::scale::Scale::ONE), true);
+        let bg = m.skin_of(popamp_skin::layout::WindowKey::Plugin).pl.normal_bg & 0xffffff;
+        // The top right one is the panel's button.
+        let corners = [(0, 0), (0, h - 1), (w - 1, h - 1)];
+        assert!(corners.iter().all(|&(x, y)| b.px[(y * w + x) as usize] & 0xffffff == bg), "the panel to its very corners");
+        crate::skinwin::run(slot, &mut m, popamp_core::Command::CloseWindow);
+        assert!(m.plugin_window(0).is_none() && !m.quit, "`close-window` on its button closes it");
     }
 
     #[test]

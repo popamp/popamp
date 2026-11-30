@@ -27,6 +27,10 @@ impl Model {
         match item {}
     }
 
+    pub fn plugin_window_def(&self, _: usize) -> Option<&popamp_skin::layout::WindowDef> {
+        None
+    }
+
     pub fn plugin_window_title(&self, _: usize) -> Option<String> {
         None
     }

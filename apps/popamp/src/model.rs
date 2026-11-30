@@ -963,6 +963,12 @@ impl Model {
         self.skin_of(key).layout.window(key)
     }
 
+    /// How window `slot` is drawn: as the skin describes its kind, or, for
+    /// a plug-in's panel without a frame, as the panel alone.
+    pub fn slot_def(&self, slot: crate::win_slot::WinSlot) -> Option<&popamp_skin::layout::WindowDef> {
+        slot.plugin_index().and_then(|n| self.plugin_window_def(n)).or_else(|| self.window_def(slot.def()))
+    }
+
     /// The built-in skin with the colour set the user picked.
     fn builtin_skin(&self) -> Skin {
         Skin::builtin_vector(Some(&self.settings().skin_colors))

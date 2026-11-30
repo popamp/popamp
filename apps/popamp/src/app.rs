@@ -741,7 +741,7 @@ impl App {
         let shown = |k: WinSlot| self.wanted_visible(k).then(|| self.logical_size(k));
         let sized = |k: WinSlot, height_known: bool| -> Option<Sized> {
             self.wanted_visible(k).then_some(())?;
-            let mode = self.model.window_def(k.def())?.mode(crate::bind::view(&self.model, k));
+            let mode = self.model.slot_def(k)?.mode(crate::bind::view(&self.model, k));
             let now = crate::bind::stored_size(&self.model, k);
             let height = if height_known { mode.height } else { Dim::Fixed(now.1) };
             Some(Sized { width: mode.width, height, now })
@@ -803,7 +803,7 @@ impl App {
     fn keep_grip_on_screen(&mut self, key: WinSlot, old: Option<Rect>, pos: (i32, i32)) -> bool {
         let Some(old) = old.filter(|_| crate::bind::maximized_area(&self.model, key).is_none()) else { return false };
         // The monitor it was on: the new place may be off every screen.
-        let (Some(def), Some(area)) = (self.model.window_def(key.def()), self.usable_area_at(key, (old.0, old.1))) else {
+        let (Some(def), Some(area)) = (self.model.slot_def(key), self.usable_area_at(key, (old.0, old.1))) else {
             return false;
         };
         let scale = self.scale(key);
@@ -857,7 +857,7 @@ impl App {
     fn update_shapes(&mut self) {
         for k in WinSlot::every() {
             let scale = self.scale(k);
-            let def = self.model.window_def(k.def());
+            let def = self.model.slot_def(k);
             let shape = def.and_then(|d| d.mode(crate::bind::view(&self.model, k)).shape.as_ref());
             let Some(w) = self.wins[k.index()].as_mut() else { continue };
             let size = (scale.px(w.size.0), scale.px(w.size.1));

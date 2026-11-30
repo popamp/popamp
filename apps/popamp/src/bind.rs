@@ -173,12 +173,12 @@ pub fn menu(model: &Model, m: MenuRef) -> Vec<MenuItem> {
 /// The look the window has on screen.
 pub fn view(model: &Model, key: WinSlot) -> View {
     let as_bar = key == WinSlot::Main && model.settings().main_bar && !model.no_bar;
-    model.window_def(key.def()).map_or(View::Normal, |d| d.view(as_bar, shaded(model, key)))
+    model.slot_def(key).map_or(View::Normal, |d| d.view(as_bar, shaded(model, key)))
 }
 
 /// Where the window goes, for the look it has now.
 pub fn placement(model: &Model, key: WinSlot) -> Placement {
-    match model.window_def(key.def()).map_or(Placement::Docked, |d| d.placement_in(view(model, key))) {
+    match model.slot_def(key).map_or(Placement::Docked, |d| d.placement_in(view(model, key))) {
         Placement::Bar(_) if model.no_bar => Placement::Free,
         placement => placement,
     }
@@ -224,7 +224,7 @@ pub fn shown(model: &Model, key: WinSlot) -> bool {
             None => key.plugin_index().and_then(|n| model.plugin_window_title(n)).is_some(),
         },
     };
-    open && model.window_def(key.def()).is_some()
+    open && model.slot_def(key).is_some()
 }
 
 pub fn position(model: &Model, key: WinSlot) -> (i32, i32) {
@@ -284,7 +284,7 @@ pub fn stored_size(model: &Model, key: WinSlot) -> (i32, i32) {
 /// width in the steps its layout allows, the height as `height` gives it
 /// from the layout's and the wanted one. True if the size changed.
 pub fn resize(model: &mut Model, key: WinSlot, start: (i32, i32), dx: i32, dy: i32, height: impl Fn(Dim, i32) -> i32) -> bool {
-    let Some(def) = model.window_def(key.def()) else { return false };
+    let Some(def) = model.slot_def(key) else { return false };
     let size = (def.normal.width.snap(start.0 + dx), height(def.normal.height, start.1 + dy));
     if size == stored_size(model, key) {
         return false;
@@ -346,7 +346,7 @@ pub fn maximized_area(model: &Model, key: WinSlot) -> Option<crate::bar::Screen>
 }
 
 pub fn window_size(model: &Model, key: WinSlot) -> (i32, i32) {
-    let Some(def) = model.window_def(key.def()) else { return (0, 0) };
+    let Some(def) = model.slot_def(key) else { return (0, 0) };
     if let Some(a) = maximized_area(model, key) {
         let s = scale(model, key);
         return (s.skin(a.w), s.skin(a.h));

@@ -91,7 +91,7 @@ impl SkinWin {
     }
 
     fn def<'a>(&self, model: &'a Model) -> Option<&'a WindowDef> {
-        model.window_def(self.key.def())
+        model.slot_def(self.key)
     }
 
     pub(crate) fn current<'a>(&self, model: &'a Model) -> Option<Current<'a>> {

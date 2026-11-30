@@ -175,6 +175,30 @@ pub struct WindowDef {
 }
 
 impl WindowDef {
+    /// A window that is a plug-in's panel and nothing else, of the panel's
+    /// `size`, resizable in `step` when it has one. It docks; it moves
+    /// only by the panel's own elements, as nothing else is in it.
+    pub fn bare(size: (i32, i32), step: Option<(i32, i32)>) -> WindowDef {
+        let dim = |min, step: Option<i32>| step.map_or(Dim::Fixed(min), |step| Dim::Free { min, step });
+        let whole = Place { left: Pos::start(0), top: Pos::start(0), right: Pos::end(0), bottom: Pos::end(0) };
+        let normal = Mode {
+            width: dim(size.0, step.map(|s| s.0)),
+            height: dim(size.1, step.map(|s| s.1)),
+            cursor: CursorKind::Normal,
+            elements: vec![Element::new(whole, Kind::Content)],
+            shape: None,
+        };
+        WindowDef {
+            key: WindowKey::Plugin,
+            placement: Placement::Docked,
+            normal,
+            shade: None,
+            bar: None,
+            empty_press: EmptyPress::Nothing,
+            wheel: Wheel::Volume(8),
+        }
+    }
+
     pub fn mode(&self, view: View) -> &Mode {
         match (view, &self.shade, &self.bar) {
             (View::Shade, Some(s), _) => s,

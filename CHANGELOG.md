@@ -22,6 +22,9 @@ All notable changes to this project are documented here. The format follows
   width, such as `"70%"`. The player keeps each window's place, size and
   state under its id. A skin can give each of its windows a hotkey; one
   the player already uses is left out, with a warning.
+- **A plug-in's panel can come without the skin's frame**: with
+  `frame = false` under `[panel]` in its manifest, the panel is its whole
+  window, moved, resized and closed by its own elements.
 
 ### Fixed
 

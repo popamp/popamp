@@ -307,6 +307,16 @@ text = "title"
         assert_eq!(p.elements[2].tip.as_deref(), Some("Search again"));
     }
 
+    #[test]
+    fn a_panel_moves_resizes_and_closes_its_window_by_its_own_elements() {
+        let own = "[[element]]\ntype = \"drag\"\nrect = [0, 0, 200, 12]\n\n[[element]]\ntype = \"button\"\nrect = [260, 0, 12, 12]\n\
+                   label = \"x\"\nclick = \"close-window\"\n\n[[element]]\ntype = \"resize\"\nrect = [265, 222, 10, 10]\n";
+        let p = parse("panel.toml", &format!("{LYRICS}\n{own}")).unwrap();
+        let kinds: Vec<_> = p.elements.iter().rev().take(3).map(|e| e.kind.clone()).collect();
+        let close = Kind::Button { label: "x".into(), click: Bound::Player(Command::CloseWindow) };
+        assert_eq!(kinds, [Kind::Resize, close, Kind::Drag]);
+    }
+
     fn fails(from: &str, to: &str) -> String {
         assert!(LYRICS.contains(from), "{from}");
         parse("panel.toml", &LYRICS.replacen(from, to, 1)).unwrap_err()
