@@ -302,7 +302,7 @@ mod tests {
     #[test]
     fn a_plugin_window_comes_up_with_the_others() {
         let panel = WinSlot::plugin(0);
-        let with_a_panel = |k: WinSlot| !k.is_plugin() || k == panel;
+        let with_a_panel = |k: WinSlot| !k.comes_and_goes() || k == panel;
         let order = [WinSlot::Main, WinSlot::Eq, WinSlot::Library, panel, WinSlot::Playlist];
         assert_eq!(crate::app::raise_order(WinSlot::Playlist, with_a_panel), order);
     }

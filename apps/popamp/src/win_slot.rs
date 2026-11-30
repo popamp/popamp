@@ -1,7 +1,8 @@
-//! Which window on screen: one of the player's own four, or, in a build
-//! with plug-ins, one of the plug-in windows, each framed by the skin's
-//! `plugin` window. A skin describes windows by [`WindowKey`]; every
-//! plug-in window takes the description of the frame.
+//! Which window on screen: one of the player's own four, one of the
+//! skin's own windows, or, in a build with plug-ins, one of the plug-in
+//! windows, each framed by the skin's `plugin` window. A skin describes
+//! windows by [`WindowKey`]; every plug-in window takes the description of
+//! the frame.
 
 use crate::plugin_windows::WINDOWS as PLUGIN_WINDOWS;
 use popamp_skin::layout::WindowKey;
@@ -17,13 +18,21 @@ impl WinSlot {
     pub const Library: WinSlot = WinSlot(3);
     /// The player's own windows.
     pub const ALL: [WinSlot; 4] = [WinSlot::Main, WinSlot::Eq, WinSlot::Playlist, WinSlot::Library];
-    /// Every window there can be, plug-in windows after the player's;
-    /// a build without plug-ins has none of those.
-    pub const COUNT: usize = 4 + PLUGIN_WINDOWS;
+    /// Where the plug-in windows start: after the player's and the skin's own.
+    const PLUGINS: usize = 4 + WindowKey::OWN;
+    /// Every window there can be, the skin's own after the player's and
+    /// plug-in windows last; a build without plug-ins has none of those.
+    pub const COUNT: usize = WinSlot::PLUGINS + PLUGIN_WINDOWS;
 
     /// Plug-in window `n`, from 0.
     pub fn plugin(n: usize) -> WinSlot {
-        assert!(4 + n < WinSlot::COUNT, "plug-in window {n} of {PLUGIN_WINDOWS}");
+        assert!(WinSlot::PLUGINS + n < WinSlot::COUNT, "plug-in window {n} of {PLUGIN_WINDOWS}");
+        WinSlot((WinSlot::PLUGINS + n) as u8)
+    }
+
+    /// The skin's own window `n`, from 0.
+    pub fn own(n: usize) -> WinSlot {
+        assert!(n < WindowKey::OWN, "own window {n} of {}", WindowKey::OWN);
         WinSlot(4 + n as u8)
     }
 
@@ -34,11 +43,22 @@ impl WinSlot {
 
     /// The number of a plug-in window.
     pub fn plugin_index(self) -> Option<usize> {
-        (self.0 >= 4).then(|| self.0 as usize - 4)
+        self.is_plugin().then(|| self.0 as usize - WinSlot::PLUGINS)
     }
 
     /// Whether it is a plug-in window.
     pub fn is_plugin(self) -> bool {
+        self.0 as usize >= WinSlot::PLUGINS
+    }
+
+    /// The number of one of the skin's own windows.
+    pub fn own_index(self) -> Option<usize> {
+        (4..WinSlot::PLUGINS).contains(&(self.0 as usize)).then(|| self.0 as usize - 4)
+    }
+
+    /// Whether the window is there only while it is open, as a plug-in's
+    /// or one of the skin's own, not made with the player's.
+    pub fn comes_and_goes(self) -> bool {
         self.0 >= 4
     }
 
@@ -54,7 +74,10 @@ impl WinSlot {
             1 => WindowKey::Eq,
             2 => WindowKey::Playlist,
             3 => WindowKey::Library,
-            _ => WindowKey::Plugin,
+            _ => match self.own_index() {
+                Some(n) => WindowKey::Own(n as u8),
+                None => WindowKey::Plugin,
+            },
         }
     }
 }
@@ -69,6 +92,7 @@ impl From<WindowKey> for WinSlot {
             WindowKey::Playlist => WinSlot::Playlist,
             WindowKey::Library => WinSlot::Library,
             WindowKey::Plugin => WinSlot::plugin(0),
+            WindowKey::Own(n) => WinSlot::own(n as usize),
         }
     }
 }
@@ -85,10 +109,18 @@ mod tests {
     }
 
     #[test]
+    fn the_skins_own_windows_come_after_the_players() {
+        let own: Vec<WinSlot> = WinSlot::every().skip(4).take(WindowKey::OWN).collect();
+        assert_eq!(own.iter().map(|k| k.def()).collect::<Vec<_>>(), (0..8).map(WindowKey::Own).collect::<Vec<_>>());
+        assert!(own.iter().all(|&k| k.comes_and_goes() && !k.is_plugin() && WinSlot::from(k.def()) == k));
+        assert!(WinSlot::ALL.iter().all(|k| !k.comes_and_goes() && k.own_index().is_none()));
+    }
+
+    #[test]
     fn plugin_windows_come_after_the_players_and_share_one_frame() {
-        let plugins: Vec<WinSlot> = WinSlot::every().skip(WinSlot::ALL.len()).collect();
+        let plugins: Vec<WinSlot> = WinSlot::every().skip(WinSlot::ALL.len() + WindowKey::OWN).collect();
         assert_eq!(plugins.len(), PLUGIN_WINDOWS);
-        assert!(plugins.iter().all(|k| k.is_plugin() && k.def() == WindowKey::Plugin));
+        assert!(plugins.iter().all(|k| k.is_plugin() && k.comes_and_goes() && k.own_index().is_none() && k.def() == WindowKey::Plugin));
         let numbers: Vec<Option<usize>> = plugins.iter().map(|k| k.plugin_index()).collect();
         assert_eq!(numbers, (0..PLUGIN_WINDOWS).map(Some).collect::<Vec<_>>());
         assert!(WinSlot::ALL.iter().all(|k| !k.is_plugin() && k.plugin_index().is_none()));

@@ -21,6 +21,8 @@ pub enum MenuAction {
     /// never makes one.
     #[allow(dead_code)]
     Plugin(crate::plugin_windows::PluginMenu),
+    /// Opens or closes a window of the skin's own.
+    Window(popamp_skin::layout::WindowKey),
     SaStyle(i32),
     OscStyle(i32),
     SaPeaks,

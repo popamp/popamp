@@ -3,7 +3,8 @@
 //!
 //! `LibraryAudition` is a plain click on a library track: it plays the
 //! track when the library is what plays. `CloseWindow` closes the window
-//! of the skin element that runs it.
+//! of the skin element that runs it, and `ToggleShade` shades it or shows
+//! it whole.
 
 macro_rules! commands {
     ($( $name:ident = $id:expr ),* $(,)?) => {
@@ -159,6 +160,7 @@ commands! {
     ArrangeTopLeft = 50076,
     ArrangeTopRight = 50077,
     CloseWindow = 50078,
+    ToggleShade = 50079,
 }
 
 #[cfg(test)]

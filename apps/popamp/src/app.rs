@@ -416,7 +416,7 @@ impl App {
             refused: None,
         });
         self.store_pos(k, pos);
-        if k.is_plugin() {
+        if k.comes_and_goes() {
             self.skins[k.index()].title = Some(crate::bind::title(&self.model, k));
         }
         true
@@ -529,8 +529,8 @@ impl App {
             }
         }
         for k in WinSlot::every() {
-            // A plug-in window is there while it is open.
-            if k.is_plugin() && !crate::bind::shown(&self.model, k) {
+            // A plug-in window, or one of the skin's own, is there while it is open.
+            if k.comes_and_goes() && !crate::bind::shown(&self.model, k) {
                 self.wins[k.index()] = None;
                 continue;
             }
@@ -698,7 +698,7 @@ impl App {
             Some((edge, screen)) => {
                 // The library, and a window the user moved off the bar,
                 // stays where the user has it.
-                let off_bar = |k: WinSlot| k == WinSlot::Library || k.is_plugin() || self.off_bar[k.index()];
+                let off_bar = |k: WinSlot| k == WinSlot::Library || k.comes_and_goes() || self.off_bar[k.index()];
                 let pl_by_bar = self.wanted_visible(WinSlot::Playlist) && !off_bar(WinSlot::Playlist);
                 let by_bar = bar::places(edge, screen, [sizes[0], sizes[1], sizes[2]], pl_by_bar);
                 let user = |k: WinSlot| self.win(k).map_or_else(|| self.saved_pos(k), |w| w.pos);
@@ -2171,10 +2171,11 @@ impl App {
                     self.arrange_windows(corner);
                 }
                 UiReq::Layout => {
-                    // A plug-in window comes and goes as it opens and closes.
-                    let opened = |k: WinSlot| k.is_plugin() && crate::bind::shown(&self.model, k);
+                    // A plug-in window, or one of the skin's own, comes
+                    // and goes as it opens and closes.
+                    let opened = |k: WinSlot| k.comes_and_goes() && crate::bind::shown(&self.model, k);
                     let remade = |k: WinSlot| match self.win(k) {
-                        Some(w) => w.role != self.role(k) || k.is_plugin() && !opened(k),
+                        Some(w) => w.role != self.role(k) || k.comes_and_goes() && !opened(k),
                         None => opened(k),
                     };
                     if WinSlot::every().any(remade) {
@@ -3075,7 +3076,7 @@ mod tests {
 
     #[test]
     fn the_window_clicked_comes_up_last_with_its_visible_companions_under_it() {
-        let shown = |k: WinSlot| k != WinSlot::Eq && !k.is_plugin();
+        let shown = |k: WinSlot| k != WinSlot::Eq && !k.comes_and_goes();
         assert_eq!(raise_order(WinSlot::Main, shown), [WinSlot::Playlist, WinSlot::Library, WinSlot::Main]);
     }
 

@@ -415,6 +415,7 @@ impl SkinWin {
             Action::Click { plain, shift, ctrl } => run(self.key, model, clicked(plain, shift, ctrl, ev)),
             Action::Press(c) => run(self.key, model, c),
             Action::MenuOnPress(menu) | Action::MenuOnRelease(menu) => return Out::Menu(bind::menu(model, menu)),
+            Action::ToggleWindow(key) => model.toggle_window(key),
             Action::Nothing => {}
         }
         Out::Redraw
@@ -790,6 +791,10 @@ impl SkinWin {
                     Out::Redraw
                 }
                 Action::MenuOnRelease(menu) => Out::Menu(bind::menu(model, menu)),
+                Action::ToggleWindow(key) => {
+                    model.toggle_window(key);
+                    Out::Redraw
+                }
                 _ => Out::Redraw,
             },
             _ => Out::Redraw,
@@ -909,9 +914,19 @@ fn marquee_rect(area: Option<Rect>, r: Rect) -> Rect {
 
 /// Runs a skin element's command in the window `key`: `close-window`
 /// closes that window, the main one by leaving the player as its close
-/// button does.
+/// button does, and `toggle-shade` shades it or shows it whole.
 pub(crate) fn run(key: WinSlot, model: &mut Model, c: Command) {
     let c = match (c, key) {
+        (Command::ToggleShade, WinSlot::Main) => Command::ToggleWindowshade,
+        (Command::ToggleShade, WinSlot::Eq) => Command::ToggleEqShade,
+        (Command::ToggleShade, WinSlot::Playlist) => Command::TogglePlShade,
+        (Command::ToggleShade, _) => {
+            if let Some(n) = key.own_index() {
+                model.toggle_own_shade(n);
+            }
+            return;
+        }
+        (Command::CloseWindow, _) if key.own_index().is_some() => return model.toggle_window(key.def()),
         (Command::CloseWindow, WinSlot::Main) => Command::Exit,
         (Command::CloseWindow, WinSlot::Eq) => Command::ToggleEqWindow,
         (Command::CloseWindow, WinSlot::Playlist) => Command::TogglePlaylistWindow,

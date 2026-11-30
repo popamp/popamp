@@ -607,6 +607,16 @@ impl Config {
         self.plugins.forget(id)
     }
 
+    /// What the player keeps for a skin's own window `id` under `key`, in
+    /// the file's section `[window.<id>]`.
+    pub fn window_value(&self, id: &str, key: &str) -> Option<&str> {
+        self.ini.get(&format!("window.{id}"), key)
+    }
+
+    pub fn set_window_value(&mut self, id: &str, key: &str, value: &str) {
+        self.ini.set(&format!("window.{id}"), key, value);
+    }
+
     /// Writes atomically (temp file + rename), the plug-ins' folders too.
     pub fn save(&mut self) -> io::Result<()> {
         let plugins = self.plugins.save();
@@ -720,6 +730,20 @@ mod tests {
     fn a_portable_or_ini_dir_setup_ignores_the_system_folders() {
         let p = Paths::resolve(Some("/x".into()));
         assert_eq!(p.skins_dirs(), [PathBuf::from("/x/skins")]);
+    }
+
+    #[test]
+    fn a_skins_own_window_keeps_its_values_in_a_section_of_its_id() {
+        let dir = std::env::temp_dir().join(format!("popamp-own-window-{}", std::process::id()));
+        let path = dir.join("popamp.ini");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut cfg = Config::load(path.clone());
+        cfg.set_window_value("lyrics", "open", "1");
+        cfg.save().unwrap();
+        let cfg = Config::load(path.clone());
+        assert_eq!((cfg.window_value("lyrics", "open"), cfg.window_value("vis", "open")), (Some("1"), None));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("[window.lyrics]"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

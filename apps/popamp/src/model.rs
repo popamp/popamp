@@ -1355,7 +1355,7 @@ impl Model {
                 self.ui.push(UiReq::Quit);
             }
             // Translated by the window the element is in.
-            C::CloseWindow => {}
+            C::CloseWindow | C::ToggleShade => {}
             C::Play => self.play(),
             C::Pause => self.pause_toggle(),
             C::PlayPause => match self.state() {
@@ -1693,6 +1693,7 @@ impl Model {
             MenuAction::VisMode(m) => self.settings_mut().sa = m,
             MenuAction::Visualizer(id) => self.ui.push(UiReq::Visualizer(id)),
             MenuAction::Plugin(item) => self.plugin_menu(item),
+            MenuAction::Window(key) => self.toggle_window(key),
             MenuAction::SaStyle(s) => self.settings_mut().sa_style = s,
             MenuAction::OscStyle(s) => self.settings_mut().osc_style = s,
             MenuAction::SaPeaks => {
@@ -1811,6 +1812,7 @@ impl Model {
             MenuItem::cmd(tr!("menu.main.equalizer"), "Alt+G", C::ToggleEqWindow).checked(s.eq_open),
             MenuItem::cmd(tr!("menu.main.mediaLibrary"), "Alt+L", C::ToggleLibraryWindow).checked(s.ml_open),
         ]);
+        items.extend(self.own_window_items());
         items.extend(self.plugin_window_items());
         // A bar has its own place on the screen.
         if crate::bar::edge(self).is_none() {

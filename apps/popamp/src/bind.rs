@@ -33,6 +33,7 @@ pub fn flag(model: &Model, key: WinSlot, f: Flag) -> bool {
         Flag::EqOn => s.use_eq,
         Flag::EqAutoload => s.autoload_eq,
         Flag::Shaded => shaded(model, key),
+        Flag::WindowOpen(k) => shown(model, WinSlot::from(k)),
     }
 }
 
@@ -190,7 +191,7 @@ pub fn shaded(model: &Model, key: WinSlot) -> bool {
         WinSlot::Main => s.windowshade,
         WinSlot::Eq => s.eq_ws,
         WinSlot::Playlist => s.pe_ws,
-        _ => false,
+        _ => key.own_index().is_some_and(|n| model.own_window_shaded(n)),
     }
 }
 
@@ -200,8 +201,12 @@ pub fn title(model: &Model, key: WinSlot) -> String {
         WinSlot::Eq => tr!("window.popampEqualizer").into(),
         WinSlot::Playlist => tr!("window.popampPlaylistEditor").into(),
         WinSlot::Library => tr!("window.popampMediaLibrary").into(),
-        // Named by its plug-in.
-        _ => key.plugin_index().and_then(|n| model.plugin_window_title(n)).unwrap_or_else(|| "Popamp".into()),
+        // Named by its skin or its plug-in.
+        _ => match key.own_index() {
+            Some(n) => model.own_window_title(n),
+            None => key.plugin_index().and_then(|n| model.plugin_window_title(n)),
+        }
+        .unwrap_or_else(|| "Popamp".into()),
     }
 }
 
@@ -213,8 +218,11 @@ pub fn shown(model: &Model, key: WinSlot) -> bool {
         WinSlot::Eq => s.eq_open,
         WinSlot::Playlist => s.pe_open,
         WinSlot::Library => s.ml_open,
-        // Opened one by one, by their plug-ins.
-        _ => key.plugin_index().and_then(|n| model.plugin_window_title(n)).is_some(),
+        // Opened one by one, by the user or their plug-ins.
+        _ => match key.own_index() {
+            Some(n) => model.own_window_open(n),
+            None => key.plugin_index().and_then(|n| model.plugin_window_title(n)).is_some(),
+        },
     };
     open && model.window_def(key.def()).is_some()
 }
@@ -226,8 +234,11 @@ pub fn position(model: &Model, key: WinSlot) -> (i32, i32) {
         WinSlot::Eq => (s.eq_wx, s.eq_wy),
         WinSlot::Playlist => (s.pe_wx, s.pe_wy),
         WinSlot::Library => (s.ml_wx, s.ml_wy),
-        // Each plug-in window keeps its own place.
-        _ => key.plugin_index().and_then(|n| model.plugin_window_pos(n)).unwrap_or((0, 0)),
+        // Each of the others keeps its own place.
+        _ => match key.own_index() {
+            Some(n) => model.own_window_pos(n),
+            None => key.plugin_index().and_then(|n| model.plugin_window_pos(n)).unwrap_or((0, 0)),
+        },
     }
 }
 
@@ -239,6 +250,9 @@ pub fn set_position(model: &mut Model, key: WinSlot, p: (i32, i32)) {
     }
     if let Some(n) = key.plugin_index() {
         return model.set_plugin_window_pos(n, p);
+    }
+    if let Some(n) = key.own_index() {
+        return model.set_own_window_pos(n, p);
     }
     let s = model.settings_mut();
     match key {
@@ -259,7 +273,10 @@ pub fn stored_size(model: &Model, key: WinSlot) -> (i32, i32) {
         // A bar covers its monitor's width.
         WinSlot::Main => (model.screen.map_or(0, |m| scale(model, key).skin_up(m.w)), 0),
         WinSlot::Eq => (0, 0),
-        _ => key.plugin_index().and_then(|n| model.plugin_window_size(n)).unwrap_or((0, 0)),
+        _ => match key.own_index() {
+            Some(n) => model.own_window_size(n),
+            None => key.plugin_index().and_then(|n| model.plugin_window_size(n)).unwrap_or((0, 0)),
+        },
     }
 }
 
@@ -274,6 +291,10 @@ pub fn resize(model: &mut Model, key: WinSlot, start: (i32, i32), dx: i32, dy: i
     }
     if let Some(n) = key.plugin_index() {
         return model.set_plugin_window_size(n, size);
+    }
+    if let Some(n) = key.own_index() {
+        model.set_own_window_size(n, size);
+        return true;
     }
     let s = model.settings_mut();
     match key {

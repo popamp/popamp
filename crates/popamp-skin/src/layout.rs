@@ -25,6 +25,16 @@ use popamp_core::Command;
 #[derive(Debug, Clone, Default)]
 pub struct Layout {
     pub windows: Vec<WindowDef>,
+    /// The windows of the skin's own, by number: [`WindowKey::Own`].
+    pub own: Vec<OwnWindow>,
+}
+
+/// A window a skin has besides the player's.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnWindow {
+    pub id: String,
+    /// What the player calls it in its menu and on the taskbar.
+    pub title: String,
 }
 
 impl Layout {
@@ -46,6 +56,9 @@ pub enum WindowKey {
     ///
     /// [`ALL`]: WindowKey::ALL
     Plugin,
+    /// A window of the skin's own, the n-th of them in the skin; there are
+    /// at most [`WindowKey::OWN`].
+    Own(u8),
 }
 
 impl WindowKey {
@@ -54,9 +67,20 @@ impl WindowKey {
     /// Every window a skin describes.
     pub const DESCRIBED: [WindowKey; 5] = [WindowKey::Main, WindowKey::Eq, WindowKey::Playlist, WindowKey::Library, WindowKey::Plugin];
 
-    /// The key's place in [`WindowKey::ALL`].
+    /// How many windows a skin may have besides the player's.
+    pub const OWN: usize = 8;
+
+    /// The key's place in [`WindowKey::ALL`], the skin's own windows
+    /// after those, then the plug-in windows' frame.
     pub fn index(self) -> usize {
-        self as usize
+        match self {
+            WindowKey::Main => 0,
+            WindowKey::Eq => 1,
+            WindowKey::Playlist => 2,
+            WindowKey::Library => 3,
+            WindowKey::Own(n) => 4 + n as usize,
+            WindowKey::Plugin => 4 + WindowKey::OWN,
+        }
     }
 }
 
@@ -483,6 +507,8 @@ pub enum Action {
     MenuOnPress(MenuRef),
     /// Opens a menu on release over the element.
     MenuOnRelease(MenuRef),
+    /// Opens the window, or closes it while it is open.
+    ToggleWindow(WindowKey),
     /// Only shows the pressed look.
     Nothing,
 }
@@ -590,6 +616,8 @@ pub enum Flag {
     EqAutoload,
     /// The window the element is in shows its shade view.
     Shaded,
+    /// The window is open.
+    WindowOpen(WindowKey),
 }
 
 /// A number the player shows and lets the user change.

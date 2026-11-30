@@ -15,7 +15,7 @@ pub fn layout(volume_h: i32, balance_h: i32) -> Layout {
     // A stopgap until skins describe their own library: delete this line
     // and the `library` module to drop it.
     windows.push(library::window());
-    Layout { windows }
+    Layout { windows, own: Vec::new() }
 }
 
 mod library;

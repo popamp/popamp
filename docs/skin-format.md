@@ -419,6 +419,41 @@ and letters, whatever skin the player wears. The `plugin` window,
 `[window.shade]` describes the shade mode the same way. Elements are drawn
 in the order they are listed; the mouse goes to the last one under it.
 
+### Windows of the skin's own
+
+A skin for Popamp 1.4.0 may have up to 8 windows besides the player's,
+each with an `id` of its own (small letters, digits and `-`, such as
+`"lyrics"`) and a `title`, which the player shows in its main menu and on
+the taskbar and which a `window-title` text writes; without a `title` the
+window is called by its id. Such a window is made of any elements, the
+player's parts among them, and may have a shade view:
+
+```toml
+[[window]]
+id = "lyrics"
+title = "Lyrics"
+placement = "docked"
+
+[window.normal]
+size = [275, 116]
+resize_step = [25, 29]
+title_bar = "title"
+
+[window.shade]
+size = [275, 14]
+shade_bar = "lyrics"
+```
+
+A button or toggle with `window = "lyrics"` opens that window, or closes
+it while it is open; a toggle with `window` and no `flag` is lit while the
+window is open. `window` names any window of the skin, the player's too
+(`window = "equalizer"`). In the window itself, `click = "close-window"`
+closes it and `click = "toggle-shade"` shades it or shows it whole. The
+player keeps whether each window is open and shaded, where it is and its
+size under its id, so another skin with a window of the same id finds it
+as the user left it. The player's windows have their ids of their own;
+call yours by other names.
+
 ### A window that can also be a bar
 
 A main window that is a window can have a bar view as well. The user
@@ -495,8 +530,8 @@ hit = "play.svg"       # only the round part is the button
 |---|---|---|
 | `image` | A picture | `normal`, `on` (while `lit` holds), `inactive` (window not focused), `fill` (`once` or `tile`), `lit` |
 | `drag` | Moves the window | `double` (command on double click) |
-| `button` | A push button | `normal`, `pressed`, `inactive`, what it does, and on the window's bars `corner` and `gap` (see Bar buttons) |
-| `toggle` | A button showing a state | `normal`, `pressed`, `on`, `on_pressed`, `flag`, what it does, and on the window's bars `corner` and `gap` |
+| `button` | A push button | `normal`, `pressed`, `inactive`, what it does or the `window` it opens, and on the window's bars `corner` and `gap` (see Bar buttons) |
+| `toggle` | A button showing a state | `normal`, `pressed`, `on`, `on_pressed`, `flag` or `window`, what it does, and on the window's bars `corner` and `gap` |
 | `slider` | A slider | `value`, `vertical`, `track`, `thumb` or `thumb_thirds` (three thumbs, for the lower, middle and upper third of the range), `thumb_len`, `live`, `reset`, `wheel_step`, `detent` |
 | `text` | A text | `text` |
 | `marquee` | The scrolling song title | `area` (the text's place inside the element; all of it when left out), `double` |
@@ -567,7 +602,8 @@ A wrong word is reported with the list of right ones.
   `toggle-playlist-window`, `toggle-library-window`, `toggle-library-maximize`,
   `library-play` (the track picked in the library),
   `toggle-windowshade`,
-  `minimize`, `exit`, `close-window` (the window the element is in).
+  `minimize`, `exit`, `close-window` and `toggle-shade` (the window the
+  element is in).
 - **Player states** (`flag`, `lit`, `show`, `hide`): `playing`, `paused`,
   `stopped`, `seekable`, `stereo`, `mono`, `shuffle`, `repeat`,
   `eq-window`, `playlist-window`, `library-window`, `always-on-top`, `double-size`, `eq-on`,
@@ -576,7 +612,7 @@ A wrong word is reported with the list of right ones.
   `eq-band-10`.
 - **Texts:** `kbps`, `khz`, `short-time`, `title`, `playlist-time`,
   `playlist-clock`, `library-title`, `library-status`, `window-title`
-  (the name of a plug-in window).
+  (the name of a plug-in window or of one of the skin's own).
 - **Menus:** `main`, `options`, `vis`, `eq-presets`, `playlist-row`,
   `playlist-misc`, `playlist-sort`, `playlist-remove-misc`, `library`, and the
   button menus `previous`, `play`, `pause`, `stop`, `next`, `eject`,

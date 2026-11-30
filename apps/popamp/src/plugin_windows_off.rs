@@ -68,7 +68,8 @@ mod tests {
     use crate::win_slot::WinSlot;
 
     #[test]
-    fn without_plugins_there_are_only_the_players_windows() {
-        assert!(WinSlot::every().eq(WinSlot::ALL));
+    fn without_plugins_there_are_only_the_players_windows_and_the_skins() {
+        let own = (0..popamp_skin::layout::WindowKey::OWN).map(WinSlot::own);
+        assert!(WinSlot::every().eq(WinSlot::ALL.into_iter().chain(own)), "and the skin's own");
     }
 }

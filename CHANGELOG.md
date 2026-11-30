@@ -14,6 +14,14 @@ All notable changes to this project are documented here. The format follows
   skin draws one. Older skins keep the classic windows they leave out for
   now; that way will be removed once the published skins are redrawn.
 
+### Added
+
+- **Skins can have windows of their own**, up to 8 besides the player's,
+  each named by an id and listed in the main menu. A skin's button opens
+  any of its windows by id, and a window can give one part a share of its
+  width, such as `"70%"`. The player keeps each window's place, size and
+  state under its id.
+
 ### Fixed
 
 - **Sound no longer stutters while the disk is busy** (a large copy to

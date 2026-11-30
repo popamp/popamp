@@ -31,7 +31,7 @@ pub(crate) fn load_onto(base: Skin, files: &HashMap<String, Vec<u8>>, colors: Op
     let text = std::str::from_utf8(text).map_err(|e| format!("{FILE}: not UTF-8 text: {e}"))?;
     let own_windows = check_head(text)?;
     let mut file: SkinFile = toml::from_str(text).map_err(|e| at(text, e.span(), e.message()))?;
-    which_windows(text, &mut file.windows, own_windows)?;
+    let (ids, own) = which_windows(text, &mut file.windows, own_windows)?;
     let palette = Palette::read(&file.colors, colors).map_err(|(span, msg)| at(text, Some(span), &msg))?;
     let mut build = Builder {
         text,
@@ -40,6 +40,7 @@ pub(crate) fn load_onto(base: Skin, files: &HashMap<String, Vec<u8>>, colors: Op
         svg_ids: HashMap::new(),
         bars: HashMap::new(),
         shade_bars: HashMap::new(),
+        ids,
         css: palette.css(),
         palette,
     };
@@ -58,6 +59,7 @@ pub(crate) fn load_onto(base: Skin, files: &HashMap<String, Vec<u8>>, colors: Op
         return Err(at(text, Some(shape.span()), "`[shapes]` is for skins before Popamp 1.4.0; a view has its own `shape`"));
     }
     build.skin.layout.windows.clear();
+    build.skin.layout.own = own;
     let skin = build.rest(&file, Builder::window)?;
     skin.layout.window(WindowKey::Main).ok_or(format!("{FILE}: a skin has a `main` window"))?;
     Ok(skin)
@@ -70,8 +72,8 @@ mod old;
 /// them. Older skins get the classic layout's windows it leaves out.
 const OWN_WINDOWS: &str = "1.4.0";
 
-/// The windows a skin for 1.4.0 describes, by `id`, and the player's
-/// window each is.
+/// The player's windows a skin for 1.4.0 describes, by `id`; any other id
+/// is a window of the skin's own.
 const IDS: [(&str, WindowKey); 5] = [
     ("main", WindowKey::Main),
     ("equalizer", WindowKey::Eq),
@@ -81,23 +83,54 @@ const IDS: [(&str, WindowKey); 5] = [
 ];
 
 /// Which window each one of the file is: by `id` in a skin with all its
-/// windows, by `key` in an older one.
-fn which_windows(text: &str, windows: &mut [WindowFile], own_windows: bool) -> Result<(), String> {
+/// windows, by `key` in an older one. Gives the windows by name, for
+/// elements to name them, and the skin's own windows.
+fn which_windows(
+    text: &str,
+    windows: &mut [WindowFile],
+    own_windows: bool,
+) -> Result<(HashMap<String, WindowKey>, Vec<OwnWindow>), String> {
+    let mut ids = HashMap::new();
+    let mut own = Vec::new();
     for w in windows {
-        w.which = Some(match (own_windows, &w.key, &w.id) {
-            (true, None, Some(id)) => {
-                let known = IDS.iter().find(|(name, _)| name == id.get_ref()).ok_or_else(|| {
-                    let names: Vec<_> = IDS.iter().map(|(name, _)| *name).collect();
-                    at(text, Some(id.span()), &format!("unknown window id `{}`; it can be one of: {}", id.get_ref(), names.join(", ")))
-                })?;
-                (known.1, id.get_ref().clone())
-            }
+        let (key, name) = match (own_windows, &w.key, &w.id) {
+            (true, None, Some(id)) => (own_key(text, id, &ids, &mut own)?, id.get_ref().clone()),
             (true, ..) => return Err(format!("{FILE}: each window has an `id` (`key` is for skins before Popamp 1.4.0)")),
             (false, Some(key), None) => (key.0, key.0.name().to_string()),
             (false, ..) => return Err(format!("{FILE}: each window has a `key` (`id` is for skins with min_popamp 1.4.0)")),
-        });
+        };
+        match (&w.title, key) {
+            (Some(title), WindowKey::Own(n)) => own[n as usize].title = title.get_ref().clone(),
+            (Some(title), _) => {
+                return Err(at(text, Some(title.span()), "`title` is for windows of the skin's own: the player names its windows"))
+            }
+            (None, _) => {}
+        }
+        ids.insert(name.clone(), key);
+        w.which = Some((key, name));
     }
-    Ok(())
+    Ok((ids, own))
+}
+
+/// The window an `id` names: one of the player's, or else the next of the
+/// skin's own.
+fn own_key(text: &str, id: &Spanned<String>, ids: &HashMap<String, WindowKey>, own: &mut Vec<OwnWindow>) -> Result<WindowKey, String> {
+    let fail = |msg: &str| Err(at(text, Some(id.span()), msg));
+    let name = id.get_ref();
+    if ids.contains_key(name) {
+        return fail(&format!("a skin describes each window once; `{name}` is here again"));
+    }
+    if let Some((_, key)) = IDS.iter().find(|(known, _)| known == name) {
+        return Ok(*key);
+    }
+    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+        return fail("a window id is made of small letters, digits and `-`");
+    }
+    if own.len() == WindowKey::OWN {
+        return fail(&format!("a skin has at most {} windows besides the player's", WindowKey::OWN));
+    }
+    own.push(OwnWindow { id: name.clone(), title: name.clone() });
+    Ok(WindowKey::Own(own.len() as u8 - 1))
 }
 
 impl WindowFile {
@@ -306,8 +339,11 @@ type ColorFile = Spanned<String>;
 struct WindowFile {
     /// Which window it is, in a skin before 1.4.0.
     key: Option<N<WindowKey>>,
-    /// Which window it is, in a skin for 1.4.0: one of [`IDS`].
+    /// Which window it is, in a skin for 1.4.0: one of [`IDS`], or one of
+    /// the skin's own.
     id: Option<Spanned<String>>,
+    /// What the player calls a window of the skin's own.
+    title: Option<Spanned<String>>,
     /// The two read as one by [`which_windows`]: the window and its name.
     #[serde(skip)]
     which: Option<(WindowKey, String)>,
@@ -381,6 +417,8 @@ struct ElementFile {
     menu_release: Option<N<MenuRef>>,
     double: Option<N<Command>>,
     flag: Option<N<Flag>>,
+    /// A window to open or close, and for a toggle to be lit while it is open.
+    window: Option<Spanned<String>>,
     // Sliders.
     value: Option<N<Value>>,
     vertical: Option<bool>,
@@ -437,6 +475,7 @@ impl ElementFile {
             ("menu_release", self.menu_release.is_some()),
             ("double", self.double.is_some()),
             ("flag", self.flag.is_some()),
+            ("window", self.window.is_some()),
             ("value", self.value.is_some()),
             ("vertical", self.vertical.is_some()),
             ("track", self.track.is_some()),
@@ -465,7 +504,10 @@ impl ElementFile {
 const KINDS: &[(&str, &[&str])] = &[
     ("image", &["normal", "on", "inactive", "fill", "lit"]),
     ("drag", &["double"]),
-    ("button", &["normal", "pressed", "inactive", "click", "shift", "ctrl", "press", "menu_press", "menu_release", "corner", "gap"]),
+    (
+        "button",
+        &["normal", "pressed", "inactive", "click", "shift", "ctrl", "press", "menu_press", "menu_release", "corner", "gap", "window"],
+    ),
     (
         "toggle",
         &[
@@ -482,6 +524,7 @@ const KINDS: &[(&str, &[&str])] = &[
             "menu_release",
             "corner",
             "gap",
+            "window",
         ],
     ),
     ("slider", &["value", "vertical", "track", "thumb", "thumb_len", "thumb_thirds", "live", "reset", "wheel_step", "detent"]),
@@ -614,6 +657,8 @@ struct Builder<'a> {
     bars: HashMap<String, (Title, i32)>,
     /// The file's shade bars, by name: the bar, its height and its elements.
     shade_bars: HashMap<String, (Title, i32, Vec<Element>)>,
+    /// The file's windows by name, for elements that name one.
+    ids: HashMap<String, WindowKey>,
     palette: Palette,
     /// The colour set as a style sheet for the pictures.
     css: Option<String>,
@@ -727,9 +772,6 @@ impl Builder<'_> {
     fn window(&mut self, w: &WindowFile) -> Result<(), String> {
         let name = w.name();
         let Some(normal) = &w.normal else { return Err(format!("{name}: a window needs `normal`")) };
-        if self.skin.layout.window(w.key()).is_some() {
-            return Err(format!("{name}: a skin describes each window once"));
-        }
         let bar = w.bar.as_ref().map(|b| self.bar(w, b)).transpose()?;
         self.check_bar_buttons(w)?;
         let buttons = &w.bar_buttons;
@@ -888,11 +930,26 @@ impl Builder<'_> {
             return Ok(Kind::Image { look, fill: f.fill.map_or(Fill::Once, |x| x.0), lit: f.lit.map(|x| x.0) });
         }
         let action = action(f.click, f.shift, f.ctrl, f.press, f.menu_press, f.menu_release)?;
-        Ok(match f.flag {
-            Some(flag) => Kind::Toggle { look, flag: flag.0, action },
-            None if name == "toggle" => return Err("a toggle needs a `flag` to show".into()),
-            None => Kind::Button { look, action },
+        let window = f.window.as_ref().map(|w| self.window_named(w)).transpose()?;
+        let action = match (window, action) {
+            (Some(key), Action::Nothing) => Action::ToggleWindow(key),
+            (Some(_), _) if name == "button" => {
+                return Err("a button with `window` opens and closes it, with no `click`, `press` or menu".into())
+            }
+            (_, action) => action,
+        };
+        Ok(match (f.flag, window) {
+            (Some(flag), _) => Kind::Toggle { look, flag: flag.0, action },
+            (None, Some(key)) if name == "toggle" => Kind::Toggle { look, flag: Flag::WindowOpen(key), action },
+            (None, _) if name == "toggle" => return Err("a toggle needs a `flag` or a `window` to show".into()),
+            (None, _) => Kind::Button { look, action },
         })
+    }
+
+    /// The window an element names.
+    fn window_named(&self, name: &Spanned<String>) -> Result<WindowKey, Fault> {
+        let fault = || Fault { span: Some(name.span()), msg: format!("no window `{}` in this skin", name.get_ref()) };
+        self.ids.get(name.get_ref()).copied().ok_or_else(fault)
     }
 
     fn look(&mut self, f: &ElementFile) -> Result<Look, Fault> {
@@ -1475,7 +1532,7 @@ edges = [12, 20, \"end-20\", \"end-38\"]
             error("type = \"image\"\nrect = [0, 0, 1, 1]\nnormal = \"none.svg\""),
             "skin.toml, line 11: no file `none.svg` in the skin"
         );
-        assert_eq!(error("type = \"toggle\"\nrect = [0, 0, 1, 1]"), "skin.toml, line 8: a toggle needs a `flag` to show");
+        assert_eq!(error("type = \"toggle\"\nrect = [0, 0, 1, 1]"), "skin.toml, line 8: a toggle needs a `flag` or a `window` to show");
         assert!(error("type = \"image\"\nrect = [0, 0, 1, 1]\ncolour = 1").starts_with("skin.toml, line 11: unknown field `colour`"));
     }
 
@@ -1606,7 +1663,7 @@ min_popamp = \"0.8\"
         let e = skin(&format!("{OWN}[[window]]\nid = \"equalizer\"\nnormal.size = [275, 116]\n")).err().unwrap();
         assert_eq!(e, "skin.toml: a skin has a `main` window");
         let e = skin(&format!("{OWN}{MAIN}{MAIN}")).err().unwrap();
-        assert_eq!(e, "main: a skin describes each window once");
+        assert_eq!(e, "skin.toml, line 9: a skin describes each window once; `main` is here again");
         let e = skin(&format!("{OWN}[[window]]\nid = \"main\"\n[window.bar]\nedge = \"top\"\nsize = [400, 20]\n")).err().unwrap();
         assert_eq!(e, "main: a window needs `normal`");
         let e = skin(&format!("{OWN}[shapes]\nmain = \"play.svg\"\n{MAIN}")).err().unwrap();
@@ -1619,11 +1676,52 @@ min_popamp = \"0.8\"
         assert_eq!(e, "skin.toml: each window has an `id` (`key` is for skins before Popamp 1.4.0)");
         let e = skin(&format!("{HEAD}{MAIN}")).err().unwrap();
         assert_eq!(e, "skin.toml: each window has a `key` (`id` is for skins with min_popamp 1.4.0)");
-        let e = skin(&format!("{OWN}{MAIN}[[window]]\nid = \"eq\"\nnormal.size = [275, 116]\n")).err().unwrap();
-        assert_eq!(e, "skin.toml, line 9: unknown window id `eq`; it can be one of: main, equalizer, playlist, library, plugin");
         let e =
             skin(&format!("{OWN}{MAIN}[[window]]\nid = \"equalizer\"\nplacement = \"bar-top\"\nnormal.size = [275, 14]\n")).err().unwrap();
         assert_eq!(e, "equalizer: only the main window can be a bar", "messages name the window by its id");
+    }
+
+    /// A window of the skin's own, `id`, with a button that opens or closes `window`.
+    fn own(id: &str, window: &str) -> String {
+        format!(
+            "[[window]]\nid = \"{id}\"\ntitle = \"Big {id}\"\nnormal.size = [200, 100]\n\
+             [[window.normal.element]]\ntype = \"toggle\"\nrect = [0, 0, 10, 10]\nnormal = \"play.svg\"\nwindow = \"{window}\"\n"
+        )
+    }
+
+    #[test]
+    fn a_skin_for_popamp_1_4_has_windows_of_its_own_by_free_ids() {
+        let s = skin(&format!("{OWN}{MAIN}{}{}", own("visualizer", "lyrics"), own("lyrics", "main"))).unwrap();
+        let keys: Vec<_> = s.layout.windows.iter().map(|w| w.key).collect();
+        assert_eq!(keys, [WindowKey::Main, WindowKey::Own(0), WindowKey::Own(1)], "in the order of the file");
+        let names: Vec<_> = s.layout.own.iter().map(|o| (o.id.as_str(), o.title.as_str())).collect();
+        assert_eq!(names, [("visualizer", "Big visualizer"), ("lyrics", "Big lyrics")]);
+        let toggle = |key| s.layout.window(key).unwrap().normal.elements[0].kind.clone();
+        let Kind::Toggle { flag, action, .. } = toggle(WindowKey::Own(0)) else { panic!() };
+        assert_eq!((flag, action), (Flag::WindowOpen(WindowKey::Own(1)), Action::ToggleWindow(WindowKey::Own(1))));
+        let Kind::Toggle { flag, .. } = toggle(WindowKey::Own(1)) else { panic!() };
+        assert_eq!(flag, Flag::WindowOpen(WindowKey::Main), "the player's windows by their ids too");
+    }
+
+    #[test]
+    fn windows_of_a_skins_own_are_unique_few_and_named() {
+        let e = skin(&format!("{OWN}{MAIN}{}{}", own("vis", "main"), own("vis", "main"))).err().unwrap();
+        assert_eq!(e, "skin.toml, line 18: a skin describes each window once; `vis` is here again");
+        let nine: String = (0..9).map(|n| own(&format!("w{n}"), "main")).collect();
+        let e = skin(&format!("{OWN}{MAIN}{nine}")).err().unwrap();
+        assert!(e.ends_with("a skin has at most 8 windows besides the player's"), "{e}");
+        let e = skin(&format!("{OWN}{MAIN}{}", own("Vis 2", "main"))).err().unwrap();
+        assert!(e.ends_with("a window id is made of small letters, digits and `-`"), "{e}");
+        let e = skin(&format!("{OWN}{MAIN}{}", own("vis", "nowhere"))).err().unwrap();
+        assert!(e.ends_with("no window `nowhere` in this skin"), "{e}");
+        let button =
+            format!("{MAIN}[[window.normal.element]]\ntype = \"button\"\nrect = [0, 0, 9, 9]\nwindow = \"main\"\nclick = \"play\"\n");
+        let e = skin(&format!("{OWN}{button}")).err().unwrap();
+        assert!(e.ends_with("a button with `window` opens and closes it, with no `click`, `press` or menu"), "{e}");
+        let e = skin(&format!("{OWN}{}", own("main", "main"))).err().unwrap();
+        assert!(e.ends_with("`title` is for windows of the skin's own: the player names its windows"), "{e}");
+        let untitled = skin(&format!("{OWN}{MAIN}[[window]]\nid = \"vis\"\nnormal.size = [200, 100]\n")).unwrap();
+        assert_eq!(untitled.layout.own[0].title, "vis", "named by its id when it has no title");
     }
 
     #[test]
