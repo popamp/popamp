@@ -15,16 +15,16 @@ pub(super) fn build(mut b: Builder, file: &SkinFile) -> Result<Skin, String> {
 /// to the classic one.
 fn window(b: &mut Builder, w: &WindowFile) -> Result<(), String> {
     if w.normal.is_some() {
-        b.skin.layout.windows.retain(|old| old.key != w.key.0);
+        b.skin.layout.windows.retain(|old| old.key != w.key());
         return b.window(w);
     }
-    let name = w.key.0.name();
+    let name = w.name();
     let bar = w.bar.as_ref().map(|bar| b.bar(w, bar)).transpose()?;
     let described = w.placement.is_some() || w.empty_press.is_some() || w.wheel_volume.is_some() || w.wheel_scrolls_list.is_some();
     if bar.is_none() || described || w.shade.is_some() {
         return Err(format!("{name}: a window needs `normal`; without it only `bar` can be given, beside the classic layout"));
     }
-    let classic = b.skin.layout.windows.iter_mut().find(|old| old.key == w.key.0);
+    let classic = b.skin.layout.windows.iter_mut().find(|old| old.key == w.key());
     classic.ok_or(format!("{name}: there is no classic window to add a bar to"))?.bar = bar;
     Ok(())
 }

@@ -32,7 +32,7 @@ current look stays and the title display shows the error.
 
 A skin that sets `min_popamp = "1.4.0"` or a later version has exactly
 the windows it describes in `[[window]]`, each once. The `main` window is
-required; any other is optional, and a skin without, say, an `eq`
+required; any other is optional, and a skin without, say, an `equalizer`
 window has no equalizer window. A media library is there only if the
 skin describes a `library` window. You place every element yourself and
 can give windows any size and set of controls.
@@ -41,7 +41,8 @@ Older skins (no `min_popamp`, or one before 1.4.0) are read the old
 way: the classic layout gives every window they leave out, including a
 media library made of the playlist's pictures, `[shapes]` shapes the
 classic windows, and a window may give only its `bar` view beside the
-classic one. This is kept for a while for the skins already published
+classic one; their windows have a `key` (`main`, `eq`, `playlist`,
+`library`, `plugin`) instead of an `id`. This is kept for a while for the skins already published
 and will be removed; make new skins for 1.4.0.
 
 ## A minimal skin
@@ -54,7 +55,7 @@ format_version = 1
 min_popamp = "1.4.0"
 
 [[window]]
-key = "main"
+id = "main"
 
 [window.normal]
 size = [275, 116]
@@ -229,7 +230,7 @@ text = "short-time"
 edges = ["center-12", 4, "center+13", 10]
 
 [[window]]
-key = "main"
+id = "main"
 
 [window.shade]
 size = [275, 14]
@@ -349,7 +350,7 @@ Colour sets came in Popamp 1.0.0, so a skin with them sets
 
 ```toml
 [[window]]
-key = "main"                 # main, eq, playlist, library or plugin
+id = "main"                  # main, equalizer, playlist, library or plugin
 placement = "free"           # free (moves the docked group), docked,
                              # bar-top or bar-bottom (main window only)
 empty_press = "move"         # nothing, move or move-if-easy
@@ -426,7 +427,7 @@ serves both:
 
 ```toml
 [[window]]
-key = "main"
+id = "main"
 
 [window.normal]
 size = [275, 116]
@@ -447,7 +448,7 @@ fill = "tile"
 about a bar holds for it. While the bar is shown, the window's shade mode
 is not used, and a press on an empty spot does not move it.
 
-A skin that draws the classic sheets can add a bar to the classic main
+A skin before Popamp 1.4.0 can add a bar to the classic main
 window: a `[[window]]` with `key = "main"` and `[window.bar]` alone, without
 `[window.normal]`. The bar's pictures can be areas of the sheets. A skin without `[window.bar]` has no such menu. Bar views
 came in Popamp 1.0.0, so a skin with one sets `min_popamp = "1.0.0"`.
