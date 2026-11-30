@@ -1808,10 +1808,14 @@ impl Model {
             MenuItem::sub(tr!("menu.main.bookmarks"), self.bookmarks_menu()),
             MenuItem::sep(),
             MenuItem::cmd(tr!("menu.main.mainWindow"), "Alt+W", C::ToggleMainWindow),
-            MenuItem::cmd(tr!("menu.main.playlistEditor"), "Alt+E", C::TogglePlaylistWindow).checked(s.pe_open),
-            MenuItem::cmd(tr!("menu.main.equalizer"), "Alt+G", C::ToggleEqWindow).checked(s.eq_open),
-            MenuItem::cmd(tr!("menu.main.mediaLibrary"), "Alt+L", C::ToggleLibraryWindow).checked(s.ml_open),
         ]);
+        // The player's other windows, those the skin has.
+        let windows = [
+            (WindowKey::Playlist, MenuItem::cmd(tr!("menu.main.playlistEditor"), "Alt+E", C::TogglePlaylistWindow).checked(s.pe_open)),
+            (WindowKey::Eq, MenuItem::cmd(tr!("menu.main.equalizer"), "Alt+G", C::ToggleEqWindow).checked(s.eq_open)),
+            (WindowKey::Library, MenuItem::cmd(tr!("menu.main.mediaLibrary"), "Alt+L", C::ToggleLibraryWindow).checked(s.ml_open)),
+        ];
+        items.extend(windows.into_iter().filter(|(key, _)| self.window_def(*key).is_some()).map(|(_, item)| item));
         items.extend(self.own_window_items());
         items.extend(self.plugin_window_items());
         // A bar has its own place on the screen.

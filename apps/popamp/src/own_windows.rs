@@ -187,5 +187,10 @@ mod tests {
         let items = m.own_window_items();
         assert_eq!(items.len(), 2, "a line, then the window");
         assert_eq!((items[1].label.as_str(), items[1].checked), ("Lyrics", true));
+        let labels: Vec<String> = m.main_menu().into_iter().map(|i| i.label).collect();
+        assert!(labels.iter().any(|l| l == "Lyrics"), "{labels:?}");
+        let players = [tr!("menu.main.playlistEditor"), tr!("menu.main.equalizer"), tr!("menu.main.mediaLibrary")];
+        assert!(players.iter().all(|p| !labels.iter().any(|l| l == p)), "no window the skin lacks: {labels:?}");
+        assert!(labels.iter().any(|l| l == tr!("menu.main.mainWindow")));
     }
 }
