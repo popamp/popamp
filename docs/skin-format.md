@@ -458,7 +458,9 @@ came in Popamp 1.0.0, so a skin with one sets `min_popamp = "1.0.0"`.
 - `rect = [x, y, width, height]` for an element that stays put, or
 - `edges = [left, top, right, bottom]` for one that follows a resizable
   window. Each edge is a number (from the window's left or top), `"end-20"`
-  (20 from its right or bottom) or `"center+5"` (5 past its middle).
+  (20 from its right or bottom), `"center+5"` (5 past its middle) or a
+  share of the window, `"70%"` or `"70%+2"`: `"0%"` is its start, `"50%"`
+  its middle, `"100%"` its end. Shares came in Popamp 1.4.0.
 
 ### Pictures
 

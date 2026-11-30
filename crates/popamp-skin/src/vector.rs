@@ -560,22 +560,23 @@ impl<'de> Deserialize<'de> for PosFile {
         impl de::Visitor<'_> for V {
             type Value = PosFile;
             fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("a number, or \"end-N\" or \"center+N\"")
+                f.write_str("a number, or \"end-N\", \"center+N\" or \"70%+N\"")
             }
             fn visit_i64<E: de::Error>(self, v: i64) -> Result<PosFile, E> {
-                Ok(PosFile(Pos::Start(v as i32)))
+                Ok(PosFile(Pos::start(v as i32)))
             }
             fn visit_str<E: de::Error>(self, v: &str) -> Result<PosFile, E> {
                 let (from, rest) = v.split_at(v.find(['+', '-']).unwrap_or(v.len()));
-                let n: i32 = if rest.is_empty() {
-                    0
-                } else {
-                    rest.trim_start_matches('+').parse().map_err(|_| E::custom(format!("bad offset in `{v}`")))?
+                let percent = match from {
+                    "end" => Some(100),
+                    "center" => Some(50),
+                    _ => from.strip_suffix('%').filter(|p| p.bytes().all(|b| b.is_ascii_digit())).and_then(|p| p.parse().ok()),
                 };
-                match from {
-                    "end" => Ok(PosFile(Pos::End(n))),
-                    "center" => Ok(PosFile(Pos::Center(n))),
-                    _ => Err(E::custom(format!("`{v}`: an edge is a number, or \"end-N\" or \"center+N\""))),
+                let offset = if rest.is_empty() { Ok(0) } else { rest.trim_start_matches('+').parse() };
+                match (percent, offset) {
+                    (Some(percent @ 0..=100), Ok(offset)) => Ok(PosFile(Pos { percent, offset })),
+                    (Some(0..=100), Err(_)) => Err(E::custom(format!("bad offset in `{v}`"))),
+                    _ => Err(E::custom(format!("`{v}`: an edge is a number, or \"end-N\", \"center+N\" or \"70%+N\""))),
                 }
             }
         }
@@ -1025,7 +1026,7 @@ impl Builder<'_> {
                 *end = (*end).max(x + w + inner);
             }
         }
-        let at = Place { left: Pos::Start(0), top: Pos::Start(0), right: Pos::End(0), bottom: Pos::Start(height) };
+        let at = Place { left: Pos::start(0), top: Pos::start(0), right: Pos::end(0), bottom: Pos::start(height) };
         let bar = Element { at, kind: Kind::Title(Box::new(bar)), show: Cond::Always, cursor: None, tip: None, menu: None, hit: None };
         Ok(Some(std::iter::once(bar).chain(shown).collect()))
     }
@@ -1160,7 +1161,7 @@ fn place(f: &ElementFile) -> Result<Place, String> {
     }
     Ok(match corner {
         Corner::Left => Place::fixed(x, y, w, h),
-        Corner::Right => Place { left: Pos::End(-x - w), top: Pos::Start(y), right: Pos::End(-x), bottom: Pos::Start(y + h) },
+        Corner::Right => Place { left: Pos::end(-x - w), top: Pos::start(y), right: Pos::end(-x), bottom: Pos::start(y + h) },
     })
 }
 
@@ -1379,6 +1380,20 @@ edges = [12, 20, \"end-20\", \"end-38\"]
         let pl = s.layout.window(WindowKey::Playlist).unwrap();
         assert_eq!(pl.normal.width, Dim::Free { min: 275, step: 25 });
         assert_eq!(pl.normal.elements[0].at.resolve(300, 145), Rect { x: 12, y: 20, w: 268, h: 87 });
+    }
+
+    #[test]
+    fn an_edge_can_be_a_share_of_the_window() {
+        let edges = |e: &str| {
+            skin(&format!("{OWN}{MAIN}[[window.normal.element]]\ntype = \"image\"\nnormal = \"play.svg\"\nedges = {e}\n"))
+                .map(|s| s.layout.window(WindowKey::Main).unwrap().normal.elements[0].at.resolve(400, 200))
+        };
+        assert_eq!(edges("[0, 0, \"70%\", \"end\"]"), Ok(Rect { x: 0, y: 0, w: 280, h: 200 }));
+        assert_eq!(edges("[\"70%+2\", \"50%-10\", \"100%\", \"center+10\"]"), Ok(Rect { x: 282, y: 90, w: 118, h: 20 }));
+        for bad in ["\"170%\"", "\"x%\"", "\"70%2\"", "\"-5%\""] {
+            let e = edges(&format!("[0, 0, {bad}, 10]")).err().unwrap();
+            assert!(e.contains("an edge is a number, or \"end-N\", \"center+N\" or \"70%+N\""), "{bad}: {e}");
+        }
     }
 
     #[test]
@@ -1606,7 +1621,8 @@ min_popamp = \"0.8\"
         assert_eq!(e, "skin.toml: each window has a `key` (`id` is for skins with min_popamp 1.4.0)");
         let e = skin(&format!("{OWN}{MAIN}[[window]]\nid = \"eq\"\nnormal.size = [275, 116]\n")).err().unwrap();
         assert_eq!(e, "skin.toml, line 9: unknown window id `eq`; it can be one of: main, equalizer, playlist, library, plugin");
-        let e = skin(&format!("{OWN}{MAIN}[[window]]\nid = \"equalizer\"\nplacement = \"bar-top\"\nnormal.size = [275, 14]\n")).err().unwrap();
+        let e =
+            skin(&format!("{OWN}{MAIN}[[window]]\nid = \"equalizer\"\nplacement = \"bar-top\"\nnormal.size = [275, 14]\n")).err().unwrap();
         assert_eq!(e, "equalizer: only the main window can be a bar", "messages name the window by its id");
     }
 

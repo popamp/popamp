@@ -248,28 +248,37 @@ pub struct Place {
     pub bottom: Pos,
 }
 
-/// A coordinate measured from the window's start, centre or end.
+/// A coordinate: a share of the window's width or height, in percent,
+/// and an offset from there in pixels. Its start is 0%, its middle 50%,
+/// its end 100%.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Pos {
-    Start(i32),
-    Center(i32),
-    End(i32),
+pub struct Pos {
+    pub percent: i32,
+    pub offset: i32,
 }
 
 impl Pos {
+    pub const fn start(offset: i32) -> Pos {
+        Pos { percent: 0, offset }
+    }
+
+    pub const fn center(offset: i32) -> Pos {
+        Pos { percent: 50, offset }
+    }
+
+    pub const fn end(offset: i32) -> Pos {
+        Pos { percent: 100, offset }
+    }
+
     pub fn resolve(self, len: i32) -> i32 {
-        match self {
-            Pos::Start(o) => o,
-            Pos::Center(o) => len / 2 + o,
-            Pos::End(o) => len + o,
-        }
+        len * self.percent / 100 + self.offset
     }
 }
 
 impl Place {
     /// A rectangle that keeps its place when the window is resized.
     pub const fn fixed(x: i32, y: i32, w: i32, h: i32) -> Place {
-        Place { left: Pos::Start(x), top: Pos::Start(y), right: Pos::Start(x + w), bottom: Pos::Start(y + h) }
+        Place { left: Pos::start(x), top: Pos::start(y), right: Pos::start(x + w), bottom: Pos::start(y + h) }
     }
 
     pub fn resolve(&self, w: i32, h: i32) -> Rect {
@@ -646,10 +655,10 @@ mod tests {
 
     #[test]
     fn places_follow_their_anchors() {
-        let p = Place { left: Pos::Start(12), top: Pos::Start(20), right: Pos::End(-20), bottom: Pos::End(-38) };
+        let p = Place { left: Pos::start(12), top: Pos::start(20), right: Pos::end(-20), bottom: Pos::end(-38) };
         assert_eq!(p.resolve(275, 232), Rect { x: 12, y: 20, w: 243, h: 174 });
         assert_eq!(p.resolve(450, 116), Rect { x: 12, y: 20, w: 418, h: 58 });
-        let title = Place { left: Pos::Center(-50), top: Pos::Start(0), right: Pos::Center(50), bottom: Pos::Start(20) };
+        let title = Place { left: Pos::center(-50), top: Pos::start(0), right: Pos::center(50), bottom: Pos::start(20) };
         assert_eq!(title.resolve(275, 116).x, (275 - 100) / 2);
         assert_eq!(Place::fixed(3, 4, 5, 6).resolve(999, 999), Rect { x: 3, y: 4, w: 5, h: 6 });
     }

@@ -303,7 +303,7 @@ text = "title"
         assert_eq!(kinds[2], Kind::Button { label: "R".into(), click: Bound::Plugin("reload".into()) });
         assert_eq!(kinds[3], Kind::Lines { lines: "lyrics".into(), align: Align::Center, follow: true });
         assert_eq!(kinds[4], Kind::Text { text: Bound::Player(Text::Title), align: Align::Left });
-        assert_eq!(p.elements[3].at.right, Pos::End(-4));
+        assert_eq!(p.elements[3].at.right, Pos::end(-4));
         assert_eq!(p.elements[2].tip.as_deref(), Some("Search again"));
     }
 

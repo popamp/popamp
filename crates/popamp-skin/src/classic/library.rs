@@ -13,37 +13,49 @@ use super::*;
 pub(super) fn window() -> WindowDef {
     let bottom_left = Rect { w: 12, ..p::BOTTOM_LEFT };
     let mut v = vec![
-        piece(Start(0), Start(0), pair_look(p::TOP_LEFT), 25, 20),
+        piece(Pos::start(0), Pos::start(0), pair_look(p::TOP_LEFT), 25, 20),
         Element::new(
-            span(Start(25), Start(0), End(-25), Start(20)),
+            span(Pos::start(25), Pos::start(0), Pos::end(-25), Pos::start(20)),
             Kind::Image { look: pair_look(p::TOP_TILE), fill: Fill::Tile, lit: None },
         ),
-        piece(End(-25), Start(0), pair_look(p::TOP_RIGHT), 25, 20),
-        Element::new(span(Center(-33), Start(7), Center(32), Start(13)), Kind::Text(Text::LibraryTitle)),
-        tiles(span(Start(0), Start(20), Start(12), End(-38)), p::LEFT_TILE),
-        tiles(span(End(-20), Start(20), End(0), End(-38)), p::RIGHT_TILE),
-        tiles(span(Start(12), End(-38), End(-150), End(0)), p::BOTTOM_TILE),
-        piece(Start(0), End(-38), Look::plain(paint(Sheet::PlEdit, bottom_left)), 12, 38),
-        piece(End(-150), End(-38), Look::plain(paint(Sheet::PlEdit, p::BOTTOM_RIGHT)), 150, 38),
-        Element::new(span(Start(0), Start(0), End(0), Start(20)), Kind::Drag { double: Some(Command::ToggleLibraryMaximize) })
-            .cursor(C::PTBar),
-        button(span(End(-11), Start(3), End(-2), Start(12)), pl_overlay(p::CLOSE_PRESSED), Action::click(Command::ToggleLibraryWindow))
-            .cursor(C::PClose),
-        button(span(End(-20), Start(3), End(-11), Start(12)), pl_overlay(p::SHADE_PRESSED), Action::click(Command::ToggleLibraryMaximize))
-            .cursor(C::PWinBut)
-            .tip("Maximize"),
+        piece(Pos::end(-25), Pos::start(0), pair_look(p::TOP_RIGHT), 25, 20),
+        Element::new(span(Pos::center(-33), Pos::start(7), Pos::center(32), Pos::start(13)), Kind::Text(Text::LibraryTitle)),
+        tiles(span(Pos::start(0), Pos::start(20), Pos::start(12), Pos::end(-38)), p::LEFT_TILE),
+        tiles(span(Pos::end(-20), Pos::start(20), Pos::end(0), Pos::end(-38)), p::RIGHT_TILE),
+        tiles(span(Pos::start(12), Pos::end(-38), Pos::end(-150), Pos::end(0)), p::BOTTOM_TILE),
+        piece(Pos::start(0), Pos::end(-38), Look::plain(paint(Sheet::PlEdit, bottom_left)), 12, 38),
+        piece(Pos::end(-150), Pos::end(-38), Look::plain(paint(Sheet::PlEdit, p::BOTTOM_RIGHT)), 150, 38),
+        Element::new(
+            span(Pos::start(0), Pos::start(0), Pos::end(0), Pos::start(20)),
+            Kind::Drag { double: Some(Command::ToggleLibraryMaximize) },
+        )
+        .cursor(C::PTBar),
+        button(
+            span(Pos::end(-11), Pos::start(3), Pos::end(-2), Pos::start(12)),
+            pl_overlay(p::CLOSE_PRESSED),
+            Action::click(Command::ToggleLibraryWindow),
+        )
+        .cursor(C::PClose),
+        button(
+            span(Pos::end(-20), Pos::start(3), Pos::end(-11), Pos::start(12)),
+            pl_overlay(p::SHADE_PRESSED),
+            Action::click(Command::ToggleLibraryMaximize),
+        )
+        .cursor(C::PWinBut)
+        .tip("Maximize"),
         // Over the right side's groove: each list has a bar of its own.
         Element::new(
-            span(Start(12), Start(20), End(-7), End(-38)),
+            span(Pos::start(12), Pos::start(20), Pos::end(-7), Pos::end(-38)),
             Kind::Library {
                 thumb: Look::button(paint(Sheet::PlEdit, p::SCROLL_THUMB.normal), paint(Sheet::PlEdit, p::SCROLL_THUMB.pressed)),
             },
         )
         .menu(MenuRef::Library),
-        Element::new(span(End(-143), End(-28), End(-58), End(-22)), Kind::Text(Text::LibraryStatus)),
-        Element::new(span(End(-82), End(-14), End(-52), End(-8)), Kind::Text(Text::PlaylistClock)).show(Cond::Unless(Flag::Stopped)),
-        hot_spot(span(End(-44), End(-30), End(-22), End(-12)), Action::MenuOnRelease(MenuRef::Library)),
-        Element::new(span(End(-20), End(-20), End(0), End(0)), Kind::Resize).cursor(C::PSize),
+        Element::new(span(Pos::end(-143), Pos::end(-28), Pos::end(-58), Pos::end(-22)), Kind::Text(Text::LibraryStatus)),
+        Element::new(span(Pos::end(-82), Pos::end(-14), Pos::end(-52), Pos::end(-8)), Kind::Text(Text::PlaylistClock))
+            .show(Cond::Unless(Flag::Stopped)),
+        hot_spot(span(Pos::end(-44), Pos::end(-30), Pos::end(-22), Pos::end(-12)), Action::MenuOnRelease(MenuRef::Library)),
+        Element::new(span(Pos::end(-20), Pos::end(-20), Pos::end(0), Pos::end(0)), Kind::Resize).cursor(C::PSize),
     ];
     v.extend(mini_transport(Command::LibraryPlay));
     WindowDef {
