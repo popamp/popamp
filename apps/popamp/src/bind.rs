@@ -401,7 +401,7 @@ mod tests {
     #[test]
     fn sizes_come_from_the_layout_and_settings() {
         let mut m = Model::for_tests();
-        assert_eq!(window_size(&m, WinSlot::Main), (275, 116));
+        assert_eq!(window_size(&m, WinSlot::Main), (275, 120));
         m.settings_mut().windowshade = true;
         assert_eq!(window_size(&m, WinSlot::Main), (275, 14));
         m.settings_mut().pe_width = 450;

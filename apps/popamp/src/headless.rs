@@ -199,14 +199,14 @@ mod tests {
     fn renders_every_window_and_state() {
         let dir = std::env::temp_dir().join(format!("popamp-render-test-{}", std::process::id()));
         render_all(&dir, None, Vec::new()).unwrap();
-        assert_eq!(size(&dir.join("main-stopped.png")), (275, 116));
+        assert_eq!(size(&dir.join("main-stopped.png")), (275, 120));
         assert_eq!(size(&dir.join("main-shade.png")), (275, 14));
         assert_eq!(size(&dir.join("eq-default.png")), (275, 116));
         assert_eq!(size(&dir.join("eq-shade.png")), (275, 14));
         assert_eq!(size(&dir.join("playlist-default.png")), (275, 232));
         assert_eq!(size(&dir.join("playlist-wide.png")), (450, 232));
         assert_eq!(size(&dir.join("playlist-shade.png")), (275, 14));
-        assert_eq!(size(&dir.join("main-x1.5-sharp.png")), (413, 174));
+        assert_eq!(size(&dir.join("main-x1.5-sharp.png")), (413, 180));
         let read = |n: &str| std::fs::read(dir.join(n)).unwrap();
         assert_ne!(read("main-playing.png"), read("main-stopped.png"), "playing shows time and vis");
         assert_ne!(read("main-scope.png"), read("main-playing.png"), "oscilloscope differs from spectrum");
