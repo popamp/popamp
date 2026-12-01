@@ -24,8 +24,8 @@ use popamp_audio::source::{Context, Playback, Source};
 use popamp_core::meta::TrackMeta;
 use popamp_core::plformats::Item;
 use popamp_plugin_api::{
-    bytes_of, calls, config, host, samples_of, Beside, BesideText, BesideWrite, Done, ExecOutput, ExecRequest, Feed, FileInfo, Format, HttpRequest, Play, Publish, Range,
-    ReadRequest, SetTimer, Stream, StreamOpen, Tags, Timer, Track, Version, STATE_MAX, VERSION,
+    bytes_of, calls, config, host, samples_of, Beside, BesideText, BesideWrite, Done, ExecOutput, ExecRequest, Feed, FileInfo, Format,
+    HttpRequest, Play, Publish, Range, ReadRequest, SetTimer, Stream, StreamOpen, Tags, Timer, Track, Version, STATE_MAX, VERSION,
 };
 use popamp_skin::panel::{Panel, Words};
 use serde::de::DeserializeOwned;

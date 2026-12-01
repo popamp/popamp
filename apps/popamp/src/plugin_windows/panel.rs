@@ -353,7 +353,8 @@ lines = "plugin:lyrics"
         let lines = (0..count).map(|n| line("WWWWWW", Some(n as u64 * 1000))).collect();
         let words = Publish::default().text("status", "Searching").lines("lyrics", lines);
         let cover = crate::fileinfo::OneCover::default();
-        let shown = Shown { panel: &p, words: Some(&words), player_text: &|_| None, position_ms: ms, playing: None, cover: &cover, busy: None };
+        let shown =
+            Shown { panel: &p, words: Some(&words), player_text: &|_| None, position_ms: ms, playing: None, cover: &cover, busy: None };
         let mut bitmap = Bitmap::new(200, 100, 0x123456);
         let mut canvas = Canvas::new(&mut bitmap, Scale::ONE);
         draw(
@@ -412,7 +413,9 @@ lines = "plugin:lyrics"
             draw(&mut canvas, &mut Font::load("sans-serif"), Rect { x: 0, y: 0, w: 40, h: 40 }, &shown, &mut View::default(), look);
             bitmap
         };
-        let white = |b: &Bitmap| (0..40).flat_map(|y| (0..40).map(move |x| (x, y))).filter(|&(x, y)| b.get(x, y) == Some(0xffffff)).collect::<Vec<_>>();
+        let white = |b: &Bitmap| {
+            (0..40).flat_map(|y| (0..40).map(move |x| (x, y))).filter(|&(x, y)| b.get(x, y) == Some(0xffffff)).collect::<Vec<_>>()
+        };
         assert!(white(&drawn(None)).is_empty(), "idle");
         assert!(white(&drawn(Some(100))).is_empty(), "not for a quick answer: it would only flicker");
         let (now, later) = (white(&drawn(Some(1000))), white(&drawn(Some(1250))));
