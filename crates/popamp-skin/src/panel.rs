@@ -69,6 +69,9 @@ pub enum Kind {
     /// The cover of the track that plays, drawn by the player as large as
     /// it fits; nothing when it has none.
     Cover,
+    /// A spinner the player turns while the plug-in works on something,
+    /// such as a search; nothing when it is idle.
+    Busy,
 }
 
 /// A player's word, or one of the plug-in's.
@@ -191,6 +194,7 @@ const KINDS: &[(&str, &[&str])] = &[
     ("lines", &["lines", "align", "follow"]),
     ("resize", &[]),
     ("cover", &[]),
+    ("busy", &[]),
 ];
 
 /// A word as written: `plugin:<word>`, or one of the player's.
@@ -233,6 +237,7 @@ fn element(f: &ElementFile, words: &Words, resizable: bool) -> Result<Element, S
         }
         "resize" if !resizable => return Err("a panel without `resize_step` cannot be resized".into()),
         "resize" => Kind::Resize,
+        "busy" => Kind::Busy,
         _ => Kind::Cover,
     };
     Ok(Element { at: place_of(f.rect, f.edges.as_ref())?, kind, tip: f.tip.clone() })
@@ -331,6 +336,13 @@ text = "title"
         assert!(parse("panel.toml", &wrong).unwrap_err().ends_with("`lines` does not apply to type `cover`"));
     }
 
+    #[test]
+    fn a_spinner_shows_that_the_plugin_works() {
+        let busy = "[[element]]\ntype = \"busy\"\nrect = [4, 4, 12, 12]\n";
+        let p = parse("panel.toml", &format!("{LYRICS}\n{busy}")).unwrap();
+        assert_eq!(p.elements.last().map(|e| e.kind.clone()), Some(Kind::Busy));
+    }
+
     fn fails(from: &str, to: &str) -> String {
         assert!(LYRICS.contains(from), "{from}");
         parse("panel.toml", &LYRICS.replacen(from, to, 1)).unwrap_err()
@@ -367,7 +379,7 @@ text = "title"
         assert!(fails("tip = ", "tipp = ").starts_with("panel.toml, line 24: unknown field `tipp`"));
         assert_eq!(
             fails("type = \"drag\"", "type = \"slider\""),
-            "panel.toml, line 10: unknown element type `slider`; it can be one of: drag, text, button, lines, resize, cover"
+            "panel.toml, line 10: unknown element type `slider`; it can be one of: drag, text, button, lines, resize, cover, busy"
         );
         assert_eq!(
             fails("align = \"center\"", "align = \"center\"\nlabel = \"x\""),

@@ -175,12 +175,12 @@ impl Covers {
     }
 
     /// Runs `f` with the cover of `track` at `size`: none while it is
-    /// read, which this asks for when it was not yet, and none when the
-    /// track has no cover.
-    pub fn with<R>(&self, track: &str, size: (i32, i32), f: impl FnOnce(Option<&Bitmap>) -> R) -> R {
+    /// read, which this asks for when it was not yet, and `Some(None)`
+    /// once it is known the track has none.
+    pub fn with<R>(&self, track: &str, size: (i32, i32), f: impl FnOnce(Option<Option<&Bitmap>>) -> R) -> R {
         let mut held = self.held.borrow_mut();
         match held.get(track) {
-            Some(Held::Got(at, art)) if *at == size => return f(art.as_ref()),
+            Some(Held::Got(at, art)) if *at == size => return f(Some(art.as_ref())),
             Some(Held::Asked(at)) if *at == size => return f(None),
             _ => {}
         }
@@ -319,7 +319,7 @@ mod tests {
     fn a_cover_is_asked_for_once_per_size_and_shown_when_it_came() {
         let (tx, rx) = crossbeam_channel::unbounded();
         let covers = Covers::new(tx);
-        let shown = |c: &Covers, size| c.with("/m/a/1.mp3", size, |art| art.map(|b| b.w));
+        let shown = |c: &Covers, size| c.with("/m/a/1.mp3", size, |art| art.flatten().map(|b| b.w));
         assert_eq!((shown(&covers, (40, 40)), shown(&covers, (40, 40))), (None, None));
         assert_eq!(rx.try_iter().count(), 1, "asked for once");
         covers.put(("/m/a/1.mp3".into(), (40, 40)), Some(Bitmap::new(40, 30, 0)));
@@ -327,6 +327,8 @@ mod tests {
         assert_eq!(shown(&covers, (60, 60)), None, "another size is read again");
         covers.put(("/m/a/1.mp3".into(), (40, 40)), Some(Bitmap::new(40, 30, 0)));
         assert_eq!(shown(&covers, (60, 60)), None, "the old size coming late is dropped");
+        covers.put(("/m/a/1.mp3".into(), (60, 60)), None);
+        assert_eq!(covers.with("/m/a/1.mp3", (60, 60), |art| art.map(|a| a.is_none())), Some(true), "known to have none");
         covers.forget("/m/a/1.mp3");
         shown(&covers, (60, 60));
         assert_eq!(rx.try_iter().count(), 2);

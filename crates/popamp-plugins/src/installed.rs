@@ -55,7 +55,8 @@ impl Permissions {
         let hex: String = commands.bytes().map(|b| format!("{b:02x}")).collect();
         let files = if self.files.is_some() { ";files=read" } else { "" };
         let stream = if self.stream.is_empty() { String::new() } else { format!(";stream={}", self.stream.join(",")) };
-        format!("exec={hex};net={}{files}{stream}", self.net.join(","))
+        let beside = if self.beside.is_empty() { String::new() } else { format!(";beside={}", self.beside.join(",")) };
+        format!("exec={hex};net={}{files}{stream}{beside}", self.net.join(","))
     }
 
     fn programs(&self) -> Vec<&str> {
@@ -84,6 +85,10 @@ impl Permissions {
             [] => {}
             any if any.iter().any(|a| a == "*") => parts.push("streams to the server you choose".to_string()),
             servers => parts.push(format!("streams to {}", servers.join(", "))),
+        }
+        if !self.beside.is_empty() {
+            let kinds: Vec<String> = self.beside.iter().map(|ext| format!(".{ext}")).collect();
+            parts.push(format!("writes {} files beside your tracks", kinds.join(", ")));
         }
         if parts.is_empty() {
             "needs no permissions".into()
@@ -421,6 +426,7 @@ mod tests {
             net: net.iter().map(|s| s.to_string()).collect(),
             files: None,
             stream: vec![],
+            beside: vec![],
         };
         let both = p(&[("a", "yt-dlp"), ("b", "yt-dlp"), ("c", "ffmpeg")], &[]);
         assert_eq!(both.describe(), "runs yt-dlp, ffmpeg with your rights");
@@ -430,6 +436,9 @@ mod tests {
         assert_eq!(stream(&["a.example:8000"]).describe(), "streams to a.example:8000");
         assert_eq!(p(&[], &[]).describe(), "needs no permissions");
         assert_eq!(p(&[], &["h"]).grant(), "exec=;net=h");
+        let lyrics = Permissions { beside: vec!["lrc".into()], ..p(&[], &["h"]) };
+        assert_eq!(lyrics.describe(), "connects to h; writes .lrc files beside your tracks");
+        assert_eq!(lyrics.grant(), "exec=;net=h;beside=lrc", "allowing it again when that changes");
     }
 
     #[test]

@@ -35,6 +35,9 @@ pub trait Handler: Send {
     fn has(&self, export: &str) -> bool;
     /// Stops the call that runs, from another thread.
     fn canceller(&self) -> Box<dyn Fn() + Send + Sync>;
+    /// The track its next calls are about, where it is included, before
+    /// its `on_track`: the player keeps the files beside it.
+    fn hear(&mut self, _track: &NowPlaying) {}
 }
 
 /// Gets what a handler published, on the plug-in's thread.
@@ -72,10 +75,13 @@ impl Due {
         }
     }
 
-    fn input(&self) -> String {
+    /// What the plug-in is given; where a track is only when it may read
+    /// files.
+    fn input(&self, reads_files: bool) -> String {
         let json = match self {
             Due::Load => Ok("{}".to_string()),
-            Due::Track(t) => serde_json::to_string(t),
+            Due::Track(t) if reads_files => serde_json::to_string(t),
+            Due::Track(t) => serde_json::to_string(&NowPlaying { location: None, ..t.clone() }),
             Due::State(state) => serde_json::to_string(&StateChange { state: *state }),
             Due::Seek(ms) => serde_json::to_string(&Seek { ms: *ms }),
             Due::Timer(id) => serde_json::to_string(&Timer { id: id.clone() }),
@@ -99,6 +105,8 @@ struct Queue {
     tracks: u64,
     timers: HashMap<String, Running>,
     stop: bool,
+    /// Since when a handler runs.
+    busy: Option<Instant>,
 }
 
 impl Queue {
@@ -161,8 +169,6 @@ impl Shared {
 pub struct Listener {
     shared: Arc<Shared>,
     listen: Vec<Event>,
-    /// Whether it may learn where a track is.
-    reads_files: bool,
     cancel: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -176,17 +182,20 @@ impl Listener {
         let behind = shared.clone();
         std::thread::Builder::new()
             .name("popamp-plugin-events".into())
-            .spawn(move || run(handler, &behind, &sink))
+            .spawn(move || run(handler, &behind, &sink, reads_files))
             .map_err(|e| format!("cannot start the plug-in's thread: {e}"))?;
-        Ok(Listener { shared, listen, reads_files, cancel })
+        Ok(Listener { shared, listen, cancel })
     }
 
-    /// A new track is heard.
-    pub fn track(&self, mut track: NowPlaying) {
-        if !self.reads_files {
-            track.location = None;
-        }
+    /// A new track is heard. The plug-in learns where it is only when it
+    /// may read files (`reads_files` of [`Listener::start`]).
+    pub fn track(&self, track: NowPlaying) {
         self.send(Event::Track, Due::Track(track));
+    }
+
+    /// How long a handler of the plug-in has been running, if one is.
+    pub fn busy_for(&self) -> Option<Duration> {
+        self.shared.lock().busy.map(|since| since.elapsed())
     }
 
     pub fn state(&self, state: PlayState) {
@@ -232,18 +241,21 @@ impl Drop for Listener {
 }
 
 /// The plug-in's thread: one event at a time until it is stopped.
-fn run(mut handler: Box<dyn Handler>, shared: &Shared, sink: &Sink) {
+fn run(mut handler: Box<dyn Handler>, shared: &Shared, sink: &Sink, reads_files: bool) {
     // The track the plug-in heard last, by the count of tracks.
     let mut heard = 0;
     while let Some((due, tracks)) = next(shared) {
-        if let Due::Track(_) = due {
+        if let Due::Track(t) = &due {
             heard = tracks;
+            handler.hear(t);
         }
         if !handler.has(due.export()) {
             continue;
         }
-        let called = handler.call(due.export(), &due.input());
+        shared.lock().busy = Some(Instant::now());
+        let called = handler.call(due.export(), &due.input(reads_files));
         let mut queue = shared.lock();
+        queue.busy = None;
         match called {
             Ok(called) => {
                 queue.set_timers(called.timers, Instant::now());
@@ -306,6 +318,7 @@ mod tests {
     /// A plug-in that tells the test each call and answers by `script`.
     struct Stub {
         calls: mpsc::Sender<(String, String)>,
+        heard: mpsc::Sender<NowPlaying>,
         exports: Vec<&'static str>,
         script: Script,
     }
@@ -323,6 +336,10 @@ mod tests {
         fn canceller(&self) -> Box<dyn Fn() + Send + Sync> {
             Box::new(|| {})
         }
+
+        fn hear(&mut self, track: &NowPlaying) {
+            let _ = self.heard.send(track.clone());
+        }
     }
 
     const ALL: [&str; 5] = [calls::ON_LOAD, calls::ON_TRACK, calls::ON_STATE, calls::ON_SEEK, calls::ON_TIMER];
@@ -332,6 +349,7 @@ mod tests {
     struct Run {
         listener: Listener,
         calls: mpsc::Receiver<(String, String)>,
+        heard: mpsc::Receiver<NowPlaying>,
         shown: mpsc::Receiver<Publish>,
     }
 
@@ -348,12 +366,13 @@ mod tests {
     fn start(exports: &[&'static str], listen: &[Event], reads_files: bool, script: Script) -> Run {
         let (calls, calls_rx) = mpsc::channel();
         let (shown, shown_rx) = mpsc::channel();
-        let stub = Stub { calls, exports: exports.to_vec(), script };
+        let (heard, heard_rx) = mpsc::channel();
+        let stub = Stub { calls, heard, exports: exports.to_vec(), script };
         let sink: Sink = Box::new(move |p| {
             let _ = shown.send(p);
         });
         let listener = Listener::start(Box::new(stub), listen.to_vec(), reads_files, sink).unwrap();
-        Run { listener, calls: calls_rx, shown: shown_rx }
+        Run { listener, calls: calls_rx, heard: heard_rx, shown: shown_rx }
     }
 
     fn quiet() -> Script {
@@ -388,7 +407,26 @@ mod tests {
             let heard: NowPlaying = serde_json::from_str(&run.next_call().1).unwrap();
             assert_eq!(heard.location.is_some(), reads_files);
             assert_eq!(heard.title.as_deref(), Some("Song 1"));
+            let own = run.heard.recv_timeout(SOON).unwrap();
+            assert_eq!(own.location.as_deref(), Some("/home/me/a.mp3"), "the player knows, for the files beside it");
         }
+    }
+
+    #[test]
+    fn a_plugin_is_busy_while_its_handler_runs() {
+        let (release, released) = mpsc::channel();
+        let run = start(&ALL, &[Event::Track], false, held(released));
+        run.next_call();
+        run.listener.track(song(1));
+        run.next_call();
+        assert!(run.listener.busy_for().is_some(), "busy while it searches");
+        release.send(()).unwrap();
+        run.shown.recv_timeout(SOON).unwrap();
+        let deadline = Instant::now() + SOON;
+        while run.listener.busy_for().is_some() && Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        assert_eq!(run.listener.busy_for(), None, "done once it answered");
     }
 
     /// A script whose `on_track` waits for the test before it answers.
@@ -523,7 +561,7 @@ mod tests {
                 Box::new(move || c.store(true, std::sync::atomic::Ordering::Relaxed))
             }
         }
-        let stub = Stub { calls, exports: ALL.to_vec(), script: quiet() };
+        let stub = Stub { calls, heard: mpsc::channel().0, exports: ALL.to_vec(), script: quiet() };
         let listener = Listener::start(Box::new(Cancels(stub, cancelled.clone())), vec![Event::Seek], false, Box::new(|_| {})).unwrap();
         calls_rx.recv_timeout(SOON).unwrap();
         let sender = listener.shared.clone();

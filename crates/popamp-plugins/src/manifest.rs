@@ -142,6 +142,9 @@ pub struct Permissions {
     /// The servers a broadcast plug-in may keep a connection to, written
     /// like `net`, or `*` for any the user enters.
     pub stream: Vec<String>,
+    /// The kinds of file it keeps beside a track, by extension; see
+    /// [`popamp_plugin_api::BESIDE_KINDS`].
+    pub beside: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -305,6 +308,8 @@ fn check_kind_api(kind: &Kind, api: Version) -> Result<(), String> {
 /// What each kind may ask for: a source anything but `stream`, a
 /// broadcast plug-in the network only, the others nothing.
 fn check_reach(kind: &Kind, name: &str, p: &Permissions) -> Result<(), String> {
+    check_beside(kind, &p.beside)?;
+    let p = &Permissions { beside: Vec::new(), ..p.clone() };
     match kind {
         Kind::Source(_) if !p.stream.is_empty() => Err("only a broadcast plug-in may stream".into()),
         Kind::Source(_) => Ok(()),
@@ -314,6 +319,18 @@ fn check_reach(kind: &Kind, name: &str, p: &Permissions) -> Result<(), String> {
         Kind::Panel => Ok(()),
         _ if *p != Permissions::default() => Err(format!("a {name} plug-in may not run programs, reach the network or read files")),
         _ => Ok(()),
+    }
+}
+
+/// Only a panel plug-in keeps files beside a track, and only of the
+/// kinds the API names: never one that could be a track itself.
+fn check_beside(kind: &Kind, beside: &[String]) -> Result<(), String> {
+    let kinds = popamp_plugin_api::BESIDE_KINDS;
+    match beside.iter().find(|ext| !kinds.contains(&ext.as_str())) {
+        _ if beside.is_empty() => Ok(()),
+        Some(ext) => Err(format!("a plug-in may keep only these files beside a track: {}; not {ext:?}", kinds.join(", "))),
+        None if *kind != Kind::Panel => Err("only a panel plug-in may keep files beside a track".into()),
+        None => Ok(()),
     }
 }
 
@@ -816,6 +833,16 @@ net = ["lrclib.net"]
         assert!(lyrics(("[panel]\nfile = \"panel/panel.toml\"\ntitle = \"Lyrics\"", "")).unwrap().panel.is_none(), "events alone");
         let radio = RADIO.to_string() + "\n[panel]\nfile = \"p.toml\"\ntitle = \"P\"\n";
         assert_eq!(Manifest::parse(&radio).unwrap_err(), "only a panel plug-in has a [panel] table");
+    }
+
+    #[test]
+    fn a_panel_plugin_may_keep_lyrics_beside_a_track_and_nothing_else() {
+        let m = lyrics(("[permissions]", "[permissions]\nbeside = [\"lrc\"]")).unwrap();
+        assert_eq!(m.permissions.beside, ["lrc"]);
+        let flac = "a plug-in may keep only these files beside a track: lrc; not \"flac\"";
+        assert_eq!(lyrics(("[permissions]", "[permissions]\nbeside = [\"flac\"]")).unwrap_err(), flac);
+        let radio = RADIO.replacen("[permissions]", "[permissions]\nbeside = [\"lrc\"]", 1);
+        assert_eq!(Manifest::parse(&radio).unwrap_err(), "only a panel plug-in may keep files beside a track");
     }
 
     #[test]

@@ -229,7 +229,13 @@ mod tests {
         assert_eq!(bind::position(&m, lyrics), (375, 50), "at first beside the main window");
         assert_eq!(bind::window_size(&m, lyrics), (200, 100), "at its smallest");
         bind::set_position(&mut m, lyrics, (10, 20));
-        assert!(bind::resize(&mut m, lyrics, (200, 100), 23, 27, |d, h| d.snap(h)));
+        assert!(bind::resize(
+            &mut m,
+            lyrics,
+            (200, 100),
+            (23, 27),
+            (popamp_skin::layout::Dim::snap, |d: popamp_skin::layout::Dim, h| d.snap(h))
+        ));
         assert_eq!((bind::position(&m, lyrics), bind::window_size(&m, lyrics)), ((10, 20), (220, 130)));
         m.toggle_own_shade(0);
         assert!(bind::shaded(&m, lyrics));

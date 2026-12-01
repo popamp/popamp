@@ -343,6 +343,7 @@ impl SkinWin {
             position_ms: model.engine.position_ms(),
             playing: model.playing_entry().map(|e| e.location.as_str()),
             cover: &model.now_cover,
+            busy: model.plugins.busy_for(id),
         };
         let look =
             Look { colors: &model.skin_of(popamp_skin::layout::WindowKey::Plugin).pl, px: model.settings().pe_fontsize.max(1) as u32 };

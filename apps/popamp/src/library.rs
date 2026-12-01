@@ -1132,10 +1132,10 @@ impl LibraryPane {
         let frame = rect(cover.x + 2, cover.y + 2, cover.w - 4, cover.h - 4);
         let size = pen.b.screen_size(frame);
         let drawn = self.focused().and_then(|t| self.shown_cover.with(&t.path, size, |art| art.map(|a| pen.b.picture(a, frame))));
-        if drawn.is_none() {
-            pen.outline(frame);
-            let note = if self.focused().is_some() { tr!("library.noCover") } else { "" };
-            pen.centre(frame, note, pen.dim);
+        match (drawn, self.focused()) {
+            (Some(()), _) => {}
+            (None, Some(_)) => pen.no_cover(frame, c.normal_bg),
+            (None, None) => pen.outline(frame),
         }
         let Some(lines) = self.about_lines() else { return };
         for (i, text) in lines.iter().enumerate() {
@@ -1532,9 +1532,10 @@ impl LibraryPane {
                 pen.b.fill(title.x, cover.y - 3, title.w, artist.y + artist.h + 3 - (cover.y - 3), c.selected_bg);
             }
             let first = &self.lib.tracks[album.tracks[0]].path;
-            let drawn = self.covers.with(first, pen.b.screen_size(cover), |art| art.map(|a| pen.b.picture(a, cover)));
-            if drawn.is_none() {
-                pen.outline(cover);
+            match self.covers.with(first, pen.b.screen_size(cover), |art| art.map(|a| a.map(|a| pen.b.picture(a, cover)))) {
+                Some(Some(())) => {}
+                Some(None) => pen.no_cover(cover, c.normal_bg),
+                None => pen.outline(cover),
             }
             let plays = playing.is_some_and(|now| album.tracks.iter().any(|&t| self.lib.tracks[t].path == now));
             pen.centre(title, album.title(), if plays { c.current } else { c.normal });
@@ -2070,6 +2071,15 @@ impl Pen<'_, '_> {
         for (lx, ly, lw, lh) in [(x, y, w, 1), (x, y + h - 1, w, 1), (x, y, 1, h), (x + w - 1, y, 1, h)] {
             self.b.fill(lx, ly, lw, lh, self.line);
         }
+    }
+
+    /// The grey logo and "No cover", in place of a cover `r` the track
+    /// has none of.
+    fn no_cover(&mut self, r: Rect, bg: u32) {
+        let (logo, caption) = crate::fileinfo::no_cover_parts(r, self.px as i32 + 3);
+        let side = self.b.screen_size(logo).0;
+        crate::fileinfo::with_no_cover(side, bg, |b| self.b.picture(b, logo));
+        self.centre(caption, tr!("library.noCover"), self.dim);
     }
 
     fn centre(&mut self, cell: Rect, text: &str, color: u32) {
