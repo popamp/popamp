@@ -46,6 +46,8 @@ pub enum Shows {
         bare: Option<Box<WindowDef>>,
     },
     /// A visual plug-in's scene, which the GPU draws in the content.
+    /// Only a build with visualizers opens one.
+    #[cfg_attr(not(feature = "visualizers"), allow(dead_code))]
     Scene,
 }
 
@@ -60,6 +62,7 @@ impl PluginWindow {
 }
 
 /// A visualizer's content when its window first opens, in skin pixels.
+#[cfg_attr(not(feature = "visualizers"), allow(dead_code))]
 const SCENE: (i32, i32) = (400, 225);
 
 /// A panel plug-in that is on, with its panel.
@@ -153,6 +156,7 @@ impl Model {
 
     /// Opens the window of visual plug-in `id`, named `title`, in place of
     /// the visualizer open: one at a time.
+    #[cfg_attr(not(feature = "visualizers"), allow(dead_code))]
     pub(crate) fn open_scene_window(&mut self, id: &str, title: &str) {
         match self.scene_window() {
             Some((_, open)) if open == id => return,
