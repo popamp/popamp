@@ -893,6 +893,8 @@ forgotMissing = ["Afspeelgegevens en waarderingen van {n} ontbrekend bestand ver
   scanFoldersAtStartup = "Mappen scannen bij het opstarten"
   # Scan the folders periodically
   scanFoldersPeriodically = "Mappen regelmatig scannen"
+  # Show artists and albums in playlists
+  artistsAlbumsInPlaylists = "Artiesten en albums tonen in afspeellijsten"
 
   [prefs.field]
   # Playlist font size

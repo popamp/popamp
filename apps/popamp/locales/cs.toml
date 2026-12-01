@@ -893,6 +893,8 @@ forgotMissing = ["Zapomenuta přehrání a hodnocení {n} chybějícího souboru
   scanFoldersAtStartup = "Prohledat složky při spuštění"
   # Scan the folders periodically
   scanFoldersPeriodically = "Prohledávat složky pravidelně"
+  # Show artists and albums in playlists
+  artistsAlbumsInPlaylists = "Zobrazovat interprety a alba v playlistech"
 
   [prefs.field]
   # Playlist font size

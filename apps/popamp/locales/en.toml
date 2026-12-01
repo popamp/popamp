@@ -473,6 +473,7 @@ forgotMissing = ["Forgot the plays and ratings of {n} missing file.", "Forgot th
   keepReplayGainWindowOpen = "Keep the ReplayGain scan window open"
   scanFoldersAtStartup = "Scan the folders at startup"
   scanFoldersPeriodically = "Scan the folders periodically"
+  artistsAlbumsInPlaylists = "Show artists and albums in playlists"
 
   [prefs.field]
   playlistFontSize = "Playlist font size"

@@ -566,6 +566,13 @@ const LEFT_MIN: i32 = 60;
 const LEFT_AUTO_MAX: i32 = 120;
 const RIGHT_MIN: i32 = 150;
 
+/// Drops a pick of a pane that no longer has its row.
+fn keep_pick(pick: &mut Option<String>, rows: &[GroupRow]) {
+    if pick.as_ref().is_some_and(|p| !rows.iter().any(|g| &g.name == p)) {
+        *pick = None;
+    }
+}
+
 /// How high the artists and the albums are over a table, all three
 /// sharing `list_h`: `panes_h` as dragged, each part keeping four rows,
 /// or with 0 two fifths of it.
@@ -724,6 +731,9 @@ pub struct LibraryPane {
     /// The height of the artists and the albums as dragged, 0 for two
     /// fifths of the lists; kept in `ml_panes`.
     pub panes_h: i32,
+    /// Playlists show their artists and albums too, as All Music does;
+    /// the preference `ml_list_panes`.
+    list_panes: bool,
     /// The gap held, and how far right of its left edge or below its top.
     splitting: Option<(Split, i32)>,
     /// The time zone the dates show in.
@@ -780,6 +790,7 @@ impl LibraryPane {
             resizing: None,
             left: 0,
             panes_h: 0,
+            list_panes: false,
             splitting: None,
             tz: jiff::tz::TimeZone::system(),
             shown_cover: crate::fileinfo::OneCover::default(),
@@ -947,7 +958,24 @@ impl LibraryPane {
     }
 
     fn has_panes(&self) -> bool {
-        !matches!(self.view, View::Smart(_) | View::Plain(_) | View::Albums)
+        match self.view {
+            View::Smart(_) | View::Plain(_) => self.list_panes,
+            View::Albums => false,
+            _ => true,
+        }
+    }
+
+    /// Turns the playlists' artists and albums on or off; a pick in them
+    /// goes, and the keys leave them when they go.
+    pub fn set_list_panes(&mut self, on: bool) {
+        if self.list_panes == on {
+            return;
+        }
+        (self.list_panes, self.artist, self.album) = (on, None, None);
+        if !self.has_panes() && matches!(self.focus, List::Artists | List::Albums) {
+            self.focus = List::Tracks;
+        }
+        self.refresh();
     }
 
     fn has_grid(&self) -> bool {
@@ -990,45 +1018,19 @@ impl LibraryPane {
         if !self.exists(&self.view) {
             self.view = View::All;
         }
-        let folder = match &self.view {
-            View::Folder(f) => Some(f.as_str()),
-            _ => None,
-        };
-        let within = Filter { folder, query: &self.query, ..Filter::default() };
-        let keep = |pick: &mut Option<String>, rows: &[GroupRow]| {
-            if pick.as_ref().is_some_and(|p| !rows.iter().any(|g| &g.name == p)) {
-                *pick = None;
-            }
-        };
         let before = std::mem::take(&mut self.shown);
-        let own = match self.view {
-            View::Smart(n) => Some(self.smart[n].tracks(&self.lib, &self.query, popamp_core::history::now(), self.seed)),
-            View::Plain(n) => Some(self.plain[n].tracks(&self.lib, &self.query)),
-            _ => None,
-        };
         if self.has_grid() {
-            self.tiles = crate::albums::albums(&self.lib, &self.query);
-            let picked = self.tile.as_ref().and_then(|(f, n)| self.tiles.iter().find(|a| a.key() == (f.as_str(), n.as_str())));
-            self.shown = match picked {
-                Some(a) => a.tracks.clone(),
-                None => self.tiles.iter().flat_map(|a| a.tracks.iter().copied()).collect(),
-            };
-            if picked.is_none() {
-                self.tile = None;
-            }
-            (self.artists, self.albums, self.artist, self.album) = (Vec::new(), Vec::new(), None, None);
-        } else if let Some(shown) = own {
-            self.tiles.clear();
-            self.shown = shown;
-            (self.artists, self.albums, self.artist, self.album) = (Vec::new(), Vec::new(), None, None);
+            self.find_tiles();
         } else {
             self.tiles.clear();
-            self.artists = self.lib.groups(Group::Artist, &within);
-            keep(&mut self.artist, &self.artists);
-            self.albums = self.lib.groups(Group::Album, &Filter { artist: self.artist.as_deref(), ..within.clone() });
-            keep(&mut self.album, &self.albums);
-            let filter = Filter { artist: self.artist.as_deref(), album: self.album.as_deref(), ..within };
-            self.shown = self.lib.find(&filter, self.sort.0, self.sort.1);
+            match self.own_tracks() {
+                Some(own) if self.list_panes => self.find_in_list(own),
+                Some(own) => {
+                    self.shown = own;
+                    self.clear_panes();
+                }
+                None => self.find_in_library(),
+            }
         }
         if self.shown == before {
             return;
@@ -1036,6 +1038,67 @@ impl LibraryPane {
         self.selected = vec![false; self.shown.len()];
         (self.cursor, self.anchor) = (0, 0);
         self.scroll[List::Tracks as usize] = 0;
+    }
+
+    /// A playlist's tracks in its own order, after the search; none for a
+    /// view of the library itself.
+    fn own_tracks(&self) -> Option<Vec<usize>> {
+        match self.view {
+            View::Smart(n) => Some(self.smart[n].tracks(&self.lib, &self.query, popamp_core::history::now(), self.seed)),
+            View::Plain(n) => Some(self.plain[n].tracks(&self.lib, &self.query)),
+            _ => None,
+        }
+    }
+
+    fn clear_panes(&mut self) {
+        (self.artists, self.albums, self.artist, self.album) = (Vec::new(), Vec::new(), None, None);
+    }
+
+    /// The albums as tiles, and the picked one's tracks or all of theirs.
+    fn find_tiles(&mut self) {
+        self.tiles = crate::albums::albums(&self.lib, &self.query);
+        let picked = self.tile.as_ref().and_then(|(f, n)| self.tiles.iter().find(|a| a.key() == (f.as_str(), n.as_str())));
+        self.shown = match picked {
+            Some(a) => a.tracks.clone(),
+            None => self.tiles.iter().flat_map(|a| a.tracks.iter().copied()).collect(),
+        };
+        if picked.is_none() {
+            self.tile = None;
+        }
+        self.clear_panes();
+    }
+
+    /// A playlist's artists and albums among `own`, and its tracks the
+    /// picks leave, in its order.
+    fn find_in_list(&mut self, own: Vec<usize>) {
+        self.artists = self.lib.groups_among(Group::Artist, &own);
+        keep_pick(&mut self.artist, &self.artists);
+        let of_artist = self.of(own, |t| self.artist.as_ref().is_none_or(|a| &t.artist == a));
+        self.albums = self.lib.groups_among(Group::Album, &of_artist);
+        keep_pick(&mut self.album, &self.albums);
+        self.shown = self.of(of_artist, |t| self.album.as_ref().is_none_or(|a| &t.album == a));
+    }
+
+    /// All music's or a folder's artists and albums, and its tracks the
+    /// picks leave, in the table's order.
+    fn find_in_library(&mut self) {
+        let folder = match &self.view {
+            View::Folder(f) => Some(f.as_str()),
+            _ => None,
+        };
+        let within = Filter { folder, query: &self.query, ..Filter::default() };
+        self.artists = self.lib.groups(Group::Artist, &within);
+        keep_pick(&mut self.artist, &self.artists);
+        self.albums = self.lib.groups(Group::Album, &Filter { artist: self.artist.as_deref(), ..within.clone() });
+        keep_pick(&mut self.album, &self.albums);
+        let filter = Filter { artist: self.artist.as_deref(), album: self.album.as_deref(), ..within };
+        self.shown = self.lib.find(&filter, self.sort.0, self.sort.1);
+    }
+
+    /// The tracks of `tracks` that `wanted` takes, in their order.
+    fn of(&self, mut tracks: Vec<usize>, wanted: impl Fn(&Track) -> bool) -> Vec<usize> {
+        tracks.retain(|&i| wanted(&self.lib.tracks[i]));
+        tracks
     }
 
     /// The tracks selected in the table; none when no row is.
@@ -2791,6 +2854,25 @@ mod tests {
     }
 
     #[test]
+    fn with_the_option_a_playlist_shows_its_artists_and_albums_in_its_own_order() {
+        let mut p = pane();
+        let tracks = vec!["/more/4.mp3".into(), "/music/2.mp3".into(), "/music/1.mp3".into()];
+        p.plain = vec![PlainList { name: "Mine".into(), tracks }];
+        p.recount();
+        p.open_view(View::Plain(0));
+        assert_eq!(p.parts(AT).panes, None, "off unless asked for");
+        p.set_list_panes(true);
+        assert!(p.parts(AT).panes.is_some());
+        let names = |rows: &[GroupRow]| rows.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&p.artists), ["Alpha", "Gamma"], "only the playlist's artists");
+        p.pick(List::Artists, 1);
+        assert_eq!(titles(&p), ["Two", "One"], "Alpha's tracks, as the playlist has them");
+        assert_eq!(names(&p.albums), ["First"]);
+        p.set_list_panes(false);
+        assert_eq!((p.parts(AT).panes, titles(&p)), (None, vec!["Four", "Two", "One"]), "off again: the whole playlist");
+    }
+
+    #[test]
     fn the_search_leaves_the_albums_with_a_track_that_matches() {
         let mut p = albums_pane();
         p.set_query_for_tests("three");
@@ -3682,6 +3764,16 @@ mod tests {
         assert!(m.library.cover_sized((10, 10)).is_some_and(|c| c.px[0] & 0xff_ffff == 0x20_4060), "the new cover shows");
         assert_eq!(m.transient.as_ref().map(|t| t.0.as_str()), Some("LIBRARY: COVER WRITTEN TO 2 FILES, 1 FAILED"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_preference_gives_playlists_their_artists_and_albums() {
+        let mut m = Model::for_tests();
+        m.library.plain = vec![PlainList { name: "Mine".into(), tracks: vec![] }];
+        m.library.open_view(View::Plain(0));
+        assert!(!m.library.has_panes());
+        crate::panels::Flag::ListPanes.set(&mut m, true);
+        assert!(m.settings().ml_list_panes && m.library.has_panes(), "kept and shown at once");
     }
 
     #[test]

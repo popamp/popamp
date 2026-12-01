@@ -11,8 +11,9 @@
 - **Media library** (`Alt+L`): a window of its own, docking with the
   others, for the folders you give it. It lists all the music, the newest
   tracks and each folder; artists and albums side by side, each with its
-  number of albums or year and tracks, narrow the track table under them,
-  and typing searches every tag and the file path. A double click or Enter
+  number of albums or year and tracks, narrow the track table under them
+  (in playlists too, in their own order, with *Show artists and albums in
+  playlists* in Preferences, Media library), and typing searches every tag and the file path. A double click or Enter
   plays in the library, apart from the playlist; while it plays, a click
   on another track plays that one. A middle click, Shift+Enter or the
   track menu's Enqueue adds to the playlist. Tracks

@@ -893,6 +893,8 @@ forgotMissing = ["Se olvidaron las reproducciones y valoraciones de {n} archivo 
   scanFoldersAtStartup = "Analizar las carpetas al iniciar"
   # Scan the folders periodically
   scanFoldersPeriodically = "Analizar las carpetas periódicamente"
+  # Show artists and albums in playlists
+  artistsAlbumsInPlaylists = "Mostrar artistas y álbumes en las listas de reproducción"
 
   [prefs.field]
   # Playlist font size

@@ -16,6 +16,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Artists and albums in playlists.** With *Show artists and albums in
+  playlists* (Preferences, Media library; off by default) a playlist or a
+  smart playlist in the library shows its own artists and albums over the
+  table, as All music does, and a pick in them narrows the list in its
+  own order.
 - **The equalizer graph in a skin's own pictures.** A skin's `eq-graph`
   can name its `ground`, its `line` colours and its `preamp` line like any
   other element's pictures, so a skin needs no `eqmain` sheet in the

@@ -893,6 +893,8 @@ forgotMissing = ["Забуто прослуховування й оцінки {n
   scanFoldersAtStartup = "Сканувати теки під час запуску"
   # Scan the folders periodically
   scanFoldersPeriodically = "Сканувати теки періодично"
+  # Show artists and albums in playlists
+  artistsAlbumsInPlaylists = "Показувати виконавців і альбоми в плейлистах"
 
   [prefs.field]
   # Playlist font size
