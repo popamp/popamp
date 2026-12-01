@@ -156,6 +156,10 @@ pub struct App {
     /// The companions hidden while the main window is minimized, where
     /// they do not go to the Dock with it (macOS).
     hidden_with_main: Vec<WinSlot>,
+    /// The windows of their own, not tied to the main one, minimized with
+    /// it: they come back when it does, as the window manager brings back
+    /// only the main window and the ones tied to it.
+    minimized_with_main: Vec<WinSlot>,
     /// Under Wayland on COSMIC: the windows not docked to the main one,
     /// hidden while it is dragged, which would take them along, and when
     /// to show them again where they were should COSMIC not tell that the
@@ -212,6 +216,7 @@ impl App {
             start_minimized,
             popup_focus_check: None,
             hidden_with_main: Vec::new(),
+            minimized_with_main: Vec::new(),
             aside: Vec::new(),
             covered: false,
             aside_until: None,
@@ -486,13 +491,34 @@ impl App {
             return;
         }
         let owned = platform::OWNED_FOLLOW_OWNER && self.win(WinSlot::Main).is_some_and(|w| w.role == WindowRole::Main);
+        self.minimized_with_main.clear();
         for k in WinSlot::every() {
             if owned && k != WinSlot::Main {
                 continue;
             }
-            if let Some(w) = self.win(k).filter(|w| w.visible).and_then(|w| w.window.top()) {
-                w.set_minimized(on);
+            let Some(w) = self.win(k).filter(|w| w.visible) else { continue };
+            if let Some(top) = w.window.top() {
+                top.set_minimized(on);
+                if on && k != WinSlot::Main && w.role != WindowRole::Docked {
+                    self.minimized_with_main.push(k);
+                }
             }
+        }
+    }
+
+    /// Brings back the windows of their own minimized with the main
+    /// window, now that it is back, and gives it the keys again.
+    fn restore_minimized_companions(&mut self) {
+        let back = std::mem::take(&mut self.minimized_with_main);
+        let mut any = false;
+        for k in back {
+            if let Some(top) = self.win(k).filter(|w| w.visible).and_then(|w| w.window.top()).filter(|t| t.is_minimized() != Some(false)) {
+                top.set_minimized(false);
+                any = true;
+            }
+        }
+        if let Some(main) = self.win(WinSlot::Main).and_then(|w| w.window.top()).filter(|_| any) {
+            main.focus_window();
         }
     }
 
@@ -509,12 +535,13 @@ impl App {
         }
     }
 
-    /// Ties the equalizer and the playlist to an ordinary main window, so
-    /// that the window manager brings all three up together. A bar is a
+    /// Ties every docked window, the plug-ins' and the skin's own too, to
+    /// an ordinary main window, so that the window manager brings them up
+    /// with it from the taskbar. A bar is a
     /// panel of the desktop, and nothing is tied to it.
     fn attach_docked(&self) {
         let owner = self.win(WinSlot::Main).filter(|w| w.role == WindowRole::Main).and_then(|w| w.window.top()).map(|w| &**w);
-        for k in [WinSlot::Eq, WinSlot::Playlist, WinSlot::Library] {
+        for k in WinSlot::every().filter(|&k| k != WinSlot::Main) {
             if let Some(w) = self.win(k).filter(|w| w.role == WindowRole::Docked).and_then(|w| w.window.top()) {
                 if let Err(e) = self.platform.attach(w, owner) {
                     log::warn!("cannot tie {k:?} to the main window: {e}");
@@ -2620,8 +2647,9 @@ impl ApplicationHandler<AppEvent> for App {
                     w.focused = f;
                 }
                 if f && k == WinSlot::Main {
-                    // Back from the Dock: so are the companions.
+                    // Back from the Dock or the taskbar: so are the companions.
                     self.show_hidden_companions();
+                    self.restore_minimized_companions();
                 }
                 // On macOS raising does not move the focus. X11 window
                 // managers may focus a window brought up, which would come

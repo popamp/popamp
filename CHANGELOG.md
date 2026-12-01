@@ -49,6 +49,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Plug-in windows come back with the player.** Restored from the
+  taskbar, the player brought back its equalizer, playlist and library,
+  but plug-in windows and a skin's own windows stayed behind other
+  programs' windows. The docked ones are now tied to the main window as
+  well, and a window of its own, such as a visualizer's, minimized with
+  the player is brought back when the player is.
 - **Internet radio no longer breaks off on a slow connection.** A stream
   is now read ahead by a thread of its own; it starts playing once a few
   seconds are gathered, and after a stall that used them up it gathers
