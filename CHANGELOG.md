@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Skins for Popamp 1.4.0 describe all their windows.** A skin with
+  `min_popamp = "1.4.0"` has only the windows it describes, the main
+  window among them: no equalizer, playlist or media library unless the
+  skin draws one. Older skins keep the classic windows they leave out for
+  now; that way will be removed once the published skins are redrawn.
+
+### Added
+
+- **Skins can have windows of their own**, up to 8 besides the player's,
+  each named by an id and listed in the main menu. A skin's button opens
+  any of its windows by id, and a window can give one part a share of its
+  width, such as `"70%"`. The player keeps each window's place, size and
+  state under its id. A skin can give each of its windows a hotkey; one
+  the player already uses is left out, with a warning.
+- **A plug-in's panel can come without the skin's frame**: with
+  `frame = false` under `[panel]` in its manifest, the panel is its whole
+  window, moved, resized and closed by its own elements.
+
 ### Fixed
 
 - **Internet radio no longer breaks off on a slow connection.** A stream

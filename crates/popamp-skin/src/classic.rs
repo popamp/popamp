@@ -11,8 +11,14 @@ use popamp_core::Command;
 const SLIDER_THUMB_BELOW: i32 = 422;
 
 pub fn layout(volume_h: i32, balance_h: i32) -> Layout {
-    Layout { windows: vec![main_window(volume_h, balance_h), eq_window(), playlist_window(), library_window()] }
+    let mut windows = vec![main_window(volume_h, balance_h), eq_window(), playlist_window()];
+    // A stopgap until skins describe their own library: delete this line
+    // and the `library` module to drop it.
+    windows.push(library::window());
+    Layout { windows, own: Vec::new() }
 }
+
+mod library;
 
 fn at(pos: (i32, i32), w: i32, h: i32) -> Place {
     Place::fixed(pos.0, pos.1, w, h)
@@ -420,19 +426,13 @@ fn span(left: Pos, top: Pos, right: Pos, bottom: Pos) -> Place {
     Place { left, top, right, bottom }
 }
 
-use Pos::{Center, End, Start};
-
 /// A paint at a spot measured from the right and/or bottom edge.
 fn piece(left: Pos, top: Pos, look: Look, w: i32, h: i32) -> Element {
     image(span(left, top, shift(left, w), shift(top, h)), look)
 }
 
 fn shift(p: Pos, by: i32) -> Pos {
-    match p {
-        Start(o) => Start(o + by),
-        Center(o) => Center(o + by),
-        End(o) => End(o + by),
-    }
+    Pos { offset: p.offset + by, ..p }
 }
 
 fn tiles(place: Place, src: Rect) -> Element {
@@ -456,49 +456,61 @@ fn playlist_shade() -> Mode {
 /// close button runs `close`.
 fn shade_bar(shade: Command, close: Command, title: Text) -> Mode {
     let v = vec![
-        piece(Start(0), Start(0), Look::plain(paint(Sheet::PlEdit, p::SHADE_LEFT)), 25, 14),
-        tiles(span(Start(25), Start(0), End(-50), Start(14)), p::SHADE_TILE),
-        piece(End(-50), Start(0), pair_look(p::SHADE_RIGHT), 50, 14),
-        Element::new(span(Start(0), Start(0), End(0), Start(14)), Kind::Drag { double: Some(shade) }),
-        button(span(End(-21), Start(3), End(-12), Start(12)), pl_overlay(p::SHADE_PRESSED), Action::click(shade)).cursor(C::PWinBut),
-        button(span(End(-11), Start(3), End(-2), Start(12)), pl_overlay(p::CLOSE_PRESSED), Action::click(close)).cursor(C::PClose),
-        Element::new(span(Start(5), Start(4), End(-55), Start(10)), Kind::Text(title)),
+        piece(Pos::start(0), Pos::start(0), Look::plain(paint(Sheet::PlEdit, p::SHADE_LEFT)), 25, 14),
+        tiles(span(Pos::start(25), Pos::start(0), Pos::end(-50), Pos::start(14)), p::SHADE_TILE),
+        piece(Pos::end(-50), Pos::start(0), pair_look(p::SHADE_RIGHT), 50, 14),
+        Element::new(span(Pos::start(0), Pos::start(0), Pos::end(0), Pos::start(14)), Kind::Drag { double: Some(shade) }),
+        button(span(Pos::end(-21), Pos::start(3), Pos::end(-12), Pos::start(12)), pl_overlay(p::SHADE_PRESSED), Action::click(shade))
+            .cursor(C::PWinBut),
+        button(span(Pos::end(-11), Pos::start(3), Pos::end(-2), Pos::start(12)), pl_overlay(p::CLOSE_PRESSED), Action::click(close))
+            .cursor(C::PClose),
+        Element::new(span(Pos::start(5), Pos::start(4), Pos::end(-55), Pos::start(10)), Kind::Text(title)),
     ];
     Mode { width: Dim::Free { min: p::MIN_SIZE.0, step: p::STEP.0 }, height: Dim::Fixed(14), cursor: C::PWSNorm, elements: v, shape: None }
 }
 
 fn playlist_normal() -> Mode {
     let mut v = vec![
-        piece(Start(0), Start(0), pair_look(p::TOP_LEFT), 25, 20),
+        piece(Pos::start(0), Pos::start(0), pair_look(p::TOP_LEFT), 25, 20),
         Element::new(
-            span(Start(25), Start(0), End(-25), Start(20)),
+            span(Pos::start(25), Pos::start(0), Pos::end(-25), Pos::start(20)),
             Kind::Image { look: pair_look(p::TOP_TILE), fill: Fill::Tile, lit: None },
         ),
-        piece(Center(-50), Start(0), pair_look(p::TITLE), 100, 20),
-        piece(End(-25), Start(0), pair_look(p::TOP_RIGHT), 25, 20),
-        tiles(span(Start(0), Start(20), Start(12), End(-38)), p::LEFT_TILE),
-        tiles(span(End(-20), Start(20), End(0), End(-38)), p::RIGHT_TILE),
-        tiles(span(Start(125), End(-38), End(-150), End(0)), p::BOTTOM_TILE),
-        piece(Start(0), End(-38), Look::plain(paint(Sheet::PlEdit, p::BOTTOM_LEFT)), 125, 38),
-        piece(End(-225), End(-38), Look::plain(paint(Sheet::PlEdit, p::VIS)), 75, 38).show(Cond::MinWidth(350)),
-        piece(End(-150), End(-38), Look::plain(paint(Sheet::PlEdit, p::BOTTOM_RIGHT)), 150, 38),
-        Element::new(span(Start(0), Start(0), End(0), Start(20)), Kind::Drag { double: Some(Command::TogglePlShade) }).cursor(C::PTBar),
-        button(span(End(-11), Start(3), End(-2), Start(12)), pl_overlay(p::CLOSE_PRESSED), Action::click(Command::TogglePlaylistWindow))
-            .cursor(C::PClose),
-        button(span(End(-20), Start(3), End(-11), Start(12)), pl_overlay(p::SHADE_PRESSED), Action::click(Command::TogglePlShade))
-            .cursor(C::PWinBut),
-        Element::new(span(Start(12), Start(20), End(-20), End(-38)), Kind::List).menu(MenuRef::PlaylistRow),
+        piece(Pos::center(-50), Pos::start(0), pair_look(p::TITLE), 100, 20),
+        piece(Pos::end(-25), Pos::start(0), pair_look(p::TOP_RIGHT), 25, 20),
+        tiles(span(Pos::start(0), Pos::start(20), Pos::start(12), Pos::end(-38)), p::LEFT_TILE),
+        tiles(span(Pos::end(-20), Pos::start(20), Pos::end(0), Pos::end(-38)), p::RIGHT_TILE),
+        tiles(span(Pos::start(125), Pos::end(-38), Pos::end(-150), Pos::end(0)), p::BOTTOM_TILE),
+        piece(Pos::start(0), Pos::end(-38), Look::plain(paint(Sheet::PlEdit, p::BOTTOM_LEFT)), 125, 38),
+        piece(Pos::end(-225), Pos::end(-38), Look::plain(paint(Sheet::PlEdit, p::VIS)), 75, 38).show(Cond::MinWidth(350)),
+        piece(Pos::end(-150), Pos::end(-38), Look::plain(paint(Sheet::PlEdit, p::BOTTOM_RIGHT)), 150, 38),
+        Element::new(span(Pos::start(0), Pos::start(0), Pos::end(0), Pos::start(20)), Kind::Drag { double: Some(Command::TogglePlShade) })
+            .cursor(C::PTBar),
+        button(
+            span(Pos::end(-11), Pos::start(3), Pos::end(-2), Pos::start(12)),
+            pl_overlay(p::CLOSE_PRESSED),
+            Action::click(Command::TogglePlaylistWindow),
+        )
+        .cursor(C::PClose),
+        button(
+            span(Pos::end(-20), Pos::start(3), Pos::end(-11), Pos::start(12)),
+            pl_overlay(p::SHADE_PRESSED),
+            Action::click(Command::TogglePlShade),
+        )
+        .cursor(C::PWinBut),
+        Element::new(span(Pos::start(12), Pos::start(20), Pos::end(-20), Pos::end(-38)), Kind::List).menu(MenuRef::PlaylistRow),
         Element::new(
-            span(End(-15), Start(20), End(-7), End(-38)),
+            span(Pos::end(-15), Pos::start(20), Pos::end(-7), Pos::end(-38)),
             Kind::ListScroll {
                 thumb: Look::button(paint(Sheet::PlEdit, p::SCROLL_THUMB.normal), paint(Sheet::PlEdit, p::SCROLL_THUMB.pressed)),
             },
         )
         .cursor(C::PVScroll),
-        Element::new(span(End(-143), End(-28), End(-58), End(-22)), Kind::Text(Text::PlaylistTime)),
-        Element::new(span(End(-82), End(-14), End(-52), End(-8)), Kind::Text(Text::PlaylistClock)).show(Cond::Unless(Flag::Stopped)),
-        Element::new(span(End(-222), End(-28), End(-150), End(-10)), Kind::Vis).show(Cond::MinWidth(350)),
-        Element::new(span(End(-20), End(-20), End(0), End(0)), Kind::Resize).cursor(C::PSize),
+        Element::new(span(Pos::end(-143), Pos::end(-28), Pos::end(-58), Pos::end(-22)), Kind::Text(Text::PlaylistTime)),
+        Element::new(span(Pos::end(-82), Pos::end(-14), Pos::end(-52), Pos::end(-8)), Kind::Text(Text::PlaylistClock))
+            .show(Cond::Unless(Flag::Stopped)),
+        Element::new(span(Pos::end(-222), Pos::end(-28), Pos::end(-150), Pos::end(-10)), Kind::Vis).show(Cond::MinWidth(350)),
+        Element::new(span(Pos::end(-20), Pos::end(-20), Pos::end(0), Pos::end(0)), Kind::Resize).cursor(C::PSize),
     ];
     v.extend(mini_transport(Command::Play));
     v.extend(playlist_menus());
@@ -511,70 +523,13 @@ fn playlist_normal() -> Mode {
     }
 }
 
-/// The media library in the playlist editor's frame, which every classic
-/// skin has: its top without the title picture, its sides, and its bottom
-/// without the ADD, REM, SEL and MISC buttons. The small display shows
-/// the library's state, the transport buttons work as in the playlist,
-/// and the LIST button opens the library's menu.
-fn library_window() -> WindowDef {
-    let bottom_left = Rect { w: 12, ..p::BOTTOM_LEFT };
-    let mut v = vec![
-        piece(Start(0), Start(0), pair_look(p::TOP_LEFT), 25, 20),
-        Element::new(
-            span(Start(25), Start(0), End(-25), Start(20)),
-            Kind::Image { look: pair_look(p::TOP_TILE), fill: Fill::Tile, lit: None },
-        ),
-        piece(End(-25), Start(0), pair_look(p::TOP_RIGHT), 25, 20),
-        Element::new(span(Center(-33), Start(7), Center(32), Start(13)), Kind::Text(Text::LibraryTitle)),
-        tiles(span(Start(0), Start(20), Start(12), End(-38)), p::LEFT_TILE),
-        tiles(span(End(-20), Start(20), End(0), End(-38)), p::RIGHT_TILE),
-        tiles(span(Start(12), End(-38), End(-150), End(0)), p::BOTTOM_TILE),
-        piece(Start(0), End(-38), Look::plain(paint(Sheet::PlEdit, bottom_left)), 12, 38),
-        piece(End(-150), End(-38), Look::plain(paint(Sheet::PlEdit, p::BOTTOM_RIGHT)), 150, 38),
-        Element::new(span(Start(0), Start(0), End(0), Start(20)), Kind::Drag { double: Some(Command::ToggleLibraryMaximize) })
-            .cursor(C::PTBar),
-        button(span(End(-11), Start(3), End(-2), Start(12)), pl_overlay(p::CLOSE_PRESSED), Action::click(Command::ToggleLibraryWindow))
-            .cursor(C::PClose),
-        button(span(End(-20), Start(3), End(-11), Start(12)), pl_overlay(p::SHADE_PRESSED), Action::click(Command::ToggleLibraryMaximize))
-            .cursor(C::PWinBut)
-            .tip("Maximize"),
-        // Over the right side's groove: each list has a bar of its own.
-        Element::new(
-            span(Start(12), Start(20), End(-7), End(-38)),
-            Kind::Library {
-                thumb: Look::button(paint(Sheet::PlEdit, p::SCROLL_THUMB.normal), paint(Sheet::PlEdit, p::SCROLL_THUMB.pressed)),
-            },
-        )
-        .menu(MenuRef::Library),
-        Element::new(span(End(-143), End(-28), End(-58), End(-22)), Kind::Text(Text::LibraryStatus)),
-        Element::new(span(End(-82), End(-14), End(-52), End(-8)), Kind::Text(Text::PlaylistClock)).show(Cond::Unless(Flag::Stopped)),
-        hot_spot(span(End(-44), End(-30), End(-22), End(-12)), Action::MenuOnRelease(MenuRef::Library)),
-        Element::new(span(End(-20), End(-20), End(0), End(0)), Kind::Resize).cursor(C::PSize),
-    ];
-    v.extend(mini_transport(Command::LibraryPlay));
-    WindowDef {
-        key: WindowKey::Library,
-        placement: Placement::Docked,
-        normal: Mode {
-            width: Dim::Free { min: p::MIN_SIZE.0, step: p::STEP.0 },
-            height: Dim::Free { min: p::MIN_SIZE.1, step: p::STEP.1 },
-            cursor: C::PNormal,
-            elements: v,
-            shape: None,
-        },
-        shade: None,
-        bar: None,
-        empty_press: EmptyPress::Nothing,
-        wheel: Wheel::ScrollList,
-    }
-}
-
 /// The small transport buttons drawn in the playlist frame's bottom right;
 /// `play` is what its Play runs.
 fn mini_transport(play: Command) -> impl Iterator<Item = Element> {
     use Command as K;
     let mini = [(6, 8, K::Previous), (14, 8, play), (22, 9, K::Pause), (31, 8, K::Stop), (39, 8, K::Next), (48, 9, K::OpenFile)];
-    mini.into_iter().map(|(x, w, cmd)| hot_spot(span(End(-150 + x), End(-16), End(-150 + x + w), End(-7)), Action::click(cmd)))
+    mini.into_iter()
+        .map(|(x, w, cmd)| hot_spot(span(Pos::end(-150 + x), Pos::end(-16), Pos::end(-150 + x + w), Pos::end(-7)), Action::click(cmd)))
 }
 
 /// The ADD, REM, SEL, MISC and LIST buttons and their picture menus.
@@ -588,7 +543,7 @@ fn playlist_menus() -> Vec<Element> {
         &[Action::MenuOnRelease(MenuRef::PlaylistMisc), act(K::FileInfo), Action::MenuOnRelease(MenuRef::PlaylistSort)],
         &[act(K::PlaylistOpen), act(K::PlaylistSave), act(K::ClearPlaylist)],
     ];
-    let lefts = [Start(14), Start(43), Start(72), Start(101), End(-44)];
+    let lefts = [Pos::start(14), Pos::start(43), Pos::start(72), Pos::start(101), Pos::end(-44)];
     (0..5)
         .map(|i| {
             let items = p::menu_items(i)
@@ -601,7 +556,10 @@ fn playlist_menus() -> Vec<Element> {
                 .collect::<Vec<_>>();
             let bar = paint(Sheet::PlEdit, p::MENU_BARS[i]).offset(-3, -(items.len() as i32 - 1) * 18);
             let w = if i == 4 { 22 } else { 25 };
-            Element::new(span(lefts[i], End(-30), shift(lefts[i], w), End(-12)), Kind::Popup { items, bar: Some(bar), above: false })
+            Element::new(
+                span(lefts[i], Pos::end(-30), shift(lefts[i], w), Pos::end(-12)),
+                Kind::Popup { items, bar: Some(bar), above: false },
+            )
         })
         .collect()
 }
@@ -641,7 +599,7 @@ mod tests {
     }
 
     /// The last interactive element under a point, as the player picks it.
-    fn hit(mode: &Mode, w: i32, h: i32, x: i32, y: i32) -> Option<&Element> {
+    pub(super) fn hit(mode: &Mode, w: i32, h: i32, x: i32, y: i32) -> Option<&Element> {
         mode.elements.iter().rev().find(|el| el.interactive() && el.at.resolve(w, h).contains(x, y))
     }
 
@@ -707,36 +665,5 @@ mod tests {
         let shown = |p: &Option<Paint>| p.as_ref().map(|p| p.src);
         assert_eq!(shown(&left.normal), Some(p::SHADE_LEFT));
         assert!(left.inactive.is_none() || shown(&left.inactive) == Some(p::SHADE_LEFT), "{:?}", left.inactive);
-    }
-
-    #[test]
-    fn the_library_maximizes_where_the_playlist_shades() {
-        let l = layout(433, 433);
-        let def = l.window(WindowKey::Library).unwrap();
-        assert!(def.shade.is_none(), "no strip");
-        let (w, h) = (450, 348);
-        assert!(matches!(hit(&def.normal, w, h, 100, 5).unwrap().kind, Kind::Drag { double: Some(Command::ToggleLibraryMaximize) }));
-        let button = hit(&def.normal, w, h, w - 16, 7).unwrap();
-        assert!(matches!(button.kind, Kind::Button { action: Action::Click { plain: Command::ToggleLibraryMaximize, .. }, .. }));
-    }
-
-    #[test]
-    fn the_library_has_the_playlist_frame_without_its_buttons() {
-        let l = layout(433, 433);
-        let lib = &l.window(WindowKey::Library).unwrap().normal;
-        assert!(lib.elements.iter().any(|e| matches!(e.kind, Kind::Library { .. })), "the player's part");
-        assert!(!lib.elements.iter().any(|e| matches!(e.kind, Kind::Popup { .. } | Kind::List)), "no playlist buttons");
-        assert!(!lib.elements.iter().any(|e| matches!(e.kind, Kind::ListScroll { .. })), "no bar for the whole window");
-        let (w, h) = (450, 348);
-        let close = hit(lib, w, h, w - 6, 7).unwrap();
-        assert!(matches!(close.kind, Kind::Button { action: Action::Click { plain: Command::ToggleLibraryWindow, .. }, .. }));
-        let list = hit(lib, w, h, w - 30, h - 20).unwrap();
-        assert!(matches!(list.kind, Kind::Button { action: Action::MenuOnRelease(MenuRef::Library), .. }), "LIST opens its menu");
-        assert!(matches!(hit(lib, w, h, 100, 100).unwrap().kind, Kind::Library { .. }));
-        let play = hit(lib, w, h, w - 150 + 17, h - 12).unwrap();
-        assert!(
-            matches!(play.kind, Kind::Button { action: Action::Click { plain: Command::LibraryPlay, .. }, .. }),
-            "Play plays the library's pick"
-        );
     }
 }

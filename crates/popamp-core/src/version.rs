@@ -18,6 +18,11 @@ pub fn check_min(min: &str) -> Result<(), String> {
     check_min_against(min, POPAMP)
 }
 
+/// Whether `v` is `min` or newer; false when either is no version.
+pub fn at_least(v: &str, min: &str) -> bool {
+    matches!((parse(v), parse(min)), (Some(v), Some(min)) if v >= min)
+}
+
 fn check_min_against(min: &str, this: &str) -> Result<(), String> {
     let need = parse(min).ok_or_else(|| format!("min_popamp {min:?} is not a version like \"0.8.0\""))?;
     match parse(this) {
@@ -46,5 +51,11 @@ mod tests {
             assert!(check_min_against(bad, "0.8.0").unwrap_err().contains("is not a version"), "{bad}");
         }
         assert!(check_min(POPAMP).is_ok());
+    }
+
+    #[test]
+    fn a_version_is_at_least_itself_and_older_ones() {
+        assert!(at_least("1.4.0", "1.4.0") && at_least("1.10.0", "1.4.0") && at_least("2.0.0", "1.4.0"));
+        assert!(!at_least("1.3.9", "1.4.0") && !at_least("x", "1.4.0"));
     }
 }

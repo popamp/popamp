@@ -1,0 +1,12 @@
+id = "test-broadcast"
+name = "Test Broadcast"
+version = "0.1.0"
+api = "1.2"
+kind = "broadcast"
+description = "Answers the host's tests with the module of ../test; see tests/test-plugin."
+
+[[setting]]
+key = "mode"
+label = "Mode"
+type = "text"
+default = ""

@@ -1,0 +1,25 @@
+# The words the test plug-in publishes; see tests/test-plugin.
+size = [200, 100]
+
+[words]
+texts = ["loaded", "title", "state", "timer", "refused", "command"]
+values = ["v"]
+commands = ["reload"]
+lines = ["lyrics"]
+
+[[element]]
+type = "text"
+rect = [0, 0, 150, 12]
+text = "plugin:title"
+
+[[element]]
+type = "button"
+rect = [160, 0, 40, 12]
+label = "R"
+click = "plugin:reload"
+
+[[element]]
+type = "lines"
+edges = [0, 14, "end", "end"]
+lines = "plugin:lyrics"
+align = "center"

@@ -116,10 +116,10 @@ impl Platform {
             self.host = Some(window.clone());
             return Ok(Surface::Shm(Box::new(wayland.main_surface())));
         }
-        self.host = Some(window.clone());
         match Wayland::join(window, pos) {
             Some(joined) => {
                 let wayland = joined?;
+                self.host = Some(window.clone());
                 let surface = wayland.main_surface();
                 self.wayland = Some(wayland);
                 Ok(Surface::Shm(Box::new(surface)))

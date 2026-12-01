@@ -117,7 +117,7 @@ impl PageEntry {
         PageEntry { label: label.into(), parent: None, open: true }
     }
 
-    #[cfg_attr(not(feature = "plugins"), allow(dead_code))]
+    #[allow(dead_code)] // the plug-ins' pages use it
     pub fn under(parent: usize, label: impl Into<String>) -> PageEntry {
         PageEntry { label: label.into(), parent: Some(parent), open: false }
     }
@@ -191,6 +191,8 @@ pub struct Form<A> {
     hidden: Vec<bool>,
     /// Controls shown greyed out, taking no clicks or keys.
     disabled: Vec<bool>,
+    /// Text fields whose text is shown as stars: passwords.
+    masked: Vec<bool>,
     /// The scroll bar's thumb is being dragged: the mouse's distance from its top.
     grip: Option<i32>,
 }
@@ -210,6 +212,7 @@ impl<A: Copy + PartialEq> Form<A> {
             scrolled: Vec::new(),
             hidden: Vec::new(),
             disabled: Vec::new(),
+            masked: Vec::new(),
             grip: None,
         }
     }
@@ -258,6 +261,7 @@ impl<A: Copy + PartialEq> Form<A> {
         self.pages.push(page);
         self.hidden.push(false);
         self.disabled.push(false);
+        self.masked.push(false);
         if self.focus.is_none() && self.focusable(i) {
             self.focus = Some(i);
         }
@@ -270,7 +274,7 @@ impl<A: Copy + PartialEq> Form<A> {
     }
 
     /// Puts control `i` away, or back.
-    #[cfg_attr(not(feature = "plugins"), allow(dead_code))]
+    #[allow(dead_code)] // the plug-ins' pages use it
     pub fn set_hidden(&mut self, i: usize, hidden: bool) {
         self.hidden[i] = hidden;
         if hidden && self.focus == Some(i) {
@@ -279,8 +283,20 @@ impl<A: Copy + PartialEq> Form<A> {
         self.set_scroll(self.scroll());
     }
 
+    /// Shows the text of field `i` as stars, for a password.
+    #[allow(dead_code)] // the plug-ins' pages use it
+    pub fn set_masked(&mut self, i: usize) {
+        self.masked[i] = true;
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)] // the plug-ins' tests use it
+    pub fn masked(&self, i: usize) -> bool {
+        self.masked[i]
+    }
+
     /// Greys control `i` out, or brings it back.
-    #[cfg_attr(not(feature = "plugins"), allow(dead_code))]
+    #[allow(dead_code)] // the plug-ins' pages use it
     pub fn set_disabled(&mut self, i: usize, disabled: bool) {
         self.disabled[i] = disabled;
         if disabled && self.focus == Some(i) {
@@ -406,7 +422,7 @@ impl<A: Copy + PartialEq> Form<A> {
     }
 
     /// Renames page `page` of pages `i`.
-    #[cfg_attr(not(feature = "plugins"), allow(dead_code))]
+    #[allow(dead_code)] // the plug-ins' pages use it
     pub fn set_page_label(&mut self, i: usize, page: usize, label: String) {
         if let Widget::Pages { entries, .. } = &mut self.controls[i].1 {
             entries[page].label = label;
@@ -414,7 +430,7 @@ impl<A: Copy + PartialEq> Form<A> {
     }
 
     /// Picks page `page` of pages `i`, opening the one it is under.
-    #[cfg_attr(not(feature = "plugins"), allow(dead_code))]
+    #[allow(dead_code)] // the plug-ins' pages use it
     pub fn select_page(&mut self, i: usize, page: usize) {
         let Widget::Pages { entries, selected, .. } = &mut self.controls[i].1 else { return };
         if let Some(p) = entries[page].parent {
@@ -434,7 +450,8 @@ impl<A: Copy + PartialEq> Form<A> {
     }
 
     /// Whether control `i` is on the page shown and not put away.
-    #[cfg(all(test, feature = "plugins"))]
+    #[cfg(test)]
+    #[allow(dead_code)] // the plug-ins' tests use it
     pub fn visible(&self, i: usize) -> bool {
         self.shown(i)
     }
@@ -445,7 +462,7 @@ impl<A: Copy + PartialEq> Form<A> {
     }
 
     /// How many controls there are: the index the next one gets.
-    #[cfg_attr(not(feature = "plugins"), allow(dead_code))]
+    #[allow(dead_code)] // the plug-ins' pages use it
     pub fn count(&self) -> usize {
         self.controls.len()
     }
@@ -508,7 +525,7 @@ impl<A: Copy + PartialEq> Form<A> {
     }
 
     /// Whether check box `i` is ticked.
-    #[cfg(linux_like)]
+    #[allow(dead_code)] // the file types and the plug-ins' pages use it
     pub fn checked(&self, i: usize) -> bool {
         matches!(self.controls[i].1, Widget::Check { checked: true, .. })
     }
@@ -849,6 +866,9 @@ impl<A: Copy + PartialEq> Form<A> {
                 Widget::Label { text, dim } => {
                     let t = pen.fit(text, r.w);
                     pen.text(r.x, r.y + (r.h - FONT_PX as i32) / 2 - 1, &t, if *dim { DIM } else { ink }, r.x, r.w);
+                }
+                Widget::Input { text, cursor } if self.masked[i] => {
+                    draw_input(pen, *r, &"*".repeat(text.chars().count()), *cursor, focused, ink)
                 }
                 Widget::Input { text, cursor } => draw_input(pen, *r, text, *cursor, focused, ink),
                 Widget::List { rows, selected, scroll } => draw_list(pen, *r, rows, *selected, *scroll, focused),

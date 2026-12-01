@@ -81,7 +81,7 @@ end run"#;
 
 const QUESTION: &str = r#"on run argv
     activate
-    display dialog (item 2 of argv) with title (item 1 of argv) buttons {"No", "Yes"} default button "Yes" cancel button "No"
+    display dialog (item 2 of argv) with title (item 1 of argv) buttons {"No", "Yes"} default button (item 3 of argv) cancel button "No"
     return "yes"
 end run"#;
 
@@ -122,7 +122,9 @@ fn script(req: &Request) -> (&'static str, Vec<String>) {
         Request::Entry { title, text, initial } => (ENTRY, vec![title.clone(), text.clone(), initial.clone()]),
         Request::List { title, column, rows } => (LIST, [title.clone(), column.clone()].into_iter().chain(rows.iter().cloned()).collect()),
         Request::Info { title, text } => (INFO, vec![title.clone(), text.clone()]),
-        Request::Question { title, text } => (QUESTION, vec![title.clone(), text.clone()]),
+        Request::Question { title, text, default_no } => {
+            (QUESTION, vec![title.clone(), text.clone(), if *default_no { "No" } else { "Yes" }.into()])
+        }
     }
 }
 
@@ -188,7 +190,7 @@ mod tests {
     #[test]
     fn a_cancelled_dialog_gives_nothing() {
         for req in [
-            Request::Question { title: "Remove".into(), text: "Delete from disk?".into() },
+            Request::Question { title: "Remove".into(), text: "Delete from disk?".into(), default_no: false },
             Request::Files { title: "Open".into(), multiple: false, filter: vec![], start: None },
         ] {
             assert!(answer(&req, "").is_empty());

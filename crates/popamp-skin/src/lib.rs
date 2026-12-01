@@ -7,6 +7,7 @@ mod colors;
 pub mod cursors;
 pub mod layout;
 mod names;
+pub mod panel;
 pub mod sprites;
 pub mod svg;
 pub mod textcfg;
@@ -17,7 +18,7 @@ pub use cursors::{CursorImage, CursorKind};
 pub use layout::{Layout, Picture};
 use layout::{Shape, WindowKey};
 pub use sprites::{Rect, Sheet};
-pub use textcfg::{PlColors, Regions, TextStyle};
+pub use textcfg::{PlColors, Regions, TextStyle, TitleFont};
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -43,6 +44,8 @@ pub struct Skin {
     pub text: Option<TextStyle>,
     /// A vector skin's play time; classic skins use their digit bitmaps.
     pub clock: Option<TextStyle>,
+    /// A vector skin's way of writing window names in their titles.
+    pub title: Option<TitleFont>,
     /// A vector skin's playlist font file; otherwise `pl.font` names a
     /// system font.
     pub pl_font: Option<Vec<u8>>,
@@ -90,6 +93,7 @@ impl Skin {
             sheet_svgs: HashMap::new(),
             text: None,
             clock: None,
+            title: None,
             pl_font: None,
             color_sets: Vec::new(),
             color_set: 0,
@@ -370,6 +374,13 @@ mod tests {
         let classic = Skin::builtin();
         assert!(!classic.vector && classic.sheet_svgs.is_empty(), "x1 bitmaps for classic skins");
         assert!(classic.color_sets.is_empty(), "classic skins have one look");
+    }
+
+    #[test]
+    fn the_built_in_main_window_is_a_window_and_a_bar() {
+        let skin = Skin::builtin_vector(None);
+        let main = skin.layout.window(WindowKey::Main).unwrap();
+        assert!(main.bar.is_some() && main.shade.is_some());
     }
 
     #[test]

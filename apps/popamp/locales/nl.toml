@@ -73,6 +73,8 @@ eqBandDb = "EQ: {db} DB"
 preampDb = "VOORVERSTERKER: {db} DB"
 # SKIN ERROR: {e}
 skinError = "SKINFOUT: {e}"
+# SKIN: THE PLAYER USES {key}; {window} HAS NO HOTKEY
+skinHotkeyTaken = "SKIN: {key} IS VAN DE SPELER; {window} ZONDER SNELTOETS"
 # STOP AFTER CURRENT: ON
 stopAfterCurrentOn = "STOPPEN NA HUIDIGE: AAN"
 # STOP AFTER CURRENT: OFF
@@ -475,6 +477,10 @@ chooseCoverPicture = "Kies een hoesafbeelding"
 removePlugIn = "Plug-in verwijderen"
 # Remove the plug-in {name}?\n\nIts folder is deleted:\n{folder}
 removePlugInAsk = "Plug-in {name} verwijderen?\n\nDe map ervan wordt gewist:\n{folder}"
+# Plug-in settings
+forgetPlugIn = "Plug-in-instellingen"
+# Also delete the settings of {name}?\n\nIf you keep them, the plug-in finds them again when you install it next time.
+forgetPlugInAsk = "Ook de instellingen van {name} wissen?\n\nAls u ze bewaart, vindt de plug-in ze terug wanneer u hem opnieuw installeert."
 # New playlist
 newPlaylist = "Nieuwe afspeellijst"
 # Playlist name:
@@ -1159,6 +1165,16 @@ showCommandsItRuns = "Opdrachten tonen die hij uitvoert"
 settings = "Instellingen"
 # Permissions
 permissions = "Rechten"
+# Access
+access = "Toegang"
+# Servers it may send to: host:port, separated by ;
+streamServersHelp = "Servers waarnaar het mag uitzenden: host:poort, gescheiden door ;"
+# Start broadcasting
+startBroadcasting = "Uitzending starten"
+# Stop broadcasting
+stopBroadcasting = "Uitzending stoppen"
+# Broadcasting stopped: {why}
+broadcastEnded = "Uitzending gestopt: {why}"
 # Connect to {address} ({why})
 connectToAddressWhy = "Verbinden met {address} ({why})"
 # Connect to {address}

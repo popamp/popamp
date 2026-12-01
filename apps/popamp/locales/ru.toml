@@ -73,6 +73,8 @@ eqBandDb = "ЭКВ: {db} ДБ"
 preampDb = "ПРЕДУСИЛЕНИЕ: {db} ДБ"
 # SKIN ERROR: {e}
 skinError = "ОШИБКА СКИНА: {e}"
+# SKIN: THE PLAYER USES {key}; {window} HAS NO HOTKEY
+skinHotkeyTaken = "СКИН: {key} ЗАНЯТА ПЛЕЕРОМ; У ОКНА {window} НЕТ КЛАВИШ"
 # STOP AFTER CURRENT: ON
 stopAfterCurrentOn = "СТОП ПОСЛЕ ТЕКУЩЕГО: ВКЛ."
 # STOP AFTER CURRENT: OFF
@@ -475,6 +477,10 @@ chooseCoverPicture = "Выберите картинку обложки"
 removePlugIn = "Удаление плагина"
 # Remove the plug-in {name}?\n\nIts folder is deleted:\n{folder}
 removePlugInAsk = "Удалить плагин {name}?\n\nЕго папка будет удалена:\n{folder}"
+# Plug-in settings
+forgetPlugIn = "Настройки плагина"
+# Also delete the settings of {name}?\n\nIf you keep them, the plug-in finds them again when you install it next time.
+forgetPlugInAsk = "Удалить и настройки плагина {name}?\n\nЕсли их оставить, плагин найдёт их, когда вы установите его снова."
 # New playlist
 newPlaylist = "Новый плейлист"
 # Playlist name:
@@ -1159,6 +1165,16 @@ showCommandsItRuns = "Показать команды, которые он за�
 settings = "Настройки"
 # Permissions
 permissions = "Разрешения"
+# Access
+access = "Доступ"
+# Servers it may send to: host:port, separated by ;
+streamServersHelp = "Серверы, на которые он может вещать: хост:порт через ;"
+# Start broadcasting
+startBroadcasting = "Начать вещание"
+# Stop broadcasting
+stopBroadcasting = "Остановить вещание"
+# Broadcasting stopped: {why}
+broadcastEnded = "Вещание остановлено: {why}"
 # Connect to {address} ({why})
 connectToAddressWhy = "Подключаться к {address} ({why})"
 # Connect to {address}

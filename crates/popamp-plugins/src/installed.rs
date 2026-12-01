@@ -7,7 +7,7 @@ use crate::command::Command;
 use crate::files::{self, Closed};
 use crate::host::{Access, DecoderPlugin, Plugin};
 use crate::journal::Journal;
-use crate::manifest::{Kind, Manifest, Permissions};
+use crate::manifest::{Kind, Manifest, Permissions, Setting, SettingKind};
 use crate::net::NetEntry;
 use popamp_audio::dsp::Effect;
 use popamp_audio::formats::FileDecoder;
@@ -54,7 +54,8 @@ impl Permissions {
         let commands = self.exec.iter().map(Command::canon).collect::<Vec<_>>().join("\n\n");
         let hex: String = commands.bytes().map(|b| format!("{b:02x}")).collect();
         let files = if self.files.is_some() { ";files=read" } else { "" };
-        format!("exec={hex};net={}{files}", self.net.join(","))
+        let stream = if self.stream.is_empty() { String::new() } else { format!(";stream={}", self.stream.join(",")) };
+        format!("exec={hex};net={}{files}{stream}", self.net.join(","))
     }
 
     fn programs(&self) -> Vec<&str> {
@@ -78,6 +79,11 @@ impl Permissions {
         }
         if self.files.is_some() {
             parts.push("reads files in the folders you choose".to_string());
+        }
+        match self.stream.as_slice() {
+            [] => {}
+            any if any.iter().any(|a| a == "*") => parts.push("streams to the server you choose".to_string()),
+            servers => parts.push(format!("streams to {}", servers.join(", "))),
         }
         if parts.is_empty() {
             "needs no permissions".into()
@@ -132,6 +138,22 @@ fn needs_decision(a: &str) -> bool {
     caution(a).is_some()
 }
 
+/// The servers `m` may stream to: those the user entered that its
+/// manifest's `stream` takes (any, for `*`); until the user enters any,
+/// the manifest's own.
+pub fn stream_servers(m: &Manifest, config: &PluginConfig) -> Vec<String> {
+    let asked = &m.permissions.stream;
+    let Some(stored) = config.limit(&m.id, STREAMS) else {
+        return asked.iter().filter(|a| *a != "*").cloned().collect();
+    };
+    let entries: Vec<NetEntry> = asked.iter().filter_map(|a| NetEntry::parse(a).ok()).collect();
+    let fits = |s: &str| {
+        asked.iter().any(|a| a == "*" || a == s)
+            || crate::stream::server_of(s).is_some_and(|(host, port)| entries.iter().any(|e| e.takes_server(&host, port)))
+    };
+    stored.split(';').map(str::trim).filter(|s| !s.is_empty() && fits(s)).map(str::to_string).collect()
+}
+
 /// What to store under [`HOSTS_OFF`] and [`HOSTS_ON`] for these choices.
 pub fn stored_addresses(addresses: &[(String, bool)]) -> (String, String) {
     let joined = |cautious: bool, open: bool| {
@@ -144,6 +166,8 @@ pub fn stored_addresses(addresses: &[(String, bool)]) -> (String, String) {
 
 /// The keys of [`PluginConfig::limit`].
 pub const FOLDERS: &str = "folders";
+/// The servers the user allows a broadcast plug-in, separated by `;`.
+pub const STREAMS: &str = "stream";
 pub const HOSTS_OFF: &str = "hosts_off";
 pub const HOSTS_ON: &str = "hosts_on";
 
@@ -155,6 +179,8 @@ fn access_of(m: &Manifest, config: &PluginConfig, journals: Option<&Path>, close
         hosts: addresses(m, config).into_iter().filter(|(_, open)| *open).map(|(a, _)| a).collect(),
         folders,
         closed: closed.clone(),
+        state: config.state_file(&m.id),
+        streams: stream_servers(m, config),
     }
 }
 
@@ -200,9 +226,14 @@ pub fn load_all(roots: &[PathBuf], config: &PluginConfig, cx: &Context, own: &[P
         .collect()
 }
 
-/// The user's values for the settings of `m` (missing ones are left out).
+/// The user's values for the settings of `m` (missing ones are left out),
+/// passwords from their own file.
 pub fn values(m: &Manifest, config: &PluginConfig) -> HashMap<String, String> {
-    m.settings.iter().filter_map(|s| config.value(&m.id, &s.key).map(|v| (s.key.clone(), v.to_string()))).collect()
+    let value = |s: &Setting| match s.kind {
+        SettingKind::Password => config.secret(&m.id, &s.key),
+        _ => config.value(&m.id, &s.key),
+    };
+    m.settings.iter().filter_map(|s| value(s).map(|v| (s.key.clone(), v.to_string()))).collect()
 }
 
 /// The plug-ins of one kind that are on, in folder order.
@@ -216,6 +247,16 @@ fn on(list: &[Installed], wanted: fn(&Kind) -> bool) -> impl Iterator<Item = &Ar
 /// The visual plug-ins that are on, in folder order.
 pub fn visuals(list: &[Installed]) -> Vec<Arc<Plugin>> {
     on(list, |k| *k == Kind::Visual).cloned().collect()
+}
+
+/// The broadcast plug-ins that are on, in folder order.
+pub fn broadcasts(list: &[Installed]) -> Vec<Arc<Plugin>> {
+    on(list, |k| *k == Kind::Broadcast).cloned().collect()
+}
+
+/// The panel plug-ins that are on, in folder order.
+pub fn panels(list: &[Installed]) -> Vec<Arc<Plugin>> {
+    on(list, |k| *k == Kind::Panel).cloned().collect()
 }
 
 /// The sources of the plug-ins that are on, in folder order.
@@ -290,6 +331,51 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    fn broadcast(stream: &str) -> crate::manifest::Manifest {
+        crate::manifest::Manifest::parse(&format!(
+            "id = \"radio\"\nname = \"R\"\nversion = \"1\"\napi = \"1.2\"\nkind = \"broadcast\"\n[permissions]\nstream = [{stream}]\n"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_servers_a_plugin_may_stream_to_are_the_users_within_what_it_asks() {
+        let root = std::env::temp_dir().join(format!("popamp-installed-stream-{}", std::process::id()));
+        let config = |stored: Option<&str>| {
+            let mut c = popamp_core::config::Config::load(root.join("popamp.ini"));
+            if let Some(text) = stored {
+                c.set_plugin_limit("radio", STREAMS, text);
+            }
+            c.plugins()
+        };
+        let any = broadcast("\"*\"");
+        assert!(stream_servers(&any, &config(None)).is_empty(), "none until the user enters one");
+        assert_eq!(stream_servers(&any, &config(Some("a.example:8000; b.example:9000"))), ["a.example:8000", "b.example:9000"]);
+        let some = broadcast("\"*.cast.example\", \"radio.example:8000\"");
+        assert_eq!(stream_servers(&some, &config(None)), ["*.cast.example", "radio.example:8000"]);
+        let typed = config(Some("x.cast.example:8000;evil.example:1;radio.example:8001;radio.example:8000"));
+        assert_eq!(stream_servers(&some, &typed), ["x.cast.example:8000", "radio.example:8000"]);
+        assert!(any.permissions.grant().ends_with(";stream=*"), "{}", any.permissions.grant());
+        assert!(!grant_of(&manifest("asks", "echo")).contains("stream"), "a grant without stream stays as it was");
+    }
+
+    #[test]
+    fn a_password_reaches_the_plugin_from_its_own_file() {
+        let m = crate::manifest::Manifest::parse(
+            "id = \"radio\"\nname = \"R\"\nversion = \"1\"\napi = \"1.2\"\nkind = \"broadcast\"\n\
+             [[setting]]\nkey = \"password\"\nlabel = \"P\"\ntype = \"password\"\n\
+             [[setting]]\nkey = \"server\"\nlabel = \"S\"\ntype = \"text\"\n",
+        )
+        .unwrap();
+        let root = std::env::temp_dir().join(format!("popamp-installed-secret-{}", std::process::id()));
+        let mut c = popamp_core::config::Config::load(root.join("popamp.ini"));
+        c.set_plugin_secret("radio", "password", "hackme");
+        c.set_plugin_value("radio", "server", "a.example:8000");
+        c.set_plugin_value("radio", "password", "not this one");
+        let v = values(&m, &c.plugins());
+        assert_eq!((v["password"].as_str(), v["server"].as_str()), ("hackme", "a.example:8000"));
+    }
+
     #[test]
     fn the_users_plugin_folder_hides_a_system_one_of_the_same_name() {
         let root = std::env::temp_dir().join(format!("popamp-installed-dirs-{}", std::process::id()));
@@ -334,10 +420,14 @@ mod tests {
             exec: exec.iter().map(|(id, program)| command(id, program)).collect(),
             net: net.iter().map(|s| s.to_string()).collect(),
             files: None,
+            stream: vec![],
         };
         let both = p(&[("a", "yt-dlp"), ("b", "yt-dlp"), ("c", "ffmpeg")], &[]);
         assert_eq!(both.describe(), "runs yt-dlp, ffmpeg with your rights");
         assert_eq!(p(&[], &["*.example.com"]).describe(), "connects to *.example.com");
+        let stream = |to: &[&str]| Permissions { stream: to.iter().map(|s| s.to_string()).collect(), ..Permissions::default() };
+        assert_eq!(stream(&["*"]).describe(), "streams to the server you choose");
+        assert_eq!(stream(&["a.example:8000"]).describe(), "streams to a.example:8000");
         assert_eq!(p(&[], &[]).describe(), "needs no permissions");
         assert_eq!(p(&[], &["h"]).grant(), "exec=;net=h");
     }

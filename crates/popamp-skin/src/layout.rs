@@ -25,6 +25,92 @@ use popamp_core::Command;
 #[derive(Debug, Clone, Default)]
 pub struct Layout {
     pub windows: Vec<WindowDef>,
+    /// The windows of the skin's own, by number: [`WindowKey::Own`].
+    pub own: Vec<OwnWindow>,
+}
+
+/// A window a skin has besides the player's.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnWindow {
+    pub id: String,
+    /// What the player calls it in its menu and on the taskbar.
+    pub title: String,
+    /// The keys that open and close it.
+    pub hotkey: Option<Hotkey>,
+}
+
+/// A key with Ctrl or Alt, and maybe Shift: `Ctrl+Alt+Y`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hotkey {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub key: HotkeyKey,
+}
+
+/// The key of a hotkey without its modifiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HotkeyKey {
+    /// `A` to `Z`.
+    Letter(char),
+    /// `0` to `9`.
+    Digit(u8),
+    /// `F1` to `F12`.
+    F(u8),
+}
+
+impl Hotkey {
+    /// Reads `Ctrl+Alt+Y`: modifiers in any order, then the key; Ctrl or
+    /// Alt is needed, so the key is never one that types.
+    pub fn parse(text: &str) -> Result<Hotkey, String> {
+        let bad = || format!("`{text}`: a hotkey is Ctrl or Alt, maybe Shift, and a letter, a digit or F1 to F12, as \"Ctrl+Alt+Y\"");
+        let mut parts: Vec<&str> = text.split('+').map(str::trim).collect();
+        let key = parts.pop().ok_or_else(bad)?;
+        let mut hotkey = Hotkey { ctrl: false, alt: false, shift: false, key: HotkeyKey::parse(key).ok_or_else(bad)? };
+        for part in parts {
+            let flag = match part.to_ascii_lowercase().as_str() {
+                "ctrl" => &mut hotkey.ctrl,
+                "alt" => &mut hotkey.alt,
+                "shift" => &mut hotkey.shift,
+                _ => return Err(bad()),
+            };
+            if std::mem::replace(flag, true) {
+                return Err(bad());
+            }
+        }
+        if !hotkey.ctrl && !hotkey.alt {
+            return Err(bad());
+        }
+        Ok(hotkey)
+    }
+}
+
+impl HotkeyKey {
+    fn parse(key: &str) -> Option<HotkeyKey> {
+        let mut chars = key.chars();
+        match (chars.next(), chars.as_str()) {
+            (Some(c), "") if c.is_ascii_alphabetic() => Some(HotkeyKey::Letter(c.to_ascii_uppercase())),
+            (Some(c), "") if c.is_ascii_digit() => Some(HotkeyKey::Digit(c as u8 - b'0')),
+            (Some('F' | 'f'), n) => n.parse().ok().filter(|n| (1..=12).contains(n)).map(HotkeyKey::F),
+            _ => None,
+        }
+    }
+}
+
+/// As menus write it: `Ctrl+Alt+Shift+Y`.
+impl std::fmt::Display for Hotkey {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        for (on, name) in [(self.ctrl, "Ctrl+"), (self.alt, "Alt+"), (self.shift, "Shift+")] {
+            if on {
+                f.write_str(name)?;
+            }
+        }
+        match self.key {
+            HotkeyKey::Letter(c) => write!(f, "{c}"),
+            HotkeyKey::Digit(d) => write!(f, "{d}"),
+            HotkeyKey::F(n) => write!(f, "F{n}"),
+        }
+    }
 }
 
 impl Layout {
@@ -41,14 +127,36 @@ pub enum WindowKey {
     Playlist,
     /// The media library.
     Library,
+    /// The frame of every plug-in window, a panel's or a visualizer's;
+    /// there may be many such windows, and none of them is in [`ALL`].
+    ///
+    /// [`ALL`]: WindowKey::ALL
+    Plugin,
+    /// A window of the skin's own, the n-th of them in the skin; there are
+    /// at most [`WindowKey::OWN`].
+    Own(u8),
 }
 
 impl WindowKey {
+    /// The player's own windows, one of each.
     pub const ALL: [WindowKey; 4] = [WindowKey::Main, WindowKey::Eq, WindowKey::Playlist, WindowKey::Library];
+    /// Every window a skin describes.
+    pub const DESCRIBED: [WindowKey; 5] = [WindowKey::Main, WindowKey::Eq, WindowKey::Playlist, WindowKey::Library, WindowKey::Plugin];
 
-    /// The key's place in [`WindowKey::ALL`].
+    /// How many windows a skin may have besides the player's.
+    pub const OWN: usize = 8;
+
+    /// The key's place in [`WindowKey::ALL`], the skin's own windows
+    /// after those, then the plug-in windows' frame.
     pub fn index(self) -> usize {
-        self as usize
+        match self {
+            WindowKey::Main => 0,
+            WindowKey::Eq => 1,
+            WindowKey::Playlist => 2,
+            WindowKey::Library => 3,
+            WindowKey::Own(n) => 4 + n as usize,
+            WindowKey::Plugin => 4 + WindowKey::OWN,
+        }
     }
 }
 
@@ -67,6 +175,30 @@ pub struct WindowDef {
 }
 
 impl WindowDef {
+    /// A window that is a plug-in's panel and nothing else, of the panel's
+    /// `size`, resizable in `step` when it has one. It docks; it moves
+    /// only by the panel's own elements, as nothing else is in it.
+    pub fn bare(size: (i32, i32), step: Option<(i32, i32)>) -> WindowDef {
+        let dim = |min, step: Option<i32>| step.map_or(Dim::Fixed(min), |step| Dim::Free { min, step });
+        let whole = Place { left: Pos::start(0), top: Pos::start(0), right: Pos::end(0), bottom: Pos::end(0) };
+        let normal = Mode {
+            width: dim(size.0, step.map(|s| s.0)),
+            height: dim(size.1, step.map(|s| s.1)),
+            cursor: CursorKind::Normal,
+            elements: vec![Element::new(whole, Kind::Content)],
+            shape: None,
+        };
+        WindowDef {
+            key: WindowKey::Plugin,
+            placement: Placement::Docked,
+            normal,
+            shade: None,
+            bar: None,
+            empty_press: EmptyPress::Nothing,
+            wheel: Wheel::Volume(8),
+        }
+    }
+
     pub fn mode(&self, view: View) -> &Mode {
         match (view, &self.shade, &self.bar) {
             (View::Shade, Some(s), _) => s,
@@ -240,28 +372,37 @@ pub struct Place {
     pub bottom: Pos,
 }
 
-/// A coordinate measured from the window's start, centre or end.
+/// A coordinate: a share of the window's width or height, in percent,
+/// and an offset from there in pixels. Its start is 0%, its middle 50%,
+/// its end 100%.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Pos {
-    Start(i32),
-    Center(i32),
-    End(i32),
+pub struct Pos {
+    pub percent: i32,
+    pub offset: i32,
 }
 
 impl Pos {
+    pub const fn start(offset: i32) -> Pos {
+        Pos { percent: 0, offset }
+    }
+
+    pub const fn center(offset: i32) -> Pos {
+        Pos { percent: 50, offset }
+    }
+
+    pub const fn end(offset: i32) -> Pos {
+        Pos { percent: 100, offset }
+    }
+
     pub fn resolve(self, len: i32) -> i32 {
-        match self {
-            Pos::Start(o) => o,
-            Pos::Center(o) => len / 2 + o,
-            Pos::End(o) => len + o,
-        }
+        len * self.percent / 100 + self.offset
     }
 }
 
 impl Place {
     /// A rectangle that keeps its place when the window is resized.
     pub const fn fixed(x: i32, y: i32, w: i32, h: i32) -> Place {
-        Place { left: Pos::Start(x), top: Pos::Start(y), right: Pos::Start(x + w), bottom: Pos::Start(y + h) }
+        Place { left: Pos::start(x), top: Pos::start(y), right: Pos::start(x + w), bottom: Pos::start(y + h) }
     }
 
     pub fn resolve(&self, w: i32, h: i32) -> Rect {
@@ -417,6 +558,36 @@ pub enum Kind {
     },
     /// Resizes the window.
     Resize,
+    /// Where a plug-in window shows its panel or its visualizer.
+    Content,
+    /// The window's title bar with its name in the middle.
+    Title(Box<Title>),
+}
+
+/// A window's title bar in nine pieces, left to right, each with an
+/// inactive look; every piece is as wide as its picture. The corners
+/// sit at the bar's ends and the title in its middle, between its two
+/// edges; the fills are repeated across the rest. Where the buttons at a
+/// corner reach past it, that end's button field is repeated under them.
+/// The title is `letters`, a picture of the name, or else the name written
+/// in the skin's title font, with `back` repeated under it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Title {
+    pub left: Look,
+    pub left_buttons: Look,
+    pub left_fill: Look,
+    pub title_left: Look,
+    pub back: Look,
+    pub title_right: Look,
+    pub right_fill: Look,
+    pub right_buttons: Look,
+    pub right: Look,
+    pub letters: Look,
+    /// How far from the bar's left and right ends its buttons reach.
+    pub reach: [i32; 2],
+    /// Whether the bar has the window's name in its middle; a shade bar
+    /// has none, and its left fill runs on up to its right buttons.
+    pub named: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -436,6 +607,8 @@ pub enum Action {
     MenuOnPress(MenuRef),
     /// Opens a menu on release over the element.
     MenuOnRelease(MenuRef),
+    /// Opens the window, or closes it while it is open.
+    ToggleWindow(WindowKey),
     /// Only shows the pressed look.
     Nothing,
 }
@@ -541,6 +714,10 @@ pub enum Flag {
     DoubleSize,
     EqOn,
     EqAutoload,
+    /// The window the element is in shows its shade view.
+    Shaded,
+    /// The window is open.
+    WindowOpen(WindowKey),
 }
 
 /// A number the player shows and lets the user change.
@@ -570,6 +747,8 @@ pub enum Text {
     LibraryTitle,
     /// How many tracks the media library shows, or how its scan goes.
     LibraryStatus,
+    /// The name of a plug-in window: its panel's title or its visualizer's.
+    WindowTitle,
 }
 
 /// A menu the player builds.
@@ -603,11 +782,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_hotkey_reads_and_writes_as_menus_show_it() {
+        let read = |t: &str| Hotkey::parse(t).map(|h| h.to_string());
+        assert_eq!(read("Ctrl+Alt+Y"), Ok("Ctrl+Alt+Y".into()));
+        assert_eq!(read("shift + alt + f5"), Ok("Alt+Shift+F5".into()), "any order and case");
+        assert_eq!(read("Ctrl+7"), Ok("Ctrl+7".into()));
+        for bad in ["Y", "Shift+Y", "Ctrl+Ctrl+Y", "Ctrl+", "Ctrl+F13", "Ctrl+YY", "Meta+Y", "Ctrl+Alt"] {
+            assert!(read(bad).unwrap_err().contains("a hotkey is Ctrl or Alt"), "{bad}");
+        }
+    }
+
+    #[test]
     fn places_follow_their_anchors() {
-        let p = Place { left: Pos::Start(12), top: Pos::Start(20), right: Pos::End(-20), bottom: Pos::End(-38) };
+        let p = Place { left: Pos::start(12), top: Pos::start(20), right: Pos::end(-20), bottom: Pos::end(-38) };
         assert_eq!(p.resolve(275, 232), Rect { x: 12, y: 20, w: 243, h: 174 });
         assert_eq!(p.resolve(450, 116), Rect { x: 12, y: 20, w: 418, h: 58 });
-        let title = Place { left: Pos::Center(-50), top: Pos::Start(0), right: Pos::Center(50), bottom: Pos::Start(20) };
+        let title = Place { left: Pos::center(-50), top: Pos::start(0), right: Pos::center(50), bottom: Pos::start(20) };
         assert_eq!(title.resolve(275, 116).x, (275 - 100) / 2);
         assert_eq!(Place::fixed(3, 4, 5, 6).resolve(999, 999), Rect { x: 3, y: 4, w: 5, h: 6 });
     }

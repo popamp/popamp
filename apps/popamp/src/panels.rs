@@ -23,8 +23,9 @@ pub enum PanelKind {
     JumpToFile,
     FileInfo,
     Preferences,
-    /// Preferences, at the Plug-ins page.
-    #[cfg(feature = "plugins")]
+    /// Preferences, at the Plug-ins page. A build without plug-ins never
+    /// opens it.
+    #[allow(dead_code)]
     Plugins,
     SkinMuseum,
     Gallery,
@@ -71,27 +72,16 @@ pub enum Act {
     SmartGroup,
     /// Takes the rule at this row out of the smart playlist.
     SmartRemove(usize),
-    /// The check box of the n-th plug-in.
-    #[cfg(feature = "plugins")]
-    Plugin(usize),
-    /// A host of plug-in `.0`, by its place in the manifest.
-    #[cfg(feature = "plugins")]
-    PluginHost(usize, usize),
-    #[cfg(feature = "plugins")]
-    PluginJournal(usize),
-    /// Shows or puts away the commands plug-in `.0` runs.
-    #[cfg(feature = "plugins")]
-    PluginCommands(usize),
-    /// Asks to remove plug-in `.0`.
-    #[cfg(feature = "plugins")]
-    PluginRemove(usize),
+    /// A control of the plug-ins' pages. A build without plug-ins has
+    /// none, so never makes one.
+    #[allow(dead_code)]
+    Plugin(crate::plugins::PluginAct),
 }
 
 impl PanelKind {
     /// The kind of window it opens: Plug-ins open in Preferences.
     pub fn window(self) -> PanelKind {
         match self {
-            #[cfg(feature = "plugins")]
             PanelKind::Plugins => PanelKind::Preferences,
             kind => kind,
         }
@@ -117,7 +107,6 @@ impl Panel {
             PanelKind::JumpToFile => Panel::Jump(JumpToFile::new(model)),
             PanelKind::FileInfo => Panel::Info(FileInfo::new(model)),
             PanelKind::Preferences => Panel::Prefs(Preferences::new(model, popamp_audio::output::devices(), FileTypes::from_env())),
-            #[cfg(feature = "plugins")]
             PanelKind::Plugins => {
                 let mut p = Panel::open(PanelKind::Preferences, model);
                 p.show(PanelKind::Plugins);
@@ -255,7 +244,6 @@ impl Panel {
             Panel::Skins(p) => p.refresh(model),
             Panel::History(p) => p.refresh(model),
             Panel::Scan(p) => p.refresh(model),
-            #[cfg(feature = "plugins")]
             Panel::Prefs(p) => p.plugins.refresh(&mut p.form, p.pages, model),
             _ => false,
         }
@@ -264,11 +252,9 @@ impl Panel {
     /// Shows the part of the panel `kind` opens at, for a panel already
     /// open: the Plug-ins page of Preferences.
     pub fn show(&mut self, kind: PanelKind) {
-        #[cfg(feature = "plugins")]
         if let (Panel::Prefs(p), PanelKind::Plugins) = (&mut *self, kind) {
-            p.form.select_page(p.pages, p.plugins.page);
+            p.plugins.show(&mut p.form, p.pages);
         }
-        let _ = kind;
     }
 
     /// The panel's work is over and it closes by itself.
@@ -680,10 +666,8 @@ pub struct Preferences {
     language: usize,
     shortcuts: ShortcutEditor,
     /// The list of pages on the left.
-    #[cfg_attr(not(feature = "plugins"), allow(dead_code))]
     pages: usize,
-    #[cfg(feature = "plugins")]
-    plugins: crate::plugins::PluginPages,
+    pub(crate) plugins: crate::plugins::PluginPages,
 }
 
 /// The Shortcuts page: the title-bar shortcuts as a table, and under it the
@@ -796,7 +780,6 @@ impl Preferences {
         let s = model.settings();
         let w = 560;
         let mut form = Form::new(w, 0);
-        #[cfg_attr(not(feature = "plugins"), allow(unused_mut))]
         let mut entries: Vec<PageEntry> = Section::ALL.iter().map(|p| PageEntry::top(p.label())).collect();
         let (x0, cw) = (160, w - 170);
         let mut bottom = 14 + entries.len() as i32 * PAGE_H;
@@ -900,10 +883,8 @@ impl Preferences {
             }
             bottom = bottom.max(y);
         }
-        #[cfg(feature = "plugins")]
         let plugins = {
-            let (plugins, y) =
-                crate::plugins::PluginPages::build(&mut form, &mut entries, crate::plugins::Column { x: x0, w: cw - 4 }, model);
+            let (plugins, y) = crate::plugins::PluginPages::build(&mut form, &mut entries, (x0, cw - 4), model);
             bottom = bottom.max(y);
             plugins
         };
@@ -929,13 +910,11 @@ impl Preferences {
             language,
             shortcuts: shortcuts.expect("Preferences has a Shortcuts page"),
             pages,
-            #[cfg(feature = "plugins")]
             plugins,
         }
     }
 
     fn handle(&mut self, ev: Event<Act>, model: &mut Model) -> bool {
-        #[cfg(feature = "plugins")]
         if self.plugins.handle(ev, &mut self.form, model) {
             return true;
         }
@@ -980,7 +959,6 @@ impl Preferences {
             self.form.set_label(self.status, e);
             return true;
         }
-        #[cfg(feature = "plugins")]
         let proxy = model.settings().proxy.clone();
         for &(f, i) in &self.fields {
             f.apply(model, self.form.text(i));
@@ -997,7 +975,6 @@ impl Preferences {
         model.settings_mut().sanitize();
         model.push_engine_settings();
         // Plug-ins get the proxy when they load.
-        #[cfg(feature = "plugins")]
         if self.plugins.apply(&self.form, model) || model.settings().proxy != proxy {
             model.load_plugins();
         }
@@ -1422,13 +1399,6 @@ pub(crate) mod tests {
             click(p, m, row);
         }
         r
-    }
-
-    /// The Plug-ins page; the pages of the plug-ins follow it.
-    #[cfg(feature = "plugins")]
-    pub(crate) fn plugins_page(p: &Panel) -> usize {
-        let Panel::Prefs(pr) = p else { panic!("not preferences") };
-        pr.plugins.page
     }
 
     fn check_index(p: &Panel, flag: Flag) -> usize {

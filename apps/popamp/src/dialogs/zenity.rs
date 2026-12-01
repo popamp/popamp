@@ -99,8 +99,13 @@ pub fn execute(req: &Request) -> Result<Vec<String>, DialogError> {
             run(Command::new("zenity").args(["--info", "--no-markup", "--title", title, "--text", text]))?;
             Ok(vec![])
         }
-        (Backend::Zenity, Request::Question { title, text }) => {
-            yes(run(Command::new("zenity").args(["--question", "--no-markup", "--title", title, "--text", text])))
+        (Backend::Zenity, Request::Question { title, text, default_no }) => {
+            let mut c = Command::new("zenity");
+            c.args(["--question", "--no-markup", "--title", title, "--text", text]);
+            if *default_no {
+                c.arg("--default-cancel");
+            }
+            yes(run(&mut c))
         }
         (Backend::KDialog, Request::Files { title, multiple, filter, start }) => {
             let mut c = Command::new("kdialog");
@@ -137,7 +142,8 @@ pub fn execute(req: &Request) -> Result<Vec<String>, DialogError> {
             run(Command::new("kdialog").args(["--title", title, "--msgbox", text]))?;
             Ok(vec![])
         }
-        (Backend::KDialog, Request::Question { title, text }) => {
+        // kdialog has no default button to choose: Escape is No.
+        (Backend::KDialog, Request::Question { title, text, .. }) => {
             yes(run(Command::new("kdialog").args(["--title", title, "--yesno", text])))
         }
     }

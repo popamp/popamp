@@ -73,6 +73,8 @@ eqBandDb = "EQ：{db} DB"
 preampDb = "前置放大：{db} DB"
 # SKIN ERROR: {e}
 skinError = "皮肤错误：{e}"
+# SKIN: THE PLAYER USES {key}; {window} HAS NO HOTKEY
+skinHotkeyTaken = "皮肤：{key} 已被播放器占用；{window} 无快捷键"
 # STOP AFTER CURRENT: ON
 stopAfterCurrentOn = "播完当前后停止：开"
 # STOP AFTER CURRENT: OFF
@@ -475,6 +477,10 @@ chooseCoverPicture = "选择封面图片"
 removePlugIn = "删除插件"
 # Remove the plug-in {name}?\n\nIts folder is deleted:\n{folder}
 removePlugInAsk = "删除插件 {name}？\n\n将删除其文件夹：\n{folder}"
+# Plug-in settings
+forgetPlugIn = "插件设置"
+# Also delete the settings of {name}?\n\nIf you keep them, the plug-in finds them again when you install it next time.
+forgetPlugInAsk = "同时删除 {name} 的设置吗？\n\n如果保留，下次安装该插件时会继续使用这些设置。"
 # New playlist
 newPlaylist = "新建播放列表"
 # Playlist name:
@@ -1159,6 +1165,16 @@ showCommandsItRuns = "查看它运行的命令"
 settings = "设置"
 # Permissions
 permissions = "权限"
+# Access
+access = "访问"
+# Servers it may send to: host:port, separated by ;
+streamServersHelp = "可以广播到的服务器：主机:端口，用 ; 分隔"
+# Start broadcasting
+startBroadcasting = "开始广播"
+# Stop broadcasting
+stopBroadcasting = "停止广播"
+# Broadcasting stopped: {why}
+broadcastEnded = "广播已停止：{why}"
 # Connect to {address} ({why})
 connectToAddressWhy = "连接到 {address}（{why}）"
 # Connect to {address}

@@ -27,8 +27,7 @@ mod history;
 mod hold;
 mod hotkeys;
 mod ipc;
-#[cfg(feature = "visualizers")]
-mod keep_awake;
+mod keys;
 mod library;
 #[cfg(any(target_os = "macos", test))]
 mod mac_keys;
@@ -36,10 +35,13 @@ mod media;
 mod menu;
 mod model;
 mod museum;
+mod own_windows;
 mod panels;
 mod pen;
 mod platform;
-#[cfg(feature = "plugins")]
+#[cfg_attr(not(feature = "plugins"), path = "plugin_windows_off.rs")]
+mod plugin_windows;
+#[cfg_attr(not(feature = "plugins"), path = "plugins_off.rs")]
 mod plugins;
 mod render;
 mod scale;
@@ -50,9 +52,10 @@ mod smart_edit;
 mod ui;
 mod update;
 mod vis;
-#[cfg(feature = "visualizers")]
+#[cfg_attr(not(feature = "visualizers"), path = "visualizer_off.rs")]
 mod visualizer;
 mod widgets;
+mod win_slot;
 
 use cli::Remote;
 use model::{AppEvent, Model};

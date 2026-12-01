@@ -11,6 +11,7 @@ use crate::pipe::PipeSource;
 use crate::prefetch::{Link, LinkState};
 use crate::source::{Context, Playback, Sources};
 use crate::stream::{self, StreamHeaders, TitleSlot};
+use crate::tap::Tap;
 use crossbeam_channel::{Receiver, Sender};
 use parking_lot::Mutex;
 use popamp_core::meta::TrackMeta;
@@ -61,6 +62,9 @@ pub enum EngineCmd {
     Eq(EqSettings),
     /// The effects to run after the equalizer, in order.
     Effects(Vec<Box<dyn Effect>>),
+    /// Where a copy of what plays goes, after the effects and before the
+    /// volume; `None` for nowhere.
+    Tap(Option<Arc<Tap>>),
     ReplayGain(ReplayGainSettings),
     Config {
         /// The output device, by its name in [`crate::output::devices`].
@@ -430,6 +434,7 @@ struct Worker {
     balance: i8,
     eq: Equalizer,
     effects: Effects,
+    tap: Option<Arc<Tap>>,
     rg: ReplayGainSettings,
     buffer_ms: u32,
     fade_ms: u32,
@@ -490,6 +495,7 @@ impl Worker {
             balance: 0,
             eq: Equalizer::new(44_100),
             effects: Effects::new(44_100),
+            tap: None,
             rg: ReplayGainSettings::default(),
             buffer_ms: 150,
             fade_ms: 1000,
@@ -636,6 +642,7 @@ impl Worker {
             EngineCmd::Balance(b) => self.balance = b,
             EngineCmd::Eq(s) => self.eq.set(s),
             EngineCmd::Effects(list) => self.effects.set(list),
+            EngineCmd::Tap(tap) => self.tap = tap,
             EngineCmd::ReplayGain(rg) => {
                 self.rg = rg;
                 // Takes effect from the next track.
@@ -982,6 +989,9 @@ impl Worker {
         let piece = &mut buf[self.buf_at..end];
         // Vis sees the signal before volume, like the original.
         self.shared.vis.lock().push_stereo(piece, self.written);
+        if let Some(tap) = &self.tap {
+            tap.push(self.rate() as u32, piece);
+        }
         let fade_done = self.apply_volume(piece);
         let result = match &mut self.pcm {
             Some(p) => p.write(piece),
@@ -1436,6 +1446,27 @@ mod tests {
         let _ = (std::fs::remove_file(a), std::fs::remove_file(b));
         let (frames, peak) = *meter.lock();
         (seen, frames, peak)
+    }
+
+    #[test]
+    fn the_tap_gets_what_plays_before_the_volume() {
+        let tap = crate::tap::Tap::new();
+        let wav = level_wav("tap", 300, 16_384);
+        let (_engine, events) = engine_given(
+            Sources::default(),
+            vec![
+                EngineCmd::Config { device: "null".into(), buffer_ms: 150, fade_ms: 0, crossfade_ms: 0, cx: Context::default() },
+                EngineCmd::Volume(0),
+                EngineCmd::Tap(Some(tap.clone())),
+                EngineCmd::Open { id: 1, location: wav.to_string_lossy().into(), start_ms: 0 },
+            ],
+        );
+        events_until_finished(&events);
+        let _ = std::fs::remove_file(wav);
+        let blocks = tap.take(Duration::ZERO);
+        let frames: usize = blocks.iter().map(|(_, b)| b.len() / 2).sum();
+        assert_eq!(frames, 44_100 * 300 / 1000);
+        assert!(blocks.iter().all(|(rate, b)| *rate == 44_100 && b.iter().all(|s| *s == 0.5)), "at full level although the volume is 0");
     }
 
     #[test]

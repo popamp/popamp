@@ -578,7 +578,7 @@ impl GalleryPanel {
     /// What the preview says when the list is empty.
     fn empty_note(&self) -> &'static str {
         let section = Section::ALL[self.form.tab(self.sections)];
-        if section != Section::Skins && !cfg!(feature = "plugins") {
+        if section != Section::Skins && !crate::plugins::ON {
             tr!("gallery.plugInsNeedPopampPlus")
         } else if self.items.is_empty() {
             ""
@@ -626,7 +626,7 @@ impl GalleryPanel {
     pub(crate) fn fetched(&mut self, f: Fetched, model: &mut Model) {
         match f {
             Fetched::Catalog(Ok(items)) => {
-                let usable = |i: &Item| cfg!(feature = "plugins") || i.kind == Kind::Skin;
+                let usable = |i: &Item| crate::plugins::ON || i.kind == Kind::Skin;
                 let hidden = items.iter().filter(|i| !usable(i)).count();
                 self.items = items.into_iter().filter(usable).collect();
                 let updates = self.items.iter().filter(|i| self.action(i) == Action::Update).count();
@@ -678,7 +678,6 @@ impl GalleryPanel {
                 tr!("gallery.usingName", name = item.name)
             }
             Kind::Plugin(_) => {
-                #[cfg(feature = "plugins")]
                 model.load_plugins();
                 tr!("gallery.installedTurnOn", name = format!("{} {}", item.name, item.version))
             }
@@ -950,7 +949,7 @@ min_popamp = \"99.0.0\"
         let (mut p, mut m) = panel();
         p.fetched(Fetched::Catalog(Ok(catalog())), &mut m);
         assert_eq!(rows(&p), ["Popamp Steel 1.0"], "the skins tab");
-        if cfg!(feature = "plugins") {
+        if crate::plugins::ON {
             assert_eq!(label(&p, p.status), "2 in the gallery.");
         } else {
             assert_eq!(label(&p, p.status), "1 in the gallery; 1 plug-in needs Popamp Plus.");
@@ -960,13 +959,16 @@ min_popamp = \"99.0.0\"
         assert!(matches!(&p.jobs[..], [Job::Preview { id, .. }] if id == "popamp-steel"));
     }
 
-    #[cfg(feature = "plugins")]
     #[test]
     fn a_plugin_shows_what_it_may_do_before_it_is_installed() {
         let (mut p, mut m) = panel();
         p.fetched(Fetched::Catalog(Ok(catalog())), &mut m);
         let t = p.sections;
         pick(&mut p, &mut m, t, 1);
+        if !crate::plugins::ON {
+            assert!(rows(&p).is_empty(), "a build without plug-ins lists none");
+            return;
+        }
         let details: Vec<String> = p.details.iter().map(|&d| label(&p, d)).collect();
         assert_eq!(
             details[..5],
@@ -1004,13 +1006,13 @@ min_popamp = \"99.0.0\"
         assert_eq!(rows(&p), ["steel 1.0"]);
         let t = p.sections;
         pick(&mut p, &mut m, t, 1);
-        let plugins: &[&str] = if cfg!(feature = "plugins") { &["echo 1.0", "tube 1.0"] } else { &[] };
+        let plugins: &[&str] = if crate::plugins::ON { &["echo 1.0", "tube 1.0"] } else { &[] };
         assert_eq!(rows(&p), plugins);
         let t = p.sections;
         pick(&mut p, &mut m, t, 2);
-        let visuals: &[&str] = if cfg!(feature = "plugins") { &["bars 1.0"] } else { &[] };
+        let visuals: &[&str] = if crate::plugins::ON { &["bars 1.0"] } else { &[] };
         assert_eq!(rows(&p), visuals);
-        if !cfg!(feature = "plugins") {
+        if !crate::plugins::ON {
             assert!(matches!(p.form.widget(p.preview), Widget::Image { note, .. } if note == "Plug-ins need Popamp Plus"));
         }
     }
@@ -1117,10 +1119,8 @@ min_popamp = \"99.0.0\"
             };
             let path = result.unwrap_or_else(|e| panic!("{}: {e}", item.id));
             println!("{} {} -> {}", item.id, item.version, path.display());
-            #[cfg(feature = "plugins")]
-            if let Kind::Plugin(_) = item.kind {
-                let m = popamp_plugins::manifest::Manifest::load(&path).unwrap_or_else(|e| panic!("{}: {e}", item.id));
-                assert_eq!((m.id.as_str(), m.version.as_str()), (item.id.as_str(), item.version.as_str()));
+            if let (Kind::Plugin(_), Some(installed)) = (&item.kind, crate::plugins::id_and_version(&path)) {
+                assert_eq!(installed, (item.id.clone(), item.version.clone()), "{}", item.id);
             }
             if let Some(url) = item.preview {
                 let Fetched::Preview { result, .. } = run(Job::Preview { id: item.id, url }, "") else { unreachable!() };

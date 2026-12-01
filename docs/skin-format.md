@@ -28,16 +28,22 @@ While a skin is in use, Popamp checks its files twice a second and loads
 it again after you save a change. If the change breaks the skin, the
 current look stays and the title display shows the error.
 
-## Two ways to build a skin
+## Skins for Popamp 1.4.0
 
-1. **Draw the classic sheets in SVG** (`[sheets]`). You get the classic
-   layout of all three windows and their shade modes, with every button,
-   slider and text, and only draw the pictures. This is the easy way.
-2. **Describe your own windows** (`[[window]]`). You place every element
-   yourself and can give windows any size and set of controls.
+A skin that sets `min_popamp = "1.4.0"` or a later version has exactly
+the windows it describes in `[[window]]`, each once. The `main` window is
+required; any other is optional, and a skin without, say, an `equalizer`
+window has no equalizer window. A media library is there only if the
+skin describes a `library` window. You place every element yourself and
+can give windows any size and set of controls.
 
-Both can be mixed: windows you describe replace the classic ones, the rest
-keep the classic layout.
+Older skins (no `min_popamp`, or one before 1.4.0) are read the old
+way: the classic layout gives every window they leave out, including a
+media library made of the playlist's pictures, `[shapes]` shapes the
+classic windows, and a window may give only its `bar` view beside the
+classic one; their windows have a `key` (`main`, `eq`, `playlist`,
+`library`, `plugin`) instead of an `id`. This is kept for a while for the skins already published
+and will be removed; make new skins for 1.4.0.
 
 ## A minimal skin
 
@@ -46,14 +52,22 @@ keep the classic layout.
 name = "My Skin"
 author = "Me"
 format_version = 1
+min_popamp = "1.4.0"
 
-[sheets]
-main = "main.svg"
-cbuttons = "cbuttons.svg"
+[[window]]
+id = "main"
+
+[window.normal]
+size = [275, 116]
+
+[[window.normal.element]]
+type = "image"
+rect = [0, 0, 275, 116]
+normal = "main.svg"
 ```
 
-Sheets you leave out, and anything else missing, come from Popamp's
-default skin.
+Pictures and fonts the skin does not give come from Popamp's default
+skin.
 
 ## `[meta]`
 
@@ -72,6 +86,11 @@ it; a skin with it does not load in older ones at all.
 
 ## `[sheets]`: SVG drawings of the classic sheets
 
+In a skin for Popamp 1.4.0, sheets are pictures for the parts the player
+still draws from them: the small texts without `[text]`, the play time
+without `[clock]`, and the equalizer graph's colours. In an older skin
+they are drawn with the classic layout wherever the sheet would be.
+
 Each key is a classic skin bitmap without `.bmp`; the value is an SVG
 drawing of it at the same size and with the same sprite positions as the
 classic bitmap:
@@ -88,6 +107,9 @@ normal picture at 0, 0, 23 x 18 and its pressed picture at 0, 18. Any
 reference on classic Winamp 2 skins describes where each sprite is.
 
 ## `[shapes]`: window shapes for the classic layout
+
+For skins before Popamp 1.4.0 only; a skin for 1.4.0 gives each view its
+own `shape`.
 
 The opaque part of the picture is the visible window; transparent parts
 let the desktop show through. Keys are `main`, `eq`, `playlist`, and the
@@ -118,6 +140,141 @@ color = "#00e000"
 
 Characters the font does not have (for example Japanese in a song title)
 are taken from a system font that has them.
+
+## `[title]`: window names
+
+How the player writes a window's name on its title bar (a plug-in
+window's, say): in a font, like `[text]`, or with a picture of letters
+laid out as the classic `text` sheet (5 by 6 cells, letters only, on a
+transparent ground):
+
+```toml
+[title]
+letters = "title-letters.svg"           # the focused window's
+inactive_letters = "title-dull.svg"     # optional; `letters` otherwise
+```
+
+or `font` (optional), `size` and `color` as in `[text]`. A name with a
+character the letters lack, and a skin without `[title]`, are written in
+the playlist's font.
+
+## `[bars]`: title bars
+
+A title bar is described once and the windows show it by its name; a skin
+whose windows have bars of two heights describes two. Its pieces, from
+left to right, each as wide as its picture, with `normal` and `inactive`
+(the window unfocused) pictures:
+
+- `left` and `right`: the corners at the bar's ends;
+- `left_buttons` and `right_buttons`: the button fields, laid beside the
+  corners under the window's corner buttons where these reach past the
+  corner. Leave them out and the fills go on under the buttons;
+- `left_fill` and `right_fill`: repeated up to the title;
+- `title_left` and `title_right`: the title's edges;
+- `title_back`: repeated under the window's name.
+
+The title is the window's name, as wide as the name; the title's block
+(its edges and the name) is centred in the bar, kept clear of the corners
+and their buttons and cut to the room between them. A piece left out is
+not drawn. Two rules along a bar, the title's edges the gap between the
+rules and the name:
+
+```toml
+[bars.title]
+height = 14
+left = { normal = { file = "bar.svg", area = [0, 0, 9, 14] }, inactive = { file = "bar.svg", area = [0, 15, 9, 14] } }
+left_fill = { normal = { file = "bar.svg", area = [9, 0, 8, 14] } }
+title_left = { normal = { file = "bar.svg", area = [17, 0, 3, 14] } }
+title_back = { normal = { file = "bar.svg", area = [20, 0, 1, 14] } }
+title_right = { normal = { file = "bar.svg", area = [17, 0, 3, 14] } }
+right_fill = { normal = { file = "bar.svg", area = [9, 0, 8, 14] } }
+right_buttons = { normal = { file = "bar.svg", area = [21, 0, 4, 14] } }
+right = { normal = { file = "bar.svg", area = [25, 0, 6, 14] } }
+```
+
+A window's normal view shows a title bar across its top, as high as the
+bar, under its elements, and brings its own name: a picture of it in
+`title_letters`, or else the player writes it as `[title]` says.
+
+```toml
+[window.normal]
+size = [275, 116]
+title_bar = "title"
+title_letters = { normal = "main/name.svg", inactive = "main/name-dull.svg" }   # optional
+```
+
+## `[shade_bars]`: shaded windows
+
+A shaded window is its shade bar, described once and named by the
+window's shade view. Its pieces are a title bar's ends without the title:
+`left`, `left_buttons`, `fill` (repeated from the left buttons to the
+right ones), `right_buttons` and `right`. Its elements are what the
+shaded window shows, placed in the bar like any element, from its left
+end, its right end (`"end-20"`) or its middle (`"center-12"`):
+
+```toml
+[shade_bars.main]
+height = 14
+left = { normal = { file = "shade.svg", area = [0, 0, 2, 14] } }
+fill = { normal = { file = "shade.svg", area = [2, 0, 8, 14] } }
+right = { normal = { file = "shade.svg", area = [10, 0, 2, 14] } }
+
+[[shade_bars.main.element]]
+type = "drag"
+edges = [0, 0, "end", 14]
+double = "toggle-windowshade"
+
+[[shade_bars.main.element]]
+type = "text"
+text = "short-time"
+edges = ["center-12", 4, "center+13", 10]
+
+[[window]]
+id = "main"
+
+[window.shade]
+size = [275, 14]
+shade_bar = "main"
+```
+
+A shade view may add elements of its own after the bar's. `title_bar`
+goes in `[window.normal]` only and `shade_bar` in `[window.shade]` only.
+
+## Bar buttons
+
+A bar has no buttons of its own: they are the window's, in
+`[[window.bar_button]]`, each a `button` or `toggle` with a `corner`, and
+they show on the window's title bar and on its shade bar, at the same
+place, over the rest:
+
+```toml
+[[window.bar_button]]
+type = "toggle"
+corner = "right"             # placed from the bar's right end
+rect = [12, 3, 9, 9]         # 12 from the end to the button's right side
+gap = [4, 0]                 # optional room beside it: left, right (or one number for both)
+flag = "shaded"              # Shade, and Unshade while the window is shaded
+normal = { file = "buttons.svg", area = [0, 0, 9, 9] }
+on = { file = "buttons.svg", area = [9, 0, 9, 9] }
+click = "toggle-windowshade"
+
+[[window.bar_button]]
+type = "button"
+corner = "right"
+rect = [2, 3, 9, 9]
+normal = { file = "buttons.svg", area = [18, 0, 9, 9] }
+click = "exit"
+```
+
+A bar button's `rect` is placed from its corner's end of the bar: its
+first number is the distance from the bar's end to the button's side
+nearest it. Its `gap` is room it keeps beside it, in pixels; on the side
+toward the bar's middle it counts as the button's. The farthest a
+corner's buttons and their gaps reach is where the title keeps away from,
+and the button field there covers what the corner's picture does not, so
+a gap shows the field between the button and the fill. A button only for
+one view says so with `show = "shaded"` or `hide = "shaded"`. `corner` is
+for bar buttons only.
 
 ## `[playlist]`
 
@@ -193,7 +350,7 @@ Colour sets came in Popamp 1.0.0, so a skin with them sets
 
 ```toml
 [[window]]
-key = "main"                 # main, eq, playlist or library
+id = "main"                  # main, equalizer, playlist, library or plugin
 placement = "free"           # free (moves the docked group), docked,
                              # bar-top or bar-bottom (main window only)
 empty_press = "move"         # nothing, move or move-if-easy
@@ -202,7 +359,8 @@ wheel_volume = 8             # volume change per mouse wheel step
 
 [window.normal]
 size = [275, 116]
-# resize_step = [25, 29]     # makes the window resizable in these steps
+# resize_step = [25, 29]     # makes the window resizable in these steps;
+                             # a step of 0 keeps that side fixed
 cursor = "normal"            # the default mouse cursor (see Words)
 shape = "shape.svg"          # optional window shape, stretched over the window
 # see_through = true         # or: the window shows only where its images,
@@ -239,8 +397,7 @@ The `library` window is the media library. Its frame is the skin's; one
 Each of its lists has its own scroll bar along its right side, as wide as
 the element's `thumb` picture, which is the bar's thumb (`pressed` while
 it is dragged); without a `thumb` the player draws narrow bars of its
-own. The window needs no `list-scroll`. A skin without a `library` window gets one made of its playlist's
-pictures. It came in Popamp 1.0.0.
+own. The window needs no `list-scroll`. It came in Popamp 1.0.0.
 
 The library has no shade mode. It can be maximized over its monitor:
 `toggle-library-maximize` does it and undoes it, and a double click on a
@@ -248,8 +405,63 @@ The library has no shade mode. It can be maximized over its monitor:
 may carry a visualizer (`vis`) and the transport, as the main window
 does; the player draws it every frame while its visualizer moves.
 
+The `plugin` window is the frame of every plug-in window: a plug-in's
+panel and a visualizer's picture are shown in its one `content` element,
+and its title bar (or `window-title` text) shows the panel's
+title or the visualizer's name. A button with `click = "close-window"`
+closes the window it is in (in the main window it leaves the player, as
+its close button does). A plug-in window has no shade view and is no
+bar. In a skin without a `plugin` window, classic skins included, the
+player's built-in skin draws the plug-in windows, with its own pictures
+and letters, whatever skin the player wears. The `plugin` window,
+`[bars]`, `[shade_bars]` and bar buttons come with Popamp 1.4.0.
+
 `[window.shade]` describes the shade mode the same way. Elements are drawn
 in the order they are listed; the mouse goes to the last one under it.
+
+### Windows of the skin's own
+
+A skin for Popamp 1.4.0 may have up to 8 windows besides the player's,
+each with an `id` of its own (small letters, digits and `-`, such as
+`"lyrics"`) and a `title`, which the player shows in its main menu and on
+the taskbar and which a `window-title` text writes; without a `title` the
+window is called by its id. Such a window is made of any elements, the
+player's parts among them, and may have a shade view:
+
+```toml
+[[window]]
+id = "lyrics"
+title = "Lyrics"
+hotkey = "Ctrl+Alt+Y"        # optional: the keys that open and close it
+placement = "docked"
+
+[window.normal]
+size = [275, 116]
+resize_step = [25, 29]
+title_bar = "title"
+
+[window.shade]
+size = [275, 14]
+shade_bar = "lyrics"
+```
+
+A button or toggle with `window = "lyrics"` opens that window, or closes
+it while it is open; a toggle with `window` and no `flag` is lit while the
+window is open. `window` names any window of the skin, the player's too
+(`window = "equalizer"`). In the window itself, `click = "close-window"`
+closes it and `click = "toggle-shade"` shades it or shows it whole. The
+player keeps whether each window is open and shaded, where it is and its
+size under its id, so another skin with a window of the same id finds it
+as the user left it. The player's windows have their ids of their own;
+call yours by other names.
+
+A `hotkey` is Ctrl or Alt, maybe Shift as well, and a letter, a digit or
+F1 to F12, such as `"Ctrl+Alt+Y"` or `"Alt+Shift+5"`; the main menu shows
+it beside the window's name. Two windows cannot have the same one. Keys
+the player has for itself (`Alt+G` opens the equalizer, `Ctrl+O` opens a
+playlist in the playlist window...) stay the player's: such a hotkey
+does nothing, and the player says so as the skin loads. The player's
+windows have their own keys and take no `hotkey`.
 
 ### A window that can also be a bar
 
@@ -259,7 +471,7 @@ serves both:
 
 ```toml
 [[window]]
-key = "main"
+id = "main"
 
 [window.normal]
 size = [275, 116]
@@ -280,7 +492,7 @@ fill = "tile"
 about a bar holds for it. While the bar is shown, the window's shade mode
 is not used, and a press on an empty spot does not move it.
 
-A skin that draws the classic sheets can add a bar to the classic main
+A skin before Popamp 1.4.0 can add a bar to the classic main
 window: a `[[window]]` with `key = "main"` and `[window.bar]` alone, without
 `[window.normal]`. The bar's pictures can be areas of the sheets. A skin without `[window.bar]` has no such menu. Bar views
 came in Popamp 1.0.0, so a skin with one sets `min_popamp = "1.0.0"`.
@@ -290,7 +502,9 @@ came in Popamp 1.0.0, so a skin with one sets `min_popamp = "1.0.0"`.
 - `rect = [x, y, width, height]` for an element that stays put, or
 - `edges = [left, top, right, bottom]` for one that follows a resizable
   window. Each edge is a number (from the window's left or top), `"end-20"`
-  (20 from its right or bottom) or `"center+5"` (5 past its middle).
+  (20 from its right or bottom), `"center+5"` (5 past its middle) or a
+  share of the window, `"70%"` or `"70%+2"`: `"0%"` is its start, `"50%"`
+  its middle, `"100%"` its end. Shares came in Popamp 1.4.0.
 
 ### Pictures
 
@@ -325,9 +539,9 @@ hit = "play.svg"       # only the round part is the button
 |---|---|---|
 | `image` | A picture | `normal`, `on` (while `lit` holds), `inactive` (window not focused), `fill` (`once` or `tile`), `lit` |
 | `drag` | Moves the window | `double` (command on double click) |
-| `button` | A push button | `normal`, `pressed`, `inactive`, and what it does |
-| `toggle` | A button showing a state | `normal`, `pressed`, `on`, `on_pressed`, `flag`, and what it does |
-| `slider` | A slider | `value`, `vertical`, `track`, `thumb`, `thumb_len`, `live`, `reset`, `wheel_step`, `detent` |
+| `button` | A push button | `normal`, `pressed`, `inactive`, what it does or the `window` it opens, and on the window's bars `corner` and `gap` (see Bar buttons) |
+| `toggle` | A button showing a state | `normal`, `pressed`, `on`, `on_pressed`, `flag` or `window`, what it does, and on the window's bars `corner` and `gap` |
+| `slider` | A slider | `value`, `vertical`, `track`, `thumb` or `thumb_thirds` (three thumbs, for the lower, middle and upper third of the range), `thumb_len`, `live`, `reset`, `wheel_step`, `detent` |
 | `text` | A text | `text` |
 | `marquee` | The scrolling song title | `area` (the text's place inside the element; all of it when left out), `double` |
 | `clock` | The play time | `align` (`left`, `center` or `right`: where a `[clock]` font's time sits across the element; `left` when left out), `font_size` |
@@ -338,6 +552,7 @@ hit = "play.svg"       # only the round part is the button
 | `library` | The media library's content: views, search, artists, albums, track table and buttons, in the playlist's font and `[playlist]` colours, with a scroll bar for each list | `thumb` |
 | `popup` | A button opening a column of picture buttons | `item` (each with `normal`, `pressed` and what it does), `bar`, `above` |
 | `resize` | Resizes the window | |
+| `content` | Where a plug-in window shows its panel or visualizer; once, in the `plugin` window only | |
 
 What a button does is one of:
 
@@ -396,15 +611,17 @@ A wrong word is reported with the list of right ones.
   `toggle-playlist-window`, `toggle-library-window`, `toggle-library-maximize`,
   `library-play` (the track picked in the library),
   `toggle-windowshade`,
-  `minimize`, `exit`.
+  `minimize`, `exit`, `close-window` and `toggle-shade` (the window the
+  element is in).
 - **Player states** (`flag`, `lit`, `show`, `hide`): `playing`, `paused`,
   `stopped`, `seekable`, `stereo`, `mono`, `shuffle`, `repeat`,
   `eq-window`, `playlist-window`, `library-window`, `always-on-top`, `double-size`, `eq-on`,
-  `eq-autoload`.
+  `eq-autoload`, `shaded` (the window the element is in is shaded).
 - **Values:** `volume`, `balance`, `position`, `preamp`, `eq-band-1` to
   `eq-band-10`.
 - **Texts:** `kbps`, `khz`, `short-time`, `title`, `playlist-time`,
-  `playlist-clock`, `library-title`, `library-status`.
+  `playlist-clock`, `library-title`, `library-status`, `window-title`
+  (the name of a plug-in window or of one of the skin's own).
 - **Menus:** `main`, `options`, `vis`, `eq-presets`, `playlist-row`,
   `playlist-misc`, `playlist-sort`, `playlist-remove-misc`, `library`, and the
   button menus `previous`, `play`, `pause`, `stop`, `next`, `eject`,

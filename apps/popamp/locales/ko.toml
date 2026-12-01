@@ -73,6 +73,8 @@ eqBandDb = "EQ: {db} DB"
 preampDb = "프리앰프: {db} DB"
 # SKIN ERROR: {e}
 skinError = "스킨 오류: {e}"
+# SKIN: THE PLAYER USES {key}; {window} HAS NO HOTKEY
+skinHotkeyTaken = "스킨: {key}은(는) 플레이어 단축키; {window} 단축키 없음"
 # STOP AFTER CURRENT: ON
 stopAfterCurrentOn = "현재 곡 후 정지: 켬"
 # STOP AFTER CURRENT: OFF
@@ -475,6 +477,10 @@ chooseCoverPicture = "커버 이미지 선택"
 removePlugIn = "플러그인 삭제"
 # Remove the plug-in {name}?\n\nIts folder is deleted:\n{folder}
 removePlugInAsk = "플러그인 {name}을(를) 삭제할까요?\n\n다음 폴더가 삭제됩니다:\n{folder}"
+# Plug-in settings
+forgetPlugIn = "플러그인 설정"
+# Also delete the settings of {name}?\n\nIf you keep them, the plug-in finds them again when you install it next time.
+forgetPlugInAsk = "{name}의 설정도 삭제할까요?\n\n설정을 남겨 두면 다시 설치할 때 플러그인이 그대로 사용합니다."
 # New playlist
 newPlaylist = "새 재생목록"
 # Playlist name:
@@ -1159,6 +1165,16 @@ showCommandsItRuns = "실행하는 명령 보기"
 settings = "설정"
 # Permissions
 permissions = "권한"
+# Access
+access = "접근"
+# Servers it may send to: host:port, separated by ;
+streamServersHelp = "방송할 수 있는 서버: 호스트:포트, ;로 구분"
+# Start broadcasting
+startBroadcasting = "방송 시작"
+# Stop broadcasting
+stopBroadcasting = "방송 중지"
+# Broadcasting stopped: {why}
+broadcastEnded = "방송이 중지됨: {why}"
 # Connect to {address} ({why})
 connectToAddressWhy = "{address}에 연결 ({why})"
 # Connect to {address}

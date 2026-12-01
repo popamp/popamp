@@ -1,0 +1,13 @@
+id = "test-panel"
+name = "Test Panel"
+version = "0.1.0"
+api = "1.3"
+kind = "panel"
+description = "Answers the host's tests with the module of ../test; see tests/test-plugin."
+
+[events]
+listen = ["track", "state"]
+
+[panel]
+file = "panel.toml"
+title = "Test"

@@ -73,6 +73,8 @@ eqBandDb = "EQ: {db} DB"
 preampDb = "PŘEDZESILOVAČ: {db} DB"
 # SKIN ERROR: {e}
 skinError = "CHYBA SKINU: {e}"
+# SKIN: THE PLAYER USES {key}; {window} HAS NO HOTKEY
+skinHotkeyTaken = "SKIN: {key} PATŘÍ PŘEHRÁVAČI; {window} BEZ ZKRATKY"
 # STOP AFTER CURRENT: ON
 stopAfterCurrentOn = "STOP PO AKTUÁLNÍ: ZAP."
 # STOP AFTER CURRENT: OFF
@@ -475,6 +477,10 @@ chooseCoverPicture = "Vyberte obrázek obalu"
 removePlugIn = "Odebrat zásuvný modul"
 # Remove the plug-in {name}?\n\nIts folder is deleted:\n{folder}
 removePlugInAsk = "Odebrat zásuvný modul {name}?\n\nJeho složka bude smazána:\n{folder}"
+# Plug-in settings
+forgetPlugIn = "Nastavení zásuvného modulu"
+# Also delete the settings of {name}?\n\nIf you keep them, the plug-in finds them again when you install it next time.
+forgetPlugInAsk = "Smazat také nastavení modulu {name}?\n\nPokud je ponecháte, modul je najde, až ho znovu nainstalujete."
 # New playlist
 newPlaylist = "Nový playlist"
 # Playlist name:
@@ -1159,6 +1165,16 @@ showCommandsItRuns = "Zobrazit příkazy, které spouští"
 settings = "Nastavení"
 # Permissions
 permissions = "Oprávnění"
+# Access
+access = "Přístup"
+# Servers it may send to: host:port, separated by ;
+streamServersHelp = "Servery, na které smí vysílat: host:port, oddělené ;"
+# Start broadcasting
+startBroadcasting = "Spustit vysílání"
+# Stop broadcasting
+stopBroadcasting = "Zastavit vysílání"
+# Broadcasting stopped: {why}
+broadcastEnded = "Vysílání zastaveno: {why}"
 # Connect to {address} ({why})
 connectToAddressWhy = "Připojení k {address} ({why})"
 # Connect to {address}

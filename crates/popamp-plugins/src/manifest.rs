@@ -4,7 +4,7 @@
 
 use crate::command::Command;
 use crate::net::NetEntry;
-use popamp_plugin_api::{Version, VERSION};
+use popamp_plugin_api::{Event, Version, VERSION};
 use serde::Deserialize;
 use std::path::Path;
 
@@ -21,6 +21,29 @@ pub struct Manifest {
     pub kind: Kind,
     pub permissions: Permissions,
     pub settings: Vec<Setting>,
+    /// What it listens to, each once; only a panel plug-in listens.
+    pub events: Vec<Event>,
+    /// Its panel, which only a panel plug-in may have.
+    pub panel: Option<PanelSpec>,
+}
+
+/// `[panel]`: the file of a plug-in's panel and its name.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PanelSpec {
+    /// `panel.toml` in the language of a skin's windows, inside the
+    /// plug-in's folder.
+    pub file: String,
+    /// Its menu item and window name.
+    pub title: String,
+    /// Whether the player's skin frames its window; without, the panel is
+    /// the whole window and moves, resizes and closes by its own elements.
+    #[serde(default = "framed")]
+    pub frame: bool,
+}
+
+fn framed() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -35,6 +58,12 @@ pub enum Kind {
     /// Plays local files of formats Popamp lacks. It reads the file it
     /// plays and nothing else.
     Decoder(DecoderSpec),
+    /// Sends what the player plays to a server, such as a radio station.
+    /// It may reach the network but not run programs or read files.
+    Broadcast,
+    /// Listens to the player and shows what it finds in a panel the player
+    /// draws. It may reach the network and read files, not run programs.
+    Panel,
 }
 
 /// The files a decoder plays.
@@ -47,6 +76,18 @@ pub struct DecoderSpec {
 
 /// The first plug-in API with decoders.
 const DECODER_API: Version = Version { major: 1, minor: 1 };
+/// The first with broadcast plug-ins, settings on tabs and the setting
+/// types after `path` and `text`.
+const BROADCAST_API: Version = Version { major: 1, minor: 2 };
+/// The first with panel plug-ins and their events.
+const PANEL_API: Version = Version { major: 1, minor: 3 };
+
+/// `[events]`: what a plug-in listens to.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Events {
+    listen: Vec<Event>,
+}
 
 /// Which locations a source takes, so the player can tell without
 /// calling the plug-in.
@@ -98,6 +139,9 @@ pub struct Permissions {
     /// That it reads files. Which folders is the user's choice, so paths,
     /// which differ on every system, are not written here.
     pub files: Option<FilesAccess>,
+    /// The servers a broadcast plug-in may keep a connection to, written
+    /// like `net`, or `*` for any the user enters.
+    pub stream: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -113,7 +157,17 @@ pub struct Setting {
     pub label: String,
     #[serde(rename = "type")]
     pub kind: SettingKind,
+    #[serde(default)]
     pub default: String,
+    /// The tab of the plug-in's page it is on: on every setting or none.
+    #[serde(default)]
+    pub tab: Option<String>,
+    /// What a `choice` offers.
+    #[serde(default)]
+    pub options: Vec<String>,
+    /// The bounds of a `number`.
+    pub min: Option<f64>,
+    pub max: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -122,6 +176,27 @@ pub enum SettingKind {
     /// A program or file: a path, or a name looked up in `PATH`.
     Path,
     Text,
+    /// Text shown as dots, kept apart from the other settings.
+    Password,
+    /// `true` or `false`.
+    Bool,
+    /// One of the setting's `options`.
+    Choice,
+    /// A number from `min` to `max`.
+    Number,
+}
+
+impl SettingKind {
+    fn name(self) -> &'static str {
+        match self {
+            SettingKind::Path => "path",
+            SettingKind::Text => "text",
+            SettingKind::Password => "password",
+            SettingKind::Bool => "bool",
+            SettingKind::Choice => "choice",
+            SettingKind::Number => "number",
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -140,6 +215,8 @@ struct File {
     permissions: Permissions,
     #[serde(default, rename = "setting")]
     settings: Vec<Setting>,
+    events: Option<Events>,
+    panel: Option<PanelSpec>,
     #[serde(default)]
     #[allow(dead_code)] // Checked by `Head`.
     min_popamp: Option<String>,
@@ -175,15 +252,14 @@ impl Manifest {
         check_id(&f.id)?;
         let api = check_api(&f.api)?;
         let kind = kind_of(&f.kind, f.source, f.decoder)?;
-        if matches!(kind, Kind::Decoder(_)) && !api.loads(DECODER_API) {
-            return Err(format!("a decoder needs plug-in API {DECODER_API}, this one says {api}"));
-        }
-        if !matches!(kind, Kind::Source(_)) && f.permissions != Permissions::default() {
-            return Err(format!("a {} plug-in may not run programs, reach the network or read files", f.kind));
-        }
+        check_kind_api(&kind, api)?;
+        check_reach(&kind, &f.kind, &f.permissions)?;
         f.permissions.net.iter().try_for_each(|a| NetEntry::parse(a).map(|_| ()))?;
+        f.permissions.stream.iter().filter(|a| *a != "*").try_for_each(|a| NetEntry::parse(a).map(|_| ()))?;
         check_exec(&f.permissions, &f.settings)?;
-        check_settings(&f.settings)?;
+        check_settings(&f.settings, api)?;
+        let events = check_events(&kind, f.events)?;
+        check_panel(&kind, f.panel.as_ref())?;
         Ok(Manifest {
             id: f.id,
             name: f.name,
@@ -193,8 +269,85 @@ impl Manifest {
             kind,
             permissions: f.permissions,
             settings: f.settings,
+            events,
+            panel: f.panel,
         })
     }
+}
+
+impl Manifest {
+    /// The tabs of the plug-in's settings page, in the order they first
+    /// appear; none when the page is one form.
+    pub fn tabs(&self) -> Vec<&str> {
+        let mut tabs: Vec<&str> = Vec::new();
+        for tab in self.settings.iter().filter_map(|s| s.tab.as_deref()) {
+            if !tabs.contains(&tab) {
+                tabs.push(tab);
+            }
+        }
+        tabs
+    }
+}
+
+fn check_kind_api(kind: &Kind, api: Version) -> Result<(), String> {
+    let (needed, what) = match kind {
+        Kind::Decoder(_) => (DECODER_API, "a decoder"),
+        Kind::Broadcast => (BROADCAST_API, "a broadcast plug-in"),
+        Kind::Panel => (PANEL_API, "a panel plug-in"),
+        _ => return Ok(()),
+    };
+    match api.loads(needed) {
+        true => Ok(()),
+        false => Err(format!("{what} needs plug-in API {needed}, this one says {api}")),
+    }
+}
+
+/// What each kind may ask for: a source anything but `stream`, a
+/// broadcast plug-in the network only, the others nothing.
+fn check_reach(kind: &Kind, name: &str, p: &Permissions) -> Result<(), String> {
+    match kind {
+        Kind::Source(_) if !p.stream.is_empty() => Err("only a broadcast plug-in may stream".into()),
+        Kind::Source(_) => Ok(()),
+        Kind::Broadcast if !p.exec.is_empty() || p.files.is_some() => Err("a broadcast plug-in may not run programs or read files".into()),
+        Kind::Broadcast => Ok(()),
+        Kind::Panel if !p.exec.is_empty() || !p.stream.is_empty() => Err("a panel plug-in may not run programs or stream".into()),
+        Kind::Panel => Ok(()),
+        _ if *p != Permissions::default() => Err(format!("a {name} plug-in may not run programs, reach the network or read files")),
+        _ => Ok(()),
+    }
+}
+
+/// A panel belongs to a panel plug-in, in a file inside its folder.
+fn check_panel(kind: &Kind, panel: Option<&PanelSpec>) -> Result<(), String> {
+    let Some(p) = panel else { return Ok(()) };
+    if *kind != Kind::Panel {
+        return Err("only a panel plug-in has a [panel] table".into());
+    }
+    let inside = Path::new(&p.file).components().all(|c| matches!(c, std::path::Component::Normal(_)));
+    if p.file.is_empty() || !inside {
+        return Err(format!("the panel's file {:?} is not a path inside the plug-in's folder", p.file));
+    }
+    let title = p.title.trim().chars().count();
+    match (1..=40).contains(&title) && !p.title.contains('\n') {
+        true => Ok(()),
+        false => Err("the panel's title is one line of 1 to 40 characters".into()),
+    }
+}
+
+/// The events of `[events]`, each once; a panel plug-in alone has them.
+fn check_events(kind: &Kind, events: Option<Events>) -> Result<Vec<Event>, String> {
+    let Some(Events { listen }) = events else { return Ok(Vec::new()) };
+    if *kind != Kind::Panel {
+        return Err("only a panel plug-in has an [events] table".into());
+    }
+    let mut seen = Vec::with_capacity(listen.len());
+    for event in listen {
+        if seen.contains(&event) {
+            return Err(format!("[events] listens to {event:?} twice"));
+        }
+        seen.push(event);
+    }
+    Ok(seen)
 }
 
 fn check_id(id: &str) -> Result<(), String> {
@@ -215,13 +368,17 @@ fn check_api(api: &str) -> Result<Version, String> {
 fn kind_of(kind: &str, source: Option<SourceSpec>, decoder: Option<DecoderSpec>) -> Result<Kind, String> {
     let extra = |table: &str| Err(format!("a {kind} plug-in has no [{table}] table"));
     match kind {
-        "source" | "dsp" | "visual" if decoder.is_some() => extra("decoder"),
-        "decoder" | "dsp" | "visual" if source.is_some() => extra("source"),
+        "source" | "dsp" | "visual" | "broadcast" | "panel" if decoder.is_some() => extra("decoder"),
+        "decoder" | "dsp" | "visual" | "broadcast" | "panel" if source.is_some() => extra("source"),
         "source" => Ok(Kind::Source(check_hosts(source.ok_or("a source needs a [source] table with its hosts")?)?)),
         "decoder" => Ok(Kind::Decoder(check_extensions(decoder.ok_or("a decoder needs a [decoder] table with its extensions")?)?)),
         "dsp" => Ok(Kind::Dsp),
         "visual" => Ok(Kind::Visual),
-        other => Err(format!("unknown kind {other:?}; this Popamp knows \"source\", \"dsp\", \"visual\" and \"decoder\"")),
+        "broadcast" => Ok(Kind::Broadcast),
+        "panel" => Ok(Kind::Panel),
+        other => Err(format!(
+            "unknown kind {other:?}; this Popamp knows \"source\", \"dsp\", \"visual\", \"decoder\", \"broadcast\" and \"panel\""
+        )),
     }
 }
 
@@ -252,10 +409,90 @@ fn check_exec(p: &Permissions, settings: &[Setting]) -> Result<(), String> {
     }
 }
 
-fn check_settings(settings: &[Setting]) -> Result<(), String> {
-    match settings.iter().enumerate().find(|(i, s)| settings[..*i].iter().any(|o| o.key == s.key)) {
-        Some((_, s)) => Err(format!("setting {:?} is given twice", s.key)),
-        None => Ok(()),
+fn check_settings(settings: &[Setting], api: Version) -> Result<(), String> {
+    if let Some((_, s)) = settings.iter().enumerate().find(|(i, s)| settings[..*i].iter().any(|o| o.key == s.key)) {
+        return Err(format!("setting {:?} is given twice", s.key));
+    }
+    settings.iter().try_for_each(|s| check_setting(s, api))?;
+    match settings.iter().any(|s| s.tab.is_some()) {
+        true => match settings.iter().find(|s| s.tab.is_none()) {
+            Some(s) => Err(format!("setting {:?} has no tab; either every setting has one or none does", s.key)),
+            None => Ok(()),
+        },
+        false => Ok(()),
+    }
+}
+
+fn check_setting(s: &Setting, api: Version) -> Result<(), String> {
+    let err = |what: String| format!("setting {:?}: {what}", s.key);
+    check_setting_api(s, api).map_err(err)?;
+    check_tab(s)?;
+    check_extras(s).and_then(|()| check_default(s)).map_err(err)
+}
+
+/// Tabs and the types after `path` and `text` came with API 1.2.
+fn check_setting_api(s: &Setting, api: Version) -> Result<(), String> {
+    if api.loads(BROADCAST_API) {
+        return Ok(());
+    }
+    match s.kind {
+        SettingKind::Path | SettingKind::Text if s.tab.is_some() => {
+            Err(format!("tabs need plug-in API {BROADCAST_API}, this one says {api}"))
+        }
+        SettingKind::Path | SettingKind::Text => Ok(()),
+        kind => Err(format!("type {} needs plug-in API {BROADCAST_API}, this one says {api}", kind.name())),
+    }
+}
+
+fn check_tab(s: &Setting) -> Result<(), String> {
+    match s.tab.as_deref() {
+        Some(tab) if tab.trim().is_empty() => Err(format!("setting {:?} has an empty tab", s.key)),
+        Some(tab) if tab.trim().eq_ignore_ascii_case("access") => Err(format!("tab {tab:?} is Popamp's own")),
+        _ => Ok(()),
+    }
+}
+
+/// Keys that belong to another type.
+fn check_extras(s: &Setting) -> Result<(), String> {
+    if !s.options.is_empty() && s.kind != SettingKind::Choice {
+        return Err("options are for a choice only".into());
+    }
+    match (s.min.is_some() || s.max.is_some()) && s.kind != SettingKind::Number {
+        true => Err("min and max are for a number only".into()),
+        false => Ok(()),
+    }
+}
+
+/// Why a setting's default does not fit its type.
+fn check_default(s: &Setting) -> Result<(), String> {
+    let d = &s.default;
+    match s.kind {
+        SettingKind::Path | SettingKind::Text => Ok(()),
+        SettingKind::Password if d.is_empty() => Ok(()),
+        SettingKind::Password => Err("a password has no default".into()),
+        SettingKind::Bool if d == "true" || d == "false" => Ok(()),
+        SettingKind::Bool => Err(format!("default {d:?} is not true or false")),
+        SettingKind::Choice => check_choice(d, &s.options),
+        SettingKind::Number => check_number(d, s.min, s.max),
+    }
+}
+
+fn check_choice(d: &str, options: &[String]) -> Result<(), String> {
+    match options {
+        [] => Err("a choice needs options".into()),
+        _ if options.iter().any(|o| o == d) => Ok(()),
+        _ => Err(format!("default {d:?} is not one of its options")),
+    }
+}
+
+fn check_number(d: &str, min: Option<f64>, max: Option<f64>) -> Result<(), String> {
+    let (Some(min), Some(max)) = (min, max) else { return Err("a number needs min and max".into()) };
+    if min > max {
+        return Err("min is above max".into());
+    }
+    match d.trim().parse::<f64>() {
+        Ok(n) if (min..=max).contains(&n) => Ok(()),
+        _ => Err(format!("default {d:?} is not a number from {min} to {max}")),
     }
 }
 
@@ -368,7 +605,7 @@ min_popamp = \"{}\"",
             (("id = \"youtube\"", "id = \"You Tube\""), "id \"You Tube\" must be [a-z0-9-]"),
             (
                 ("kind = \"source\"", "kind = \"vis\""),
-                "unknown kind \"vis\"; this Popamp knows \"source\", \"dsp\", \"visual\" and \"decoder\"",
+                "unknown kind \"vis\"; this Popamp knows \"source\", \"dsp\", \"visual\", \"decoder\", \"broadcast\" and \"panel\"",
             ),
             (("[source]", "[other]"), "unknown field"),
             (("program = \"yt-dlp\"", "program = \"/usr/bin/yt-dlp\""), "must be a program name, not a path"),
@@ -445,6 +682,202 @@ min_popamp = \"{}\"",
         assert_eq!(
             Manifest::parse(&format!("{dsp}[decoder]\nextensions = [\"ape\"]\n")).unwrap_err(),
             "a dsp plug-in has no [decoder] table"
+        );
+    }
+
+    const RADIO: &str = r#"
+id = "radio"
+name = "Radio"
+version = "0.1.0"
+api = "1.2"
+kind = "broadcast"
+
+[permissions]
+stream = ["*"]
+net = ["*.radio.example"]
+
+[[setting]]
+key = "server"
+label = "Server"
+type = "text"
+default = ""
+tab = "Server"
+
+[[setting]]
+key = "password"
+label = "Source password"
+type = "password"
+tab = "Server"
+
+[[setting]]
+key = "format"
+label = "Format"
+type = "choice"
+options = ["mp3", "opus"]
+default = "mp3"
+tab = "Sound"
+
+[[setting]]
+key = "bitrate"
+label = "Bitrate"
+type = "number"
+min = 32
+max = 320
+default = "128"
+tab = "Sound"
+
+[[setting]]
+key = "public"
+label = "Listed in the directory"
+type = "bool"
+default = "false"
+tab = "Server"
+"#;
+
+    fn radio(change: (&str, &str)) -> Result<Manifest, String> {
+        assert!(RADIO.contains(change.0), "{}", change.0);
+        Manifest::parse(&RADIO.replacen(change.0, change.1, 1))
+    }
+
+    #[test]
+    fn reads_a_broadcast_manifest() {
+        let m = Manifest::parse(RADIO).unwrap();
+        assert_eq!(m.kind, Kind::Broadcast);
+        assert_eq!(m.permissions.stream, ["*"]);
+        let kinds: Vec<_> = m.settings.iter().map(|s| s.kind).collect();
+        use SettingKind::*;
+        assert_eq!(kinds, [Text, Password, Choice, Number, Bool]);
+        assert_eq!(m.settings[1].default, "", "a password has no default");
+        assert_eq!(m.settings[2].options, ["mp3", "opus"]);
+        assert_eq!((m.settings[3].min, m.settings[3].max), (Some(32.0), Some(320.0)));
+        assert_eq!(m.tabs(), ["Server", "Sound"], "in the order they first appear");
+    }
+
+    #[test]
+    fn a_broadcast_plugin_needs_api_1_2_and_may_only_reach_the_network() {
+        assert_eq!(radio(("api = \"1.2\"", "api = \"1.1\"")).unwrap_err(), "a broadcast plug-in needs plug-in API 1.2, this one says 1.1");
+        let may_not = "a broadcast plug-in may not run programs or read files";
+        assert_eq!(radio(("[permissions]", "[permissions]\nfiles = \"read\"")).unwrap_err(), may_not);
+        assert_eq!(
+            radio(("[permissions]", "[[permissions.exec]]\nid = \"a\"\nprogram = \"echo\"\nargs = []\n[permissions]")).unwrap_err(),
+            may_not
+        );
+        assert!(radio(("stream = [\"*\"]", "stream = [\"radio.example:8000\", \"*.cast.example\"]")).is_ok());
+        for bad in ["http://a.example", "A.EXAMPLE", "", "a.example:0", "**"] {
+            assert!(radio(("stream = [\"*\"]", &format!("stream = [\"{bad}\"]"))).is_err(), "{bad}");
+        }
+        let source = YOUTUBE.replace("[[permissions.exec]]", "[permissions]\nstream = [\"*\"]\n\n[[permissions.exec]]");
+        assert_eq!(Manifest::parse(&source).unwrap_err(), "only a broadcast plug-in may stream");
+    }
+
+    const LYRICS: &str = r#"
+id = "lyrics"
+name = "Lyrics"
+version = "1.0.0"
+api = "1.3"
+kind = "panel"
+
+[events]
+listen = ["track", "seek"]
+
+[panel]
+file = "panel/panel.toml"
+title = "Lyrics"
+
+[permissions]
+net = ["lrclib.net"]
+"#;
+
+    fn lyrics(change: (&str, &str)) -> Result<Manifest, String> {
+        assert!(LYRICS.contains(change.0), "{}", change.0);
+        Manifest::parse(&LYRICS.replacen(change.0, change.1, 1))
+    }
+
+    #[test]
+    fn reads_a_panel_manifest_with_the_events_it_listens_to() {
+        let m = Manifest::parse(LYRICS).unwrap();
+        assert_eq!(m.kind, Kind::Panel);
+        assert_eq!(m.events, [Event::Track, Event::Seek]);
+        assert!(lyrics(("[events]\nlisten = [\"track\", \"seek\"]", "")).unwrap().events.is_empty(), "it may listen to nothing");
+        assert!(lyrics(("[permissions]", "[permissions]\nfiles = \"read\"")).is_ok());
+    }
+
+    #[test]
+    fn a_panel_is_a_file_inside_the_folder_with_a_short_title_of_a_panel_plugin() {
+        let spec = Manifest::parse(LYRICS).unwrap().panel.unwrap();
+        assert_eq!((spec.file.as_str(), spec.title.as_str()), ("panel/panel.toml", "Lyrics"));
+        assert!(spec.frame, "framed unless it says not");
+        assert!(!lyrics(("title = \"Lyrics\"", "title = \"Lyrics\"\nframe = false")).unwrap().panel.unwrap().frame);
+        let outside = "the panel's file \"../panel.toml\" is not a path inside the plug-in's folder";
+        assert_eq!(lyrics(("file = \"panel/panel.toml\"", "file = \"../panel.toml\"")).unwrap_err(), outside);
+        assert!(lyrics(("file = \"panel/panel.toml\"", "file = \"/etc/panel.toml\"")).is_err());
+        let title = "the panel's title is one line of 1 to 40 characters";
+        assert_eq!(lyrics(("title = \"Lyrics\"", "title = \" \"")).unwrap_err(), title);
+        assert!(lyrics(("[panel]\nfile = \"panel/panel.toml\"\ntitle = \"Lyrics\"", "")).unwrap().panel.is_none(), "events alone");
+        let radio = RADIO.to_string() + "\n[panel]\nfile = \"p.toml\"\ntitle = \"P\"\n";
+        assert_eq!(Manifest::parse(&radio).unwrap_err(), "only a panel plug-in has a [panel] table");
+    }
+
+    #[test]
+    fn a_panel_plugin_needs_api_1_3_and_may_not_run_programs_or_stream() {
+        assert_eq!(lyrics(("api = \"1.3\"", "api = \"1.2\"")).unwrap_err(), "a panel plug-in needs plug-in API 1.3, this one says 1.2");
+        let may_not = "a panel plug-in may not run programs or stream";
+        assert_eq!(lyrics(("[permissions]", "[permissions]\nstream = [\"*\"]")).unwrap_err(), may_not);
+        let exec = "[[permissions.exec]]\nid = \"a\"\nprogram = \"echo\"\nargs = []\n[permissions]";
+        assert_eq!(lyrics(("[permissions]", exec)).unwrap_err(), may_not);
+    }
+
+    #[test]
+    fn events_are_known_and_each_listened_to_once_by_a_panel_alone() {
+        assert_eq!(lyrics(("\"seek\"]", "\"track\"]")).unwrap_err(), "[events] listens to Track twice");
+        assert!(lyrics(("\"seek\"]", "\"volume\"]")).unwrap_err().contains("unknown variant `volume`"));
+        assert!(lyrics(("listen =", "hear = []\nlisten =")).is_err());
+        let radio_with_events = RADIO.replacen("[permissions]", "[events]\nlisten = [\"track\"]\n\n[permissions]", 1);
+        assert_eq!(Manifest::parse(&radio_with_events).unwrap_err(), "only a panel plug-in has an [events] table");
+    }
+
+    #[test]
+    fn settings_are_on_tabs_all_or_none() {
+        assert_eq!(
+            radio(("tab = \"Sound\"\n\n[[setting]]\nkey = \"bitrate\"", "\n[[setting]]\nkey = \"bitrate\"")).unwrap_err(),
+            "setting \"format\" has no tab; either every setting has one or none does"
+        );
+        assert_eq!(radio(("tab = \"Sound\"", "tab = \"access\"")).unwrap_err(), "tab \"access\" is Popamp's own");
+        assert_eq!(radio(("tab = \"Sound\"", "tab = \" \"")).unwrap_err(), "setting \"format\" has an empty tab");
+        let untabbed = RADIO.lines().filter(|l| !l.starts_with("tab =")).collect::<Vec<_>>().join("\n");
+        assert!(Manifest::parse(&untabbed).unwrap().tabs().is_empty());
+    }
+
+    #[test]
+    fn a_setting_type_checks_its_default() {
+        for (change, error) in [
+            (("options = [\"mp3\", \"opus\"]", "options = []"), "setting \"format\": a choice needs options"),
+            (("default = \"mp3\"", "default = \"ogg\""), "setting \"format\": default \"ogg\" is not one of its options"),
+            (("default = \"128\"", "default = \"500\""), "setting \"bitrate\": default \"500\" is not a number from 32 to 320"),
+            (("default = \"128\"", "default = \"\""), "setting \"bitrate\": default \"\" is not a number from 32 to 320"),
+            (("min = 32", "min = 400"), "setting \"bitrate\": min is above max"),
+            (("default = \"false\"", "default = \"no\""), "setting \"public\": default \"no\" is not true or false"),
+            (("type = \"password\"", "type = \"password\"\ndefault = \"secret\""), "setting \"password\": a password has no default"),
+            (("type = \"text\"", "type = \"text\"\noptions = [\"a\"]"), "setting \"server\": options are for a choice only"),
+            (("type = \"bool\"", "type = \"bool\"\nmax = 1"), "setting \"public\": min and max are for a number only"),
+        ] {
+            assert_eq!(radio(change).unwrap_err(), error, "{change:?}");
+        }
+    }
+
+    #[test]
+    fn tabs_and_new_setting_types_need_api_1_2() {
+        let old = |setting: &str| {
+            Manifest::parse(&format!("id = \"a\"\nname = \"A\"\nversion = \"1\"\napi = \"1.1\"\nkind = \"dsp\"\n[[setting]]\nkey = \"k\"\nlabel = \"K\"\n{setting}\n"))
+        };
+        assert!(old("type = \"text\"\ndefault = \"\"").is_ok());
+        assert_eq!(
+            old("type = \"bool\"\ndefault = \"true\"").unwrap_err(),
+            "setting \"k\": type bool needs plug-in API 1.2, this one says 1.1"
+        );
+        assert_eq!(
+            old("type = \"text\"\ndefault = \"\"\ntab = \"T\"").unwrap_err(),
+            "setting \"k\": tabs need plug-in API 1.2, this one says 1.1"
         );
     }
 

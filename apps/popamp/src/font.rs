@@ -4,7 +4,7 @@
 //! on macOS.
 
 use popamp_skin::bitmap::mix;
-use popamp_skin::{Bitmap, Skin, TextStyle};
+use popamp_skin::{Bitmap, Skin, TextStyle, TitleFont};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -29,13 +29,19 @@ pub struct Fonts {
     pub text: Option<Font>,
     /// A vector skin's play time.
     pub clock: Option<Font>,
+    /// A vector skin's window names, in a style of its own.
+    pub title: Option<Font>,
 }
 
 impl Fonts {
     pub fn for_skin(skin: &Skin) -> Fonts {
         let of = |data: Option<&Vec<u8>>, family: &str| data.map_or_else(|| Font::load(family), |d| Font::from_data(d));
         let style = |s: &Option<TextStyle>| s.as_ref().map(|s| of(s.font.as_ref(), "sans-serif"));
-        Fonts { list: of(skin.pl_font.as_ref(), &skin.pl.font), text: style(&skin.text), clock: style(&skin.clock) }
+        let title = match &skin.title {
+            Some(TitleFont::Style(s)) => Some(of(s.font.as_ref(), "sans-serif")),
+            _ => None,
+        };
+        Fonts { list: of(skin.pl_font.as_ref(), &skin.pl.font), text: style(&skin.text), clock: style(&skin.clock), title }
     }
 }
 

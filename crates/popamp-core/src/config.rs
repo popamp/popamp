@@ -5,6 +5,8 @@
 
 use crate::eqf::Preset;
 use crate::ini::Ini;
+pub use crate::plugin_store::PluginConfig;
+use crate::plugin_store::PluginStore;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -557,6 +559,7 @@ pub struct Config {
     pub settings: Settings,
     ini: Ini,
     path: PathBuf,
+    plugins: PluginStore,
 }
 
 impl Config {
@@ -570,7 +573,9 @@ impl Config {
             }
         };
         move_youtube_settings(&mut ini);
-        Self { settings: Settings::from_ini(&ini), ini, path }
+        let mut plugins = PluginStore::load(path.with_file_name("plugin-settings"));
+        plugins.adopt(&mut ini);
+        Self { settings: Settings::from_ini(&ini), ini, path, plugins }
     }
 
     pub fn path(&self) -> &Path {
@@ -579,26 +584,53 @@ impl Config {
 
     /// A copy of the plug-ins' settings and grants, for a loading thread.
     pub fn plugins(&self) -> PluginConfig {
-        PluginConfig(self.ini.clone())
+        self.plugins.snapshot()
     }
 
     pub fn set_plugin_value(&mut self, id: &str, key: &str, value: &str) {
-        self.ini.set(&format!("plugin.{id}"), key, value);
+        self.plugins.set_value(id, key, value);
+    }
+
+    /// Stores what the player keeps for plug-in `id`; see
+    /// [`PluginConfig::player_value`].
+    pub fn set_plugin_player_value(&mut self, id: &str, key: &str, value: &str) {
+        self.plugins.set_player_value(id, key, value);
+    }
+
+    /// Stores a setting of type password apart from the others.
+    pub fn set_plugin_secret(&mut self, id: &str, key: &str, value: &str) {
+        self.plugins.set_secret(id, key, value);
     }
 
     /// Stores how far the user narrowed what plug-in `id` may do.
     pub fn set_plugin_limit(&mut self, id: &str, key: &str, value: &str) {
-        self.ini.set(&format!("limits.{id}"), key, value);
+        self.plugins.set_limit(id, key, value);
     }
 
     pub fn set_plugin_grant(&mut self, id: &str, grant: &str) {
-        self.ini.set("plugins", id, grant);
+        self.plugins.set_grant(id, grant);
     }
 
-    /// Writes atomically (temp file + rename).
+    /// Deletes plug-in `id`'s settings, grant and limits.
+    pub fn forget_plugin(&mut self, id: &str) -> io::Result<()> {
+        self.plugins.forget(id)
+    }
+
+    /// What the player keeps for a skin's own window `id` under `key`, in
+    /// the file's section `[window.<id>]`.
+    pub fn window_value(&self, id: &str, key: &str) -> Option<&str> {
+        self.ini.get(&format!("window.{id}"), key)
+    }
+
+    pub fn set_window_value(&mut self, id: &str, key: &str, value: &str) {
+        self.ini.set(&format!("window.{id}"), key, value);
+    }
+
+    /// Writes atomically (temp file + rename), the plug-ins' folders too.
     pub fn save(&mut self) -> io::Result<()> {
+        let plugins = self.plugins.save();
         self.settings.write_ini(&mut self.ini);
-        write_atomic(&self.path, self.ini.to_string_pretty().as_bytes())
+        write_atomic(&self.path, self.ini.to_string_pretty().as_bytes()).and(plugins)
     }
 }
 
@@ -614,30 +646,6 @@ fn move_youtube_settings(ini: &mut Ini) {
         if value != default && ini.get("plugin.youtube", new).is_none() {
             ini.set("plugin.youtube", new, value);
         }
-    }
-}
-
-/// Plug-in settings (`[plugin.<id>]`) and the permissions the user allowed
-/// each plug-in (`[plugins]`).
-#[derive(Clone, Debug, Default)]
-pub struct PluginConfig(Ini);
-
-impl PluginConfig {
-    /// The user's value for setting `key` of plug-in `id`.
-    pub fn value(&self, id: &str, key: &str) -> Option<&str> {
-        self.0.get(&format!("plugin.{id}"), key)
-    }
-
-    /// How far the user narrowed what plug-in `id` may do. Apart from its
-    /// settings, so that no manifest can write or read these.
-    pub fn limit(&self, id: &str, key: &str) -> Option<&str> {
-        self.0.get(&format!("limits.{id}"), key)
-    }
-
-    /// The permissions allowed to plug-in `id`, as the plug-in host writes
-    /// them; empty when it is off.
-    pub fn grant(&self, id: &str) -> &str {
-        self.0.get("plugins", id).unwrap_or("")
     }
 }
 
@@ -734,6 +742,20 @@ mod tests {
     }
 
     #[test]
+    fn a_skins_own_window_keeps_its_values_in_a_section_of_its_id() {
+        let dir = std::env::temp_dir().join(format!("popamp-own-window-{}", std::process::id()));
+        let path = dir.join("popamp.ini");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut cfg = Config::load(path.clone());
+        cfg.set_window_value("lyrics", "open", "1");
+        cfg.save().unwrap();
+        let cfg = Config::load(path.clone());
+        assert_eq!((cfg.window_value("lyrics", "open"), cfg.window_value("vis", "open")), (Some("1"), None));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("[window.lyrics]"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn save_preserves_unknown_keys() {
         let dir = std::env::temp_dir().join(format!("popamp-cfg-{}", std::process::id()));
         let path = dir.join("popamp.ini");
@@ -758,9 +780,123 @@ mod tests {
         cfg.set_plugin_grant("youtube", "exec=yt-dlp;net=");
         cfg.set_plugin_value("youtube", "format", "bestaudio");
         cfg.save().unwrap();
-        let plugins = Config::load(path).plugins();
+        let plugins = Config::load(path.clone()).plugins();
         assert_eq!(plugins.grant("youtube"), "exec=yt-dlp;net=");
         assert_eq!(plugins.value("youtube", "format"), Some("bestaudio"));
+        let folder = dir.join("plugin-settings").join("youtube");
+        assert!(std::fs::read_to_string(folder.join("settings.ini")).unwrap().contains("format=bestaudio"));
+        assert!(std::fs::read_to_string(folder.join("access.ini")).unwrap().contains("exec=yt-dlp;net="));
+        let ini = std::fs::read_to_string(&path).unwrap();
+        assert!(!ini.contains("youtube"), "{ini}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_password_is_kept_apart_where_only_the_user_reads_it() {
+        let (dir, path) = temp_ini("secret", "");
+        let mut cfg = Config::load(path.clone());
+        cfg.set_plugin_value("radio", "server", "radio.example:8000");
+        cfg.set_plugin_secret("radio", "password", "hackme");
+        cfg.save().unwrap();
+        let folder = dir.join("plugin-settings/radio");
+        let settings = std::fs::read_to_string(folder.join("settings.ini")).unwrap();
+        assert!(!settings.contains("hackme") && settings.contains("radio.example"), "{settings}");
+        assert!(std::fs::read_to_string(folder.join("secrets.ini")).unwrap().contains("password=hackme"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(folder.join("secrets.ini")).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        let p = Config::load(path.clone()).plugins();
+        assert_eq!((p.secret("radio", "password"), p.value("radio", "password")), (Some("hackme"), None));
+        cfg.set_plugin_secret("radio", "password", "");
+        cfg.save().unwrap();
+        assert!(!folder.join("secrets.ini").exists(), "no password, no file");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn what_the_player_keeps_for_a_plugin_is_not_among_its_settings() {
+        let (dir, path) = temp_ini("player", "");
+        let mut cfg = Config::load(path.clone());
+        cfg.set_plugin_player_value("lyrics", "window", "1,20,30,275,232");
+        cfg.save().unwrap();
+        let p = Config::load(path).plugins();
+        assert_eq!(p.player_value("lyrics", "window"), Some("1,20,30,275,232"));
+        assert_eq!(p.value("lyrics", "window"), None, "the plug-in does not get it");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_plugin_without_passwords_has_no_secrets_file() {
+        let (dir, path) = temp_ini("nosecret", "");
+        let mut cfg = Config::load(path);
+        cfg.set_plugin_value("yt", "format", "best");
+        cfg.save().unwrap();
+        assert!(!dir.join("plugin-settings/yt/secrets.ini").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn temp_ini(name: &str, text: &str) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("popamp-cfg-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("popamp.ini"), text).unwrap();
+        (dir.clone(), dir.join("popamp.ini"))
+    }
+
+    const OLD: &str = "[Popamp]\nvolume=100\n[plugins]\nyt=exec=yt-dlp;net=\n[plugin.yt]\nformat=best\n[limits.yt]\nhosts_off=a.invalid\n";
+
+    #[test]
+    fn old_plugin_sections_move_to_folders() {
+        let (dir, path) = temp_ini("move", OLD);
+        let mut cfg = Config::load(path.clone());
+        // Written at once, before popamp.ini loses them.
+        assert!(dir.join("plugin-settings/yt/access.ini").is_file());
+        cfg.save().unwrap();
+        let ini = std::fs::read_to_string(&path).unwrap();
+        assert!(!ini.contains("yt") && !ini.contains("[plugins]") && ini.contains("volume=100"), "{ini}");
+        let p = Config::load(path).plugins();
+        assert_eq!(
+            (p.grant("yt"), p.value("yt", "format"), p.limit("yt", "hosts_off")),
+            ("exec=yt-dlp;net=", Some("best"), Some("a.invalid"))
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_folder_already_there_wins_over_old_sections() {
+        let (dir, path) = temp_ini("there", OLD);
+        std::fs::create_dir_all(dir.join("plugin-settings/yt")).unwrap();
+        std::fs::write(dir.join("plugin-settings/yt/settings.ini"), "[settings]\nformat=worst\n").unwrap();
+        let mut cfg = Config::load(path.clone());
+        let p = cfg.plugins();
+        assert_eq!((p.grant("yt"), p.value("yt", "format")), ("", Some("worst")));
+        cfg.save().unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("yt"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_strange_id_is_left_where_it_is() {
+        let (dir, path) = temp_ini("strange", "[plugin.../x]\nk=v\n");
+        let mut cfg = Config::load(path.clone());
+        cfg.save().unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().contains("[plugin.../x]"));
+        assert!(!dir.join("x").exists() && !dir.join("plugin-settings").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn forgetting_a_plugin_deletes_its_folder() {
+        let (dir, path) = temp_ini("forget", OLD);
+        let mut cfg = Config::load(path.clone());
+        cfg.forget_plugin("yt").unwrap();
+        assert!(!dir.join("plugin-settings/yt").exists());
+        cfg.save().unwrap();
+        let p = Config::load(path).plugins();
+        assert_eq!((p.grant("yt"), p.value("yt", "format")), ("", None));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

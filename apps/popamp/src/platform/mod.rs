@@ -175,6 +175,10 @@ impl Win {
 /// What a window is drawn into.
 pub enum Surface {
     Soft(softbuffer::Surface<Arc<Window>, Arc<Window>>),
+    /// The GPU draws it from a thread of its own (a visualizer's window):
+    /// nothing is shown through here.
+    #[cfg_attr(not(feature = "visualizers"), allow(dead_code))]
+    Gpu,
     #[cfg(linux_like)]
     Shm(Box<wayland::Shm>),
 }
@@ -205,6 +209,7 @@ impl Surface {
             }
             #[cfg(linux_like)]
             Surface::Shm(s) => s.present(size, draw),
+            Surface::Gpu => {}
         }
     }
 

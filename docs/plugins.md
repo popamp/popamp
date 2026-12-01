@@ -36,6 +36,7 @@ Winamp DLLs.
 | `source` | Takes links it recognises; lists them, describes them and tells the core how to play them | YouTube, SoundCloud, radio directories | 1 |
 | `dsp` | Changes decoded samples, block by block | crossfeed, compressor, pitch | 1 |
 | `decoder` | Plays local files of a format the core lacks | Monkey's Audio, WavPack, chiptunes | 1.1 |
+| `broadcast` | Sends what the player plays to a server | an Icecast or SHOUTcast station | 1.2 |
 | `vis` | Draws from the spectrum and wave data into a pixel buffer | spectrum, MilkDrop-style scenes | later |
 
 Version 1.0 had `source` and `dsp`: YouTube needs the first, and the
@@ -73,8 +74,12 @@ So plug-in support is a Cargo feature, off by default:
   "Plug-ins…" menu item, and the plug-ins folder is not read.
 - `cargo build --features plugins` adds `popamp-plugins` and with it the
   host, the loading at start-up and the "Plug-ins…" window. That code is
-  in `apps/popamp/src/plugins.rs`; the rest of the app marks the few
-  places that reach it with `#[cfg(feature = "plugins")]`.
+  in its own modules: `plugins.rs`, `plugin_windows.rs` and
+  `visualizer.rs` in `apps/popamp/src/`. Each has a twin, `plugins_off.rs`
+  and so on, with the same functions doing nothing, and one line in
+  `main.rs` picks which is built. The rest of the app calls them the same
+  way in either build and has no `#[cfg(feature = ...)]` of its own; new
+  code for plug-ins goes the same way.
 - The source interface (`Sources`) is in both builds; without the
   feature it holds the built-in sources only. CI checks both builds.
 
@@ -160,14 +165,29 @@ An extension Popamp plays itself (`flac`, `mid`, `cue` and the rest) is
 refused: the built-in decoders always come first, so a plug-in adds
 formats and replaces none.
 
+A `broadcast` plug-in has `kind = "broadcast"` and `api = "1.2"` or
+newer. It may reach the network (`net`) and keep connections to servers
+(`stream`), and may not run programs or read files. `stream` is written
+like `net`, or `"*"` for the server the user enters. Its design is in
+[broadcast.md](broadcast.md).
+
+From API 1.2 a setting may also be of type `password` (no default),
+`bool` (`default = "true"` or `"false"`), `choice` (with `options`, the
+default one of them) or `number` (with `min` and `max`, the default
+between them). A setting's `tab` puts it on a tab of the plug-in's
+page: every setting has one or none does, tabs come in the order they
+first appear, and `Access` is Popamp's own.
+
 The core checks the manifest strictly, like `skin.toml`: an unknown key
 or a missing file keeps the plug-in off, and the error is shown.
-Settings are stored in `popamp.ini` under `[plugin.<id>]`; the core draws
-their form, so plug-ins draw nothing. A plug-in reads them as its Extism
-configuration, by key, together with `popamp.proxy`, the user's proxy.
-The permissions the user allowed are stored under `[plugins]`, one line
-per plug-in; the plug-in is on while they match what its manifest asks
-for.
+Settings are stored in a folder per plug-in, `plugin-settings/<id>/` in
+the settings folder (`settings.ini`), never in `popamp.ini`; the core
+draws their form, so plug-ins draw nothing. A plug-in reads them as its
+Extism configuration, by key, together with `popamp.proxy`, the user's
+proxy. The permissions the user allowed and the limits are stored apart,
+in `access.ini` in the same folder; the plug-in is on while they match
+what its manifest asks for. Older versions kept all this in
+`popamp.ini`; it is moved out on the first start.
 
 `[source] hosts` says which locations a source takes: http(s) URLs on
 those hosts (`example.com` that host only, `*.example.com` its

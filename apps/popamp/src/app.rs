@@ -13,13 +13,14 @@ use crate::pen::Pen;
 use crate::platform::{self, Mask, Platform, Surface, Win, WinId, WindowRole};
 use crate::scale::Scale;
 use crate::shortcuts::{self, Click};
-use crate::skinwin::{Nav, SkinWin};
+use crate::skinwin::SkinWin;
 use crate::ui::{Input, Out};
 use crate::widgets::{self, Event};
+use crate::win_slot::WinSlot;
 use popamp_audio::PlayState;
 use popamp_core::config::BarEdge;
 use popamp_core::Command;
-use popamp_skin::layout::{Dim, Mode, Paint, Placement, Shape, WindowKey};
+use popamp_skin::layout::{Dim, Mode, Paint, Placement, Shape};
 use popamp_skin::textcfg::region_mask;
 use popamp_skin::CursorKind;
 use popamp_skin::{Bitmap, Picture};
@@ -108,8 +109,8 @@ struct PanelWindow {
 enum Drag {
     /// `held` is the window the mouse holds.
     Move {
-        held: WindowKey,
-        group: Vec<(WindowKey, (i32, i32))>,
+        held: WinSlot,
+        group: Vec<(WinSlot, (i32, i32))>,
         start: (i32, i32),
         /// How far the group goes, from [`reach`].
         reach: Reach,
@@ -123,26 +124,27 @@ enum Drag {
 pub struct App {
     pub model: Model,
     fonts: Fonts,
+    /// The built-in skin's fonts, for the plug-in windows it frames.
+    builtin_fonts: Option<Fonts>,
     /// The skinned windows, by `idx`.
-    skins: [SkinWin; 4],
-    wins: [Option<SkinWindow>; 4],
+    skins: [SkinWin; WinSlot::COUNT],
+    wins: [Option<SkinWindow>; WinSlot::COUNT],
     popups: Vec<Popup>,
     panels: Vec<PanelWindow>,
-    #[cfg(feature = "visualizers")]
-    visualizer: Option<crate::visualizer::VisualizerWindow>,
+    visualizer: crate::visualizer::Visualizer,
     tip: Option<Tooltip>,
     /// The skin's cursors, made into window-system cursors.
     cursors: HashMap<CursorKind, CustomCursor>,
     drag: Option<Drag>,
     /// Windows the user moved away from the bar while it is on, by `idx`:
     /// they stay where they were put until the bar goes.
-    off_bar: [bool; 4],
+    off_bar: [bool; WinSlot::COUNT],
     /// The library is on screen maximized: it neither moves nor docks.
     library_maxed: bool,
-    capture: Option<WindowKey>,
+    capture: Option<WinSlot>,
     mods: ModifiersState,
-    last_click: Option<(WindowKey, Instant, (i32, i32))>,
-    drops: Vec<(WindowKey, String)>,
+    last_click: Option<(WinSlot, Instant, (i32, i32))>,
+    drops: Vec<(WinSlot, String)>,
     drop_time: Instant,
     seen_pl_dirty: u64,
     next_frame: Instant,
@@ -153,12 +155,12 @@ pub struct App {
     popup_focus_check: Option<Instant>,
     /// The companions hidden while the main window is minimized, where
     /// they do not go to the Dock with it (macOS).
-    hidden_with_main: Vec<WindowKey>,
+    hidden_with_main: Vec<WinSlot>,
     /// Under Wayland on COSMIC: the windows not docked to the main one,
     /// hidden while it is dragged, which would take them along, and when
     /// to show them again where they were should COSMIC not tell that the
     /// main window moved.
-    aside: Vec<WindowKey>,
+    aside: Vec<WinSlot>,
     /// Under Wayland the equalizer and the playlist, parts of the main
     /// window, show above every window: they hide while the maximized
     /// library has the focus.
@@ -173,7 +175,7 @@ pub struct App {
     monitor: Option<Screen>,
     /// Under Wayland, where only the main window is one for the system:
     /// the window the keys go to, the one last clicked.
-    key_focus: WindowKey,
+    key_focus: WinSlot,
     /// Under Wayland: the main window has the keyboard.
     active: bool,
     /// Under Wayland: the skin cursor shown over the equalizer and the
@@ -187,16 +189,16 @@ impl App {
         App {
             model,
             fonts,
-            skins: WindowKey::ALL.map(SkinWin::new),
-            wins: [None, None, None, None],
+            builtin_fonts: None,
+            skins: std::array::from_fn(|i| SkinWin::new(WinSlot::every().nth(i).unwrap_or(WinSlot::Main))),
+            wins: std::array::from_fn(|_| None),
             popups: Vec::new(),
-            #[cfg(feature = "visualizers")]
-            visualizer: None,
+            visualizer: Default::default(),
             panels: Vec::new(),
             tip: None,
             cursors: HashMap::new(),
             drag: None,
-            off_bar: [false; 4],
+            off_bar: [false; WinSlot::COUNT],
             library_maxed: false,
             capture: None,
             mods: ModifiersState::empty(),
@@ -218,57 +220,62 @@ impl App {
             media,
             hotkeys,
             monitor: None,
-            key_focus: WindowKey::Main,
+            key_focus: WinSlot::Main,
             active: false,
             sub_cursor: None,
         }
     }
 
-    fn scale(&self, k: WindowKey) -> Scale {
+    fn scale(&self, k: WinSlot) -> Scale {
         crate::bind::scale(&self.model, k)
     }
 
-    fn logical_size(&self, k: WindowKey) -> (i32, i32) {
+    fn logical_size(&self, k: WinSlot) -> (i32, i32) {
         crate::bind::window_size(&self.model, k)
     }
 
-    fn placement(&self, k: WindowKey) -> Placement {
+    fn placement(&self, k: WinSlot) -> Placement {
         crate::bind::placement(&self.model, k)
     }
 
-    fn wanted_visible(&self, k: WindowKey) -> bool {
+    fn wanted_visible(&self, k: WinSlot) -> bool {
         !self.model.in_tray && crate::bind::shown(&self.model, k)
     }
 
-    fn saved_pos(&self, k: WindowKey) -> (i32, i32) {
+    fn saved_pos(&self, k: WinSlot) -> (i32, i32) {
         crate::bind::position(&self.model, k)
     }
 
     /// Remembers where a window is; not while a bar places the windows,
     /// so they return to where they were when the bar goes.
-    fn store_pos(&mut self, k: WindowKey, p: (i32, i32)) {
+    fn store_pos(&mut self, k: WinSlot, p: (i32, i32)) {
         if bar::edge(&self.model).is_none() {
             crate::bind::set_position(&mut self.model, k, p)
         }
     }
 
-    fn win(&self, k: WindowKey) -> Option<&SkinWindow> {
+    fn win(&self, k: WinSlot) -> Option<&SkinWindow> {
         self.wins[k.index()].as_ref()
     }
 
-    fn win_mut(&mut self, k: WindowKey) -> Option<&mut SkinWindow> {
+    fn win_mut(&mut self, k: WinSlot) -> Option<&mut SkinWindow> {
         self.wins[k.index()].as_mut()
     }
 
-    fn kind_of(&self, id: WinId) -> Option<WindowKey> {
-        WindowKey::ALL.into_iter().find(|&k| self.win(k).is_some_and(|w| w.window.id() == id))
+    fn kind_of(&self, id: WinId) -> Option<WinSlot> {
+        WinSlot::every().find(|&k| self.win(k).is_some_and(|w| w.window.id() == id))
     }
 
-    fn role(&self, k: WindowKey) -> WindowRole {
+    fn role(&self, k: WinSlot) -> WindowRole {
         // The maximized library is a window of its own, as other programs'
         // windows are, not one docked to the main window: a window manager
         // keeps docked ones above the program's dialogs.
-        if k == WindowKey::Library && self.model.settings().ml_max {
+        if k == WinSlot::Library && self.model.settings().ml_max {
+            return WindowRole::Main;
+        }
+        // A visualizer's is an ordinary window too: a window manager lets
+        // only those take the whole screen.
+        if self.is_scene(k) {
             return WindowRole::Main;
         }
         match self.placement(k) {
@@ -280,7 +287,7 @@ impl App {
 
     /// The screens, in the desktop's units, with their pixels per unit.
     fn screens(&self) -> Vec<(Screen, f64)> {
-        let Some(top) = self.win(WindowKey::Main).and_then(|w| w.window.top()) else { return Vec::new() };
+        let Some(top) = self.win(WinSlot::Main).and_then(|w| w.window.top()) else { return Vec::new() };
         top.available_monitors().map(|m| (platform::monitor(&m), m.scale_factor())).collect()
     }
 
@@ -290,7 +297,7 @@ impl App {
 
     /// The monitor with the main window's top-left corner, else the first.
     fn screen_of_main(&self, monitors: &[Screen]) -> Option<Screen> {
-        let (x, y) = self.win(WindowKey::Main).map_or_else(|| self.saved_pos(WindowKey::Main), |w| w.pos);
+        let (x, y) = self.win(WinSlot::Main).map_or_else(|| self.saved_pos(WinSlot::Main), |w| w.pos);
         monitors.iter().find(|m| x >= m.x && x < m.x + m.w && y >= m.y && y < m.y + m.h).or(monitors.first()).copied()
     }
 
@@ -299,7 +306,7 @@ impl App {
     fn update_bar_area(&mut self) -> bool {
         // The strip as reserved, not where the window is: the system may
         // move the bar out of its own strip when the work area shrinks.
-        let strip = self.win(WindowKey::Main).filter(|w| w.role == WindowRole::Bar && w.visible).and_then(|w| w.strip).map(|s| s.area());
+        let strip = self.win(WinSlot::Main).filter(|w| w.role == WindowRole::Bar && w.visible).and_then(|w| w.strip).map(|s| s.area());
         let under = self.model.settings().bar_under_side_panels;
         let mut area = self.monitor.map(|m| bar::span(m, &self.platform.work_areas(), strip, under));
         // A Wayland compositor gives the bar its width itself.
@@ -318,7 +325,7 @@ impl App {
         let monitors = Self::monitors(el);
         self.monitor = self.screen_of_main(&monitors);
         self.update_bar_area();
-        for k in WindowKey::ALL {
+        for k in WinSlot::ALL {
             if !self.create_window(el, k, &monitors) {
                 el.exit();
                 return;
@@ -326,14 +333,14 @@ impl App {
         }
         self.build_cursors(el);
         self.attach_docked();
-        self.apply_layout(WindowKey::Main);
+        self.apply_layout(WinSlot::Main);
         if self.start_minimized {
             self.model.exec(Command::Minimize);
         }
     }
 
     /// Makes the window for `k`, hidden; false if the system cannot.
-    fn create_window(&mut self, el: &ActiveEventLoop, k: WindowKey, monitors: &[Screen]) -> bool {
+    fn create_window(&mut self, el: &ActiveEventLoop, k: WinSlot, monitors: &[Screen]) -> bool {
         let scale = self.scale(k);
         let (w, h) = self.logical_size(k);
         let mut pos = self.saved_pos(k);
@@ -347,13 +354,16 @@ impl App {
                 pos = (monitors[0].x + 100, monitors[0].y + 100 + scale.px(k.index() as i32 * 116));
             }
         }
-        if wayland && k != WindowKey::Main {
+        if wayland && k != WinSlot::Main {
             pos = self.near_main(k, pos, monitors);
         }
         let role = self.role(k);
-        let own = k == WindowKey::Library && self.model.settings().ml_max;
+        let own = k == WinSlot::Library && self.model.settings().ml_max;
+        // A visualizer's window is the GPU's to draw on: a window of the
+        // system's own, also under Wayland.
+        let scene = self.is_scene(k);
         let mut attrs = platform::attributes(role)
-            .with_title(crate::bind::title(k))
+            .with_title(crate::bind::title(&self.model, k))
             .with_inner_size(platform::size(scale.px(w), scale.px(h)))
             .with_position(platform::position(pos.0, pos.1))
             .with_visible(false)
@@ -366,13 +376,13 @@ impl App {
         }
         // Under Wayland only the main window is a window; its picture
         // carries its shape, so it has see-through pixels.
-        let made = if wayland && k != WindowKey::Main && !own {
+        let made = if wayland && k != WinSlot::Main && !own && !scene {
             self.platform.child(pos, true).ok_or_else(|| "no main window to place it against".to_string())
         } else if let (true, Some(edge)) = (wayland, bar::edge(&self.model).filter(|_| role == WindowRole::Bar)) {
             // The bar is a layer of the desktop. A window of winit's is
             // still made for the connection, and never shown.
             if !self.platform.joined() {
-                let attrs = platform::attributes(WindowRole::Main).with_title(crate::bind::title(k)).with_visible(false);
+                let attrs = platform::attributes(WindowRole::Main).with_title(crate::bind::title(&self.model, k)).with_visible(false);
                 match el.create_window(attrs) {
                     Ok(w) => drop(self.platform.surface(&Arc::new(w), pos)),
                     Err(e) => log::error!("cannot create window: {e}"),
@@ -380,13 +390,17 @@ impl App {
             }
             self.platform.bar(edge, pos, (scale.px(w), scale.px(h))).ok_or_else(|| "the compositor makes no bar".to_string())
         } else {
-            el.create_window(attrs.with_transparent(wayland)).map_err(|e| e.to_string()).and_then(|w| {
+            el.create_window(attrs.with_transparent(wayland && !scene)).map_err(|e| e.to_string()).and_then(|w| {
                 let w = Arc::new(w);
                 w.set_cursor(CursorIcon::Default);
                 // The window made through the platform is the main one: under
                 // Wayland the one the others are parts of. The library's own
-                // is not it.
-                let surface = if own { Surface::soft(&w)? } else { self.platform.surface(&w, pos)? };
+                // is not it, nor a visualizer's.
+                let surface = match (own, scene) {
+                    (_, true) => Surface::Gpu,
+                    (true, false) => Surface::soft(&w)?,
+                    (false, false) => self.platform.surface(&w, pos)?,
+                };
                 Ok((Win::Top(w.clone()), surface))
             })
         };
@@ -414,6 +428,9 @@ impl App {
             refused: None,
         });
         self.store_pos(k, pos);
+        if k.comes_and_goes() {
+            self.skins[k.index()].title = Some(crate::bind::title(&self.model, k));
+        }
         true
     }
 
@@ -421,22 +438,22 @@ impl App {
     /// parts of the main window: one kept more than half a screen away from
     /// it, as an X11 session or a stray drag may leave it, goes back against
     /// it, since off the screen nothing could bring it back.
-    fn near_main(&self, k: WindowKey, pos: (i32, i32), monitors: &[Screen]) -> (i32, i32) {
-        let main = self.saved_pos(WindowKey::Main);
+    fn near_main(&self, k: WinSlot, pos: (i32, i32), monitors: &[Screen]) -> (i32, i32) {
+        let main = self.saved_pos(WinSlot::Main);
         let screen = monitors.first().map_or((1920, 1080), |m| (m.w, m.h));
         if (pos.0 - main.0).abs() <= screen.0 / 2 && (pos.1 - main.1).abs() <= screen.1 / 2 {
             return pos;
         }
-        let px = |k: WindowKey| {
+        let px = |k: WinSlot| {
             let (w, h) = self.logical_size(k);
             (self.scale(k).px(w), self.scale(k).px(h))
         };
-        let (mw, mh) = px(WindowKey::Main);
+        let (mw, mh) = px(WinSlot::Main);
         let pos = match k {
-            WindowKey::Eq => (main.0, main.1 + mh),
+            WinSlot::Eq => (main.0, main.1 + mh),
             // Under the equalizer, where it is shown.
-            WindowKey::Playlist => match self.win(WindowKey::Eq).filter(|_| self.wanted_visible(WindowKey::Eq)) {
-                Some(eq) => (eq.pos.0, eq.pos.1 + px(WindowKey::Eq).1),
+            WinSlot::Playlist => match self.win(WinSlot::Eq).filter(|_| self.wanted_visible(WinSlot::Eq)) {
+                Some(eq) => (eq.pos.0, eq.pos.1 + px(WinSlot::Eq).1),
                 None => (main.0, main.1 + mh),
             },
             _ => (main.0 + mw, main.1),
@@ -449,12 +466,12 @@ impl App {
     /// the main window for the windows tied to it, only the main window:
     /// a minimized owned window would stay behind as a stub on the desktop.
     fn set_minimized(&mut self, on: bool) {
-        let main = self.win(WindowKey::Main).filter(|w| w.role == WindowRole::Main).and_then(|w| w.window.top().cloned());
+        let main = self.win(WinSlot::Main).filter(|w| w.role == WindowRole::Main).and_then(|w| w.window.top().cloned());
         if let (true, Some(main)) = (platform::MINIMIZE_HIDES_COMPANIONS, main) {
             // One Dock tile: the main window goes there, its companions hide.
             main.set_minimized(on);
             if on {
-                for k in WindowKey::ALL.into_iter().filter(|&k| k != WindowKey::Main) {
+                for k in WinSlot::every().filter(|&k| k != WinSlot::Main) {
                     if let Some(w) = self.win_mut(k).filter(|w| w.visible) {
                         if let Some(top) = w.window.top() {
                             top.set_visible(false);
@@ -468,9 +485,9 @@ impl App {
             }
             return;
         }
-        let owned = platform::OWNED_FOLLOW_OWNER && self.win(WindowKey::Main).is_some_and(|w| w.role == WindowRole::Main);
-        for k in WindowKey::ALL {
-            if owned && k != WindowKey::Main {
+        let owned = platform::OWNED_FOLLOW_OWNER && self.win(WinSlot::Main).is_some_and(|w| w.role == WindowRole::Main);
+        for k in WinSlot::every() {
+            if owned && k != WinSlot::Main {
                 continue;
             }
             if let Some(w) = self.win(k).filter(|w| w.visible).and_then(|w| w.window.top()) {
@@ -496,8 +513,8 @@ impl App {
     /// that the window manager brings all three up together. A bar is a
     /// panel of the desktop, and nothing is tied to it.
     fn attach_docked(&self) {
-        let owner = self.win(WindowKey::Main).filter(|w| w.role == WindowRole::Main).and_then(|w| w.window.top()).map(|w| &**w);
-        for k in [WindowKey::Eq, WindowKey::Playlist, WindowKey::Library] {
+        let owner = self.win(WinSlot::Main).filter(|w| w.role == WindowRole::Main).and_then(|w| w.window.top()).map(|w| &**w);
+        for k in [WinSlot::Eq, WinSlot::Playlist, WinSlot::Library] {
             if let Some(w) = self.win(k).filter(|w| w.role == WindowRole::Docked).and_then(|w| w.window.top()) {
                 if let Err(e) = self.platform.attach(w, owner) {
                     log::warn!("cannot tie {k:?} to the main window: {e}");
@@ -513,17 +530,22 @@ impl App {
         let monitors = Self::monitors(el);
         self.monitor = self.screen_of_main(&monitors);
         self.update_bar_area();
-        let left_bar = self.win(WindowKey::Main).is_some_and(|w| w.role == WindowRole::Bar) && bar::edge(&self.model).is_none();
+        let left_bar = self.win(WinSlot::Main).is_some_and(|w| w.role == WindowRole::Bar) && bar::edge(&self.model).is_none();
         // Under Wayland the other windows are parts of the main window or
         // the bar: they go first, and come again with the new one.
-        if self.platform.on_wayland() && self.win(WindowKey::Main).is_some_and(|w| w.role != self.role(WindowKey::Main)) {
+        if self.platform.on_wayland() && self.win(WinSlot::Main).is_some_and(|w| w.role != self.role(WinSlot::Main)) {
             self.popups.clear();
             self.tip = None;
-            for k in WindowKey::ALL.into_iter().rev() {
+            for k in WinSlot::every().rev() {
                 self.wins[k.index()] = None;
             }
         }
-        for k in WindowKey::ALL {
+        for k in WinSlot::every() {
+            // A plug-in window, or one of the skin's own, is there while it is open.
+            if k.comes_and_goes() && !crate::bind::shown(&self.model, k) {
+                self.wins[k.index()] = None;
+                continue;
+            }
             if self.win(k).is_none_or(|w| w.role != self.role(k)) {
                 if let Some(bar) = self.win(k).and_then(|w| w.window.top().filter(|_| w.role == WindowRole::Bar)) {
                     self.platform.release(bar);
@@ -536,9 +558,10 @@ impl App {
             }
         }
         self.attach_docked();
+        self.follow_visualizer();
         if left_bar {
-            self.off_bar = [false; 4];
-            for k in [WindowKey::Eq, WindowKey::Playlist, WindowKey::Library] {
+            self.off_bar = [false; WinSlot::COUNT];
+            for k in [WinSlot::Eq, WinSlot::Playlist, WinSlot::Library] {
                 let pos = self.saved_pos(k);
                 if let Some(w) = self.win_mut(k) {
                     w.pos = pos;
@@ -551,10 +574,9 @@ impl App {
     /// The shown windows' rectangles, of those that dock: a maximized
     /// library, or one coming back from it, takes no part in docking.
     fn docking_rects(&self, maxed: bool) -> Vec<Option<Rect>> {
-        let docking = |k: WindowKey| k != WindowKey::Library || (!maxed && !self.library_maxed);
-        WindowKey::ALL
-            .iter()
-            .map(|&k| {
+        let docking = |k: WinSlot| k != WinSlot::Library || (!maxed && !self.library_maxed);
+        WinSlot::every()
+            .map(|k| {
                 let w = self.win(k).filter(|w| w.visible && docking(k))?;
                 Some((w.pos.0, w.pos.1, w.shown.px(w.size.0), w.shown.px(w.size.1)))
             })
@@ -567,7 +589,7 @@ impl App {
         let was = std::mem::replace(&mut self.library_maxed, maxed.is_some());
         match maxed {
             Some(a) => (a.x, a.y),
-            None if was => self.saved_pos(WindowKey::Library),
+            None if was => self.saved_pos(WinSlot::Library),
             None => planned,
         }
     }
@@ -588,9 +610,9 @@ impl App {
             }
             return;
         }
-        let (x, y) = self.saved_pos(WindowKey::Library);
-        let (w, h) = crate::bind::stored_size(&self.model, WindowKey::Library);
-        let scale = self.scale(WindowKey::Library);
+        let (x, y) = self.saved_pos(WinSlot::Library);
+        let (w, h) = crate::bind::stored_size(&self.model, WinSlot::Library);
+        let scale = self.scale(WinSlot::Library);
         let monitors: Vec<Screen> = self.screens().into_iter().map(|(m, _)| m).collect();
         let area =
             self.model.settings().ml_max.then(|| library_area(&monitors, &self.platform.work_areas(), (x, y, scale.px(w), scale.px(h))));
@@ -599,9 +621,9 @@ impl App {
 
     /// Applies sizes, scale and visibility; keeps docked windows attached
     /// when windows change size; `anchor` stays where it is.
-    fn apply_layout(&mut self, anchor: WindowKey) {
+    fn apply_layout(&mut self, anchor: WinSlot) {
         self.update_library_area();
-        let maxed = crate::bind::maximized_area(&self.model, WindowKey::Library);
+        let maxed = crate::bind::maximized_area(&self.model, WinSlot::Library);
         let old = self.docking_rects(maxed.is_some());
         log::debug!(target: "moves", "layout {anchor:?}: windows at {old:?}");
         let bar = bar::edge(&self.model).zip(self.model.screen);
@@ -612,15 +634,15 @@ impl App {
             // still goes past the bottom moves up.
             // Only when the scale changes: a drag that resizes a window
             // must not slide the others.
-            let rescaled = WindowKey::ALL.iter().any(|&k| self.win(k).is_some_and(|w| w.visible && w.shown != self.scale(k)));
+            let rescaled = WinSlot::every().any(|k| self.win(k).is_some_and(|w| w.visible && w.shown != self.scale(k)));
             let inside = |app: &Self, plan: &mut Plan, up: bool| {
                 if rescaled {
-                    keep_inside(&old, &plan.sizes, &mut plan.pos, up, |p| app.usable_area_at(WindowKey::Main, p));
+                    keep_inside(&old, &plan.sizes, &mut plan.pos, up, |p| app.usable_area_at(WinSlot::Main, p));
                 }
             };
             inside(self, &mut plan, false);
             let mut cut = false;
-            for k in [WindowKey::Playlist, WindowKey::Library] {
+            for k in [WinSlot::Playlist, WinSlot::Library] {
                 cut |= self.keep_grip_on_screen(k, old[k.index()], plan.pos[k.index()]);
             }
             if cut {
@@ -630,9 +652,9 @@ impl App {
         }
         let Plan { sizes, pos: mut new_pos } = plan;
         log::debug!(target: "moves", "layout {anchor:?}: to {new_pos:?}, sizes {sizes:?}");
-        new_pos[WindowKey::Library.index()] = self.library_place(maxed, new_pos[WindowKey::Library.index()]);
+        new_pos[WinSlot::Library.index()] = self.library_place(maxed, new_pos[WinSlot::Library.index()]);
         let wayland = self.platform.on_wayland();
-        for (i, &k) in WindowKey::ALL.iter().enumerate() {
+        for (i, k) in WinSlot::every().enumerate() {
             let visible = self.wanted_visible(k);
             let (lw, lh) = self.logical_size(k);
             let pos = new_pos[i];
@@ -640,7 +662,7 @@ impl App {
             if let Some(w) = self.win_mut(k) {
                 let size = (scale.px(lw), scale.px(lh));
                 // The compositor sizes the library it maximized.
-                let own = wayland && k == WindowKey::Library && w.role == WindowRole::Main;
+                let own = wayland && k == WinSlot::Library && w.role == WindowRole::Main;
                 if let Some(top) = w.window.top().filter(|_| !own) {
                     // winit holds a window that cannot be resized by the
                     // user to its first size under Wayland, as its least
@@ -668,7 +690,11 @@ impl App {
                 }
                 w.window.request_redraw();
             }
-            self.store_pos(k, pos);
+            // A window not made has no place to keep: a skin's own one
+            // keeps where it was last, or opens beside the main window.
+            if self.win(k).is_some() {
+                self.store_pos(k, pos);
+            }
         }
         if let Some((edge, screen)) = bar {
             self.reserve_bar_strip(edge, screen, sizes[0].1);
@@ -678,10 +704,9 @@ impl App {
 
     /// The windows' sizes in screen pixels and their top-left corners for
     /// the sizes and scale in the settings now.
-    fn plan(&self, old: &[Option<Rect>], anchor: WindowKey, bar: Option<(BarEdge, Screen)>) -> Plan {
-        let sizes: Vec<(i32, i32)> = WindowKey::ALL
-            .iter()
-            .map(|&k| {
+    fn plan(&self, old: &[Option<Rect>], anchor: WinSlot, bar: Option<(BarEdge, Screen)>) -> Plan {
+        let sizes: Vec<(i32, i32)> = WinSlot::every()
+            .map(|k| {
                 let (lw, lh) = self.logical_size(k);
                 (self.scale(k).px(lw), self.scale(k).px(lh))
             })
@@ -690,22 +715,22 @@ impl App {
             Some((edge, screen)) => {
                 // The library, and a window the user moved off the bar,
                 // stays where the user has it.
-                let off_bar = |k: WindowKey| k == WindowKey::Library || self.off_bar[k.index()];
-                let pl_by_bar = self.wanted_visible(WindowKey::Playlist) && !off_bar(WindowKey::Playlist);
+                let off_bar = |k: WinSlot| k == WinSlot::Library || k.comes_and_goes() || self.off_bar[k.index()];
+                let pl_by_bar = self.wanted_visible(WinSlot::Playlist) && !off_bar(WinSlot::Playlist);
                 let by_bar = bar::places(edge, screen, [sizes[0], sizes[1], sizes[2]], pl_by_bar);
-                let user = |k: WindowKey| self.win(k).map_or_else(|| self.saved_pos(k), |w| w.pos);
-                WindowKey::ALL.iter().map(|&k| if off_bar(k) { user(k) } else { by_bar[k.index()] }).collect()
+                let user = |k: WinSlot| self.win(k).map_or_else(|| self.saved_pos(k), |w| w.pos);
+                WinSlot::every().map(|k| if off_bar(k) { user(k) } else { by_bar[k.index()] }).collect()
             }
             None => {
                 // Without a bar all windows have one scale: the equalizer's.
-                let (scale, shown) = (self.scale(WindowKey::Eq), self.win(WindowKey::Eq).map_or(Scale::ONE, |w| w.shown));
+                let (scale, shown) = (self.scale(WinSlot::Eq), self.win(WinSlot::Eq).map_or(Scale::ONE, |w| w.shown));
                 let moved = follow_docked(old, &sizes, anchor.index(), |d| scale.px(shown.skin(d)));
                 // Under Wayland the main window is where the compositor has
                 // it, so the others move instead of it.
-                let main = self.win(WindowKey::Main).filter(|w| w.visible && self.platform.on_wayland());
+                let main = self.win(WinSlot::Main).filter(|w| w.visible && self.platform.on_wayland());
                 let back = main.map_or((0, 0), |w| (w.pos.0 - moved[0].0, w.pos.1 - moved[0].1));
                 let place = |w: &SkinWindow, p: (i32, i32)| if w.visible { (p.0 + back.0, p.1 + back.1) } else { w.pos };
-                WindowKey::ALL.iter().zip(&moved).map(|(&k, &p)| self.win(k).map_or((0, 0), |w| place(w, p))).collect()
+                WinSlot::every().zip(&moved).map(|(k, &p)| self.win(k).map_or((0, 0), |w| place(w, p))).collect()
             }
         };
         Plan { sizes, pos: new_pos }
@@ -719,7 +744,7 @@ impl App {
     /// screen's edges only where the screen is known (COSMIC), and the
     /// library goes along only there. A maximized library is left so.
     fn arrange_windows(&mut self, corner: Corner) {
-        let Some(main_pos) = self.win(WindowKey::Main).map(|w| w.pos) else { return };
+        let Some(main_pos) = self.win(WinSlot::Main).map(|w| w.pos) else { return };
         let wayland = self.platform.on_wayland();
         let area = if wayland {
             let inside = |m: &&Screen| main_pos.0 >= m.x && main_pos.0 < m.x + m.w && main_pos.1 >= m.y && main_pos.1 < m.y + m.h;
@@ -730,10 +755,10 @@ impl App {
         if area.is_none() && !wayland {
             return;
         }
-        let shown = |k: WindowKey| self.wanted_visible(k).then(|| self.logical_size(k));
-        let sized = |k: WindowKey, height_known: bool| -> Option<Sized> {
+        let shown = |k: WinSlot| self.wanted_visible(k).then(|| self.logical_size(k));
+        let sized = |k: WinSlot, height_known: bool| -> Option<Sized> {
             self.wanted_visible(k).then_some(())?;
-            let mode = self.model.skin.layout.window(k)?.mode(crate::bind::view(&self.model, k));
+            let mode = self.model.slot_def(k)?.mode(crate::bind::view(&self.model, k));
             let now = crate::bind::stored_size(&self.model, k);
             let height = if height_known { mode.height } else { Dim::Fixed(now.1) };
             Some(Sized { width: mode.width, height, now })
@@ -744,17 +769,17 @@ impl App {
         let library_free = if wayland {
             area.is_some() && !self.model.settings().ml_max
         } else {
-            crate::bind::maximized_area(&self.model, WindowKey::Library).is_none()
+            crate::bind::maximized_area(&self.model, WinSlot::Library).is_none()
         };
         let windows = Windows {
-            main: self.logical_size(WindowKey::Main),
+            main: self.logical_size(WinSlot::Main),
             main_at: wayland.then_some(main_pos),
-            eq: shown(WindowKey::Eq),
-            playlist: sized(WindowKey::Playlist, area.is_some()),
-            library: if library_free { sized(WindowKey::Library, true) } else { None },
+            eq: shown(WinSlot::Eq),
+            playlist: sized(WinSlot::Playlist, area.is_some()),
+            library: if library_free { sized(WinSlot::Library, true) } else { None },
         };
         let placed =
-            arrange(corner, area.unwrap_or(Screen { x: main_pos.0, y: main_pos.1, w: 0, h: 0 }), &windows, self.scale(WindowKey::Main));
+            arrange(corner, area.unwrap_or(Screen { x: main_pos.0, y: main_pos.1, w: 0, h: 0 }), &windows, self.scale(WinSlot::Main));
         log::debug!(target: "moves", "arrange {corner:?} in {area:?}: {windows:?} -> {placed:?}");
         let s = self.model.settings_mut();
         if let Some((_, size)) = placed.playlist {
@@ -763,13 +788,10 @@ impl App {
         if let Some((_, size)) = placed.library {
             (s.ml_width, s.ml_height) = size;
         }
-        let main = (!wayland).then_some((WindowKey::Main, placed.main));
-        let rest = [
-            (WindowKey::Eq, placed.eq),
-            (WindowKey::Playlist, placed.playlist.map(|p| p.0)),
-            (WindowKey::Library, placed.library.map(|l| l.0)),
-        ];
-        let moves: Vec<(WindowKey, (i32, i32))> = main.into_iter().chain(rest.into_iter().filter_map(|(k, p)| Some((k, p?)))).collect();
+        let main = (!wayland).then_some((WinSlot::Main, placed.main));
+        let rest =
+            [(WinSlot::Eq, placed.eq), (WinSlot::Playlist, placed.playlist.map(|p| p.0)), (WinSlot::Library, placed.library.map(|l| l.0))];
+        let moves: Vec<(WinSlot, (i32, i32))> = main.into_iter().chain(rest.into_iter().filter_map(|(k, p)| Some((k, p?)))).collect();
         // The layout learns the new places, then sizes the windows; only
         // then do they move: a window manager keeps a window inside the
         // screen, so one moved down while still at its old, taller size
@@ -780,7 +802,7 @@ impl App {
             }
             self.store_pos(k, p);
         }
-        self.apply_layout(WindowKey::Main);
+        self.apply_layout(WinSlot::Main);
         for &(k, _) in &moves {
             if let Some(w) = self.win(k) {
                 w.window.move_to(w.pos);
@@ -795,10 +817,12 @@ impl App {
     /// manager moves a window that grows over a panel. The width goes back
     /// a step at a time; the bottom stops right at the edge. True if the
     /// stored size changed.
-    fn keep_grip_on_screen(&mut self, key: WindowKey, old: Option<Rect>, pos: (i32, i32)) -> bool {
+    fn keep_grip_on_screen(&mut self, key: WinSlot, old: Option<Rect>, pos: (i32, i32)) -> bool {
         let Some(old) = old.filter(|_| crate::bind::maximized_area(&self.model, key).is_none()) else { return false };
         // The monitor it was on: the new place may be off every screen.
-        let (Some(def), Some(area)) = (self.model.skin.layout.window(key), self.usable_area_at(key, (old.0, old.1))) else { return false };
+        let (Some(def), Some(area)) = (self.model.slot_def(key), self.usable_area_at(key, (old.0, old.1))) else {
+            return false;
+        };
         let scale = self.scale(key);
         let stored = crate::bind::stored_size(&self.model, key);
         let fitted = (
@@ -810,7 +834,7 @@ impl App {
         }
         let s = self.model.settings_mut();
         match key {
-            WindowKey::Playlist => (s.pe_width, s.pe_height) = fitted,
+            WinSlot::Playlist => (s.pe_width, s.pe_height) = fitted,
             _ => (s.ml_width, s.ml_height) = fitted,
         }
         true
@@ -818,7 +842,7 @@ impl App {
 
     /// The usable area of the monitor that `pos`, the top-left corner of
     /// `key`'s window, is on: the monitor less the panels.
-    fn usable_area_at(&self, key: WindowKey, pos: (i32, i32)) -> Option<Screen> {
+    fn usable_area_at(&self, key: WinSlot, pos: (i32, i32)) -> Option<Screen> {
         let top = self.win(key)?.window.top()?;
         let monitors: Vec<Screen> = top.available_monitors().map(|m| platform::monitor(&m)).collect();
         let monitor = monitors.into_iter().find(|m| pos.0 >= m.x && pos.0 < m.x + m.w && pos.1 >= m.y && pos.1 < m.y + m.h)?;
@@ -828,7 +852,7 @@ impl App {
     /// Tells the window manager to keep other windows out of the bar's strip.
     fn reserve_bar_strip(&mut self, edge: BarEdge, screen: Screen, bar_h: i32) {
         let strip = bar::Strip { edge, screen, height: bar_h };
-        let Some(w) = self.wins[WindowKey::Main.index()].as_mut() else { return };
+        let Some(w) = self.wins[WinSlot::Main.index()].as_mut() else { return };
         if w.strip == Some(strip) {
             return;
         }
@@ -848,9 +872,9 @@ impl App {
 
     /// Applies the window shapes of the modes on screen.
     fn update_shapes(&mut self) {
-        for k in WindowKey::ALL {
+        for k in WinSlot::every() {
             let scale = self.scale(k);
-            let def = self.model.skin.layout.window(k);
+            let def = self.model.slot_def(k);
             let shape = def.and_then(|d| d.mode(crate::bind::view(&self.model, k)).shape.as_ref());
             let Some(w) = self.wins[k.index()].as_mut() else { continue };
             let size = (scale.px(w.size.0), scale.px(w.size.1));
@@ -860,7 +884,7 @@ impl App {
             }
             w.shape_sig = Some(sig);
             let mode = def.map(|d| d.mode(crate::bind::view(&self.model, k)));
-            let mask = shape.zip(mode).and_then(|(s, mode)| shape_mask(&self.model, mode, s, w.size, scale));
+            let mask = shape.zip(mode).and_then(|(s, mode)| shape_mask(&self.model, k, mode, s, w.size, scale));
             if let Some(Err(e)) = w.window.top().map(|top| self.platform.set_shape(top, mask.as_ref(), size)) {
                 log::debug!("shape: {e}");
             }
@@ -868,10 +892,10 @@ impl App {
         }
     }
 
-    fn render(&mut self, k: WindowKey) {
+    fn render(&mut self, k: WinSlot) {
         let i = k.index();
         let layout = self.scale(k);
-        if self.aside.contains(&k) || (self.covered && matches!(k, WindowKey::Eq | WindowKey::Playlist)) {
+        if self.aside.contains(&k) || (self.covered && matches!(k, WinSlot::Eq | WinSlot::Playlist)) {
             return;
         }
         let Some(w) = self.wins[i].as_mut() else { return };
@@ -882,22 +906,77 @@ impl App {
         // screen's pixels per unit (2 on a Retina Mac, else 1).
         let scale = layout.on_screen(if platform::DESKTOP_IN_POINTS { w.window.scale_factor() } else { 1.0 });
         let (lw, lh) = w.size;
+        let skin = self.model.skin_of(k.def());
         // Vector skins are drawn at screen size, classic ones at x1 and scaled.
-        let drawn = if self.model.skin.vector { scale } else { Scale::ONE };
+        let drawn = if skin.vector { scale } else { Scale::ONE };
+        let fonts = match std::ptr::eq(skin, &self.model.skin) {
+            true => &mut self.fonts,
+            false => self.builtin_fonts.get_or_insert_with(|| Fonts::for_skin(skin)),
+        };
         let (fw, fh) = (drawn.px(lw), drawn.px(lh));
         if w.frame.w != fw || w.frame.h != fh {
             w.frame = Bitmap::new(fw, fh, 0);
         }
         let active = w.focused;
-        self.skins[k.index()].draw(&self.model, &mut self.fonts, &mut Canvas::new(&mut w.frame, drawn), active);
+        self.skins[k.index()].draw(&self.model, fonts, &mut Canvas::new(&mut w.frame, drawn), active);
         let factor = if platform::DESKTOP_IN_POINTS { w.window.scale_factor() } else { 1.0 };
         let (pw, ph) = surface_size(layout, (lw, lh), factor);
         let frame = &w.frame;
+        // A visualizer's frame goes to the GPU, which puts the scene in it.
+        let content = (self.visualizer.slot() == Some(k)).then(|| self.skins[i].content_rect(&self.model)).flatten();
+        if self.visualizer.present(k, frame, scale, (pw, ph), (lw, lh), content) {
+            return;
+        }
         w.surface.present((pw as i32, ph as i32), |buf| scale.present(frame, buf, pw as usize, ph as usize));
     }
 
+    /// Whether `k` is the visualizer's window.
+    fn is_scene(&self, k: WinSlot) -> bool {
+        k.plugin_index().is_some_and(|n| self.model.scene_window().is_some_and(|(open, _)| open == n))
+    }
+
+    /// The visualizer draws in the window made for it, and stops when the
+    /// window goes.
+    fn follow_visualizer(&mut self) {
+        let wins = &self.wins;
+        self.visualizer.follow(&mut self.model, |k| wins[k.index()].as_ref().and_then(|w| w.window.top().cloned()));
+    }
+
+    /// After the visualizer's scene took the whole screen or gave it back:
+    /// a shaped frame's shape is off in full screen, and on again after.
+    fn scene_full_changed(&mut self, was: bool) {
+        let (Some(k), full) = (self.visualizer.slot(), self.visualizer.full()) else { return };
+        if full == was {
+            return;
+        }
+        let Some(w) = self.wins[k.index()].as_mut() else { return };
+        w.shape_sig = None;
+        if full {
+            // No mask is the whole window; under X11 a rectangle as big as any screen.
+            let whole = (i16::MAX as i32, i16::MAX as i32);
+            if let Some(Err(e)) = w.window.top().map(|top| self.platform.set_shape(top, None, whole)) {
+                log::debug!("shape: {e}");
+            }
+        } else {
+            // Back to the skin's size, which the window manager may not
+            // give back by itself.
+            self.apply_layout(WinSlot::Main);
+            self.update_shapes();
+            self.render(k);
+        }
+    }
+
+    /// Draws the plug-in windows on screen again.
+    fn render_plugin_windows(&mut self) {
+        for k in WinSlot::every().filter(|k| k.is_plugin()) {
+            if self.win(k).is_some_and(|w| w.visible) {
+                self.render(k);
+            }
+        }
+    }
+
     fn redraw_all(&mut self) {
-        for k in WindowKey::ALL {
+        for k in WinSlot::every() {
             self.render(k);
         }
         for i in 0..self.popups.len() {
@@ -907,7 +986,7 @@ impl App {
 
     // --- pop-up menus ---------------------------------------------------------
 
-    fn cursor_screen(&self, k: WindowKey) -> (i32, i32) {
+    fn cursor_screen(&self, k: WinSlot) -> (i32, i32) {
         if let Some(at) = self.platform.pointer() {
             return at;
         }
@@ -926,7 +1005,7 @@ impl App {
         let (w, h) = layout.screen();
         // Under Wayland a bar is where Popamp put it, on the monitor it
         // spans: its menus open above it at the bottom, as elsewhere.
-        let bar = self.win(WindowKey::Main).is_some_and(|w| w.role == WindowRole::Bar);
+        let bar = self.win(WinSlot::Main).is_some_and(|w| w.role == WindowRole::Bar);
         let main_monitor =
             if self.platform.on_wayland() && bar { self.monitor } else { self.main_monitor().map(|m| platform::monitor(&m)) };
         let monitor = menu_screen(platform::DESKTOP_IN_POINTS, &screens, at, main_monitor);
@@ -965,7 +1044,7 @@ impl App {
     /// The monitor the main window is on, where the system tells.
     fn main_monitor(&self) -> Option<winit::monitor::MonitorHandle> {
         // Under Wayland a monitor is known, but not where the window is on it.
-        let main = self.win(WindowKey::Main).filter(|_| !self.platform.on_wayland())?;
+        let main = self.win(WinSlot::Main).filter(|_| !self.platform.on_wayland())?;
         main.window.top()?.current_monitor()
     }
 
@@ -979,25 +1058,6 @@ impl App {
 
     /// Opens the dialog `kind`, or raises it
     /// when it is already open.
-    /// One visualizer at a time: opening another replaces it.
-    #[cfg(feature = "visualizers")]
-    fn open_visualizer(&mut self, el: &ActiveEventLoop, id: &str) {
-        self.close_visualizer();
-        let Some(plugin) = self.model.visual_plugin(id) else { return };
-        let (shared, events) = (self.model.engine.shared().clone(), self.model.events().clone());
-        match crate::visualizer::VisualizerWindow::open(el, &plugin, shared, events) {
-            Ok(v) => self.visualizer = Some(v),
-            Err(why) => self.model.on_plugin_stopped(id, &why),
-        }
-    }
-
-    #[cfg(feature = "visualizers")]
-    fn close_visualizer(&mut self) {
-        if let Some(v) = self.visualizer.take() {
-            v.close();
-        }
-    }
-
     fn open_panel(&mut self, el: &ActiveEventLoop, kind: PanelKind) {
         if let Some(i) = self.panels.iter().position(|p| p.panel.kind() == kind.window()) {
             // File info opened again is about the track it is opened on now.
@@ -1061,7 +1121,7 @@ impl App {
     /// X11). Not the skin's window size: a player made bigger keeps
     /// dialogs of the usual size.
     fn dialog_pct(&self) -> i32 {
-        let factor = self.win(WindowKey::Main).and_then(|w| w.window.top()).map_or(1.0, |w| w.scale_factor());
+        let factor = self.win(WinSlot::Main).and_then(|w| w.window.top()).map_or(1.0, |w| w.scale_factor());
         ((factor * 100.0).round() as i32).max(100)
     }
 
@@ -1161,13 +1221,13 @@ impl App {
     }
 
     /// Shows the skin cursor for the control under the mouse in window `k`.
-    fn update_cursor(&mut self, k: WindowKey) {
-        if k == WindowKey::Library && self.model.library.carrying() {
+    fn update_cursor(&mut self, k: WinSlot) {
+        if k == WinSlot::Library && self.model.library.carrying() {
             self.show_carry_cursor();
             return;
         }
         let input = self.input(k, false, false);
-        if k == WindowKey::Library && self.show_resize_cursor((input.x, input.y)) {
+        if k == WinSlot::Library && self.show_resize_cursor((input.x, input.y)) {
             return;
         }
         let kind = self.skins[k.index()].cursor(&self.model, input.x, input.y);
@@ -1198,7 +1258,7 @@ impl App {
     fn show_carry_cursor(&mut self) {
         let into = self.playlist_row_under_mouse().is_some() || self.model.library.dropping();
         let icon = if into { CursorIcon::Copy } else { CursorIcon::NoDrop };
-        let Some(w) = self.wins[WindowKey::Library.index()].as_mut() else { return };
+        let Some(w) = self.wins[WinSlot::Library.index()].as_mut() else { return };
         let Some(top) = w.window.top() else { return };
         if w.pointer != Some(Pointer::System(icon)) {
             w.pointer = Some(Pointer::System(icon));
@@ -1209,7 +1269,7 @@ impl App {
     /// Over a border of the library that drags, the cursor shows it; true
     /// when it does.
     fn show_resize_cursor(&mut self, input: (i32, i32)) -> bool {
-        let k = WindowKey::Library;
+        let k = WinSlot::Library;
         let icon = match self.skins[k.index()].library_resizes(&self.model, input.0, input.1) {
             Some(crate::library::Resize::Across) => CursorIcon::EwResize,
             Some(crate::library::Resize::Down) => CursorIcon::NsResize,
@@ -1225,8 +1285,8 @@ impl App {
     }
 
     /// Starts the tooltip timer when the mouse rests on a new control.
-    fn hover_tooltip(&mut self, k: WindowKey, x: i32, y: i32) {
-        if k != WindowKey::Main || self.capture.is_some() {
+    fn hover_tooltip(&mut self, k: WinSlot, x: i32, y: i32) {
+        if k != WinSlot::Main || self.capture.is_some() {
             self.tip = None;
             return;
         }
@@ -1254,7 +1314,7 @@ impl App {
         let text = tip.text.clone();
         let pct = self.dialog_pct();
         let frame = menu::tooltip(&text, &mut self.fonts.list, pct);
-        let (x, y) = self.cursor_screen(WindowKey::Main);
+        let (x, y) = self.cursor_screen(WinSlot::Main);
         let attrs = platform::attributes(WindowRole::Tooltip)
             .with_title(text)
             .with_inner_size(platform::drawn_size(frame.w, frame.h, pct))
@@ -1345,20 +1405,20 @@ impl App {
 
     // --- docking & moving -------------------------------------------------------
 
-    fn rect(&self, k: WindowKey) -> Option<(i32, i32, i32, i32)> {
+    fn rect(&self, k: WinSlot) -> Option<(i32, i32, i32, i32)> {
         let w = self.win(k)?;
-        if !w.visible || (k == WindowKey::Library && self.library_maxed) {
+        if !w.visible || (k == WinSlot::Library && self.library_maxed) {
             return None;
         }
         Some((w.pos.0, w.pos.1, w.shown.px(w.size.0), w.shown.px(w.size.1)))
     }
 
-    fn docked_group(&self, root: WindowKey) -> Vec<WindowKey> {
+    fn docked_group(&self, root: WinSlot) -> Vec<WinSlot> {
         let mut group = vec![root];
         let mut changed = true;
         while changed {
             changed = false;
-            for k in WindowKey::ALL {
+            for k in WinSlot::every() {
                 if group.contains(&k) {
                     continue;
                 }
@@ -1376,23 +1436,23 @@ impl App {
     /// manager brings up only the window clicked, and another program's
     /// window would then cut the docked group in two. A minimized one stays
     /// minimized: bringing it up would restore it.
-    fn raise_with_companions(&self, k: WindowKey) {
+    fn raise_with_companions(&self, k: WinSlot) {
         let order =
             raise_order(k, |o| self.win(o).is_some_and(|w| w.visible && w.window.top().and_then(|t| t.is_minimized()) != Some(true)));
         let windows: Vec<&Window> = order.iter().filter_map(|&o| self.win(o)).filter_map(|w| w.window.top()).map(|t| &**t).collect();
         self.platform.raise_together(&windows);
     }
 
-    fn begin_move(&mut self, k: WindowKey) {
+    fn begin_move(&mut self, k: WinSlot) {
         // The bar stays where it is; another window moves alone and
         // leaves the bar.
         let by_bar = bar::edge(&self.model).is_some();
-        if by_bar && k == WindowKey::Main {
+        if by_bar && k == WinSlot::Main {
             return;
         }
         // With "Move docked windows together", a window docked to the main
         // one takes the main one along, and so the whole group.
-        let whole = !by_bar && k != WindowKey::Main && self.model.settings().groupmove && self.docked_group(WindowKey::Main).contains(&k);
+        let whole = !by_bar && k != WinSlot::Main && self.model.settings().groupmove && self.docked_group(WinSlot::Main).contains(&k);
         if whole && self.platform.on_wayland() {
             if self.platform.drag_main() {
                 self.set_aside();
@@ -1411,7 +1471,7 @@ impl App {
         }
         // A free window takes the windows docked to it along.
         let group = if whole {
-            self.docked_group(WindowKey::Main)
+            self.docked_group(WinSlot::Main)
         } else if self.placement(k) == Placement::Free && !by_bar {
             self.docked_group(k)
         } else {
@@ -1443,8 +1503,8 @@ impl App {
         if !self.aside.is_empty() || self.platform.wayland_monitors().is_empty() {
             return;
         }
-        let docked = self.docked_group(WindowKey::Main);
-        for k in WindowKey::ALL.into_iter().filter(|k| !docked.contains(k)) {
+        let docked = self.docked_group(WinSlot::Main);
+        for k in WinSlot::every().filter(|k| !docked.contains(k)) {
             let scale = self.scale(k);
             let Some(w) = self.win_mut(k).filter(|w| w.visible && w.window.top().is_none()) else { continue };
             w.surface.hide((scale.px(w.size.0), scale.px(w.size.1)));
@@ -1460,7 +1520,7 @@ impl App {
             return;
         }
         self.covered = on;
-        for k in [WindowKey::Eq, WindowKey::Playlist] {
+        for k in [WinSlot::Eq, WinSlot::Playlist] {
             let scale = self.scale(k);
             let Some(w) = self.win_mut(k).filter(|w| w.visible) else { continue };
             if on {
@@ -1493,15 +1553,14 @@ impl App {
         }
     }
 
-    fn snap_delta(&self, group: &[(WindowKey, (i32, i32))], dx: i32, dy: i32) -> (i32, i32) {
+    fn snap_delta(&self, group: &[(WinSlot, (i32, i32))], dx: i32, dy: i32) -> (i32, i32) {
         let s = self.model.settings();
         if !s.snap {
             return (dx, dy);
         }
         let snap = s.snaplen;
-        let in_group = |k: WindowKey| group.iter().any(|(g, _)| *g == k);
-        let mut targets: Vec<(i32, i32, i32, i32)> =
-            WindowKey::ALL.iter().filter(|&&k| !in_group(k)).filter_map(|&k| self.rect(k)).collect();
+        let in_group = |k: WinSlot| group.iter().any(|(g, _)| *g == k);
+        let mut targets: Vec<(i32, i32, i32, i32)> = WinSlot::every().filter(|&k| !in_group(k)).filter_map(|k| self.rect(k)).collect();
         // Under Wayland the monitors are known in the windows' positions
         // only where the compositor tells where the main window is: the
         // one the moved window is on.
@@ -1551,7 +1610,7 @@ impl App {
         (dx + best_x.unwrap_or(0), dy + best_y.unwrap_or(0))
     }
 
-    fn drag_to(&mut self, k: WindowKey) {
+    fn drag_to(&mut self, k: WinSlot) {
         let cursor = self.cursor_screen(k);
         match &self.drag {
             Some(Drag::Move { group, start, reach, .. }) => {
@@ -1621,7 +1680,7 @@ impl App {
         crate::mac_keys::Mods { cmd: m.super_key(), ctrl: m.control_key(), alt: m.alt_key(), shift: m.shift_key() }
     }
 
-    fn input(&self, k: WindowKey, right: bool, double: bool) -> Input {
+    fn input(&self, k: WinSlot, right: bool, double: bool) -> Input {
         let s = self.scale(k);
         let c = self.win(k).map(|w| w.cursor).unwrap_or((0, 0));
         // Popamp's Ctrl+click is ⌘+click on a Mac.
@@ -1629,7 +1688,7 @@ impl App {
         Input { x: s.skin(c.0), y: s.skin(c.1), right, shift: self.mods.shift_key(), ctrl, double }
     }
 
-    fn handle_out(&mut self, el: &ActiveEventLoop, k: WindowKey, out: Out) {
+    fn handle_out(&mut self, el: &ActiveEventLoop, k: WinSlot, out: Out) {
         match out {
             Out::None => {}
             Out::Redraw => self.render(k),
@@ -1638,7 +1697,7 @@ impl App {
                 self.render(k);
             }
             // A maximized library stays as it is.
-            Out::BeginMove | Out::BeginResize if k == WindowKey::Library && self.library_maxed => {}
+            Out::BeginMove | Out::BeginResize if k == WinSlot::Library && self.library_maxed => {}
             Out::BeginMove => self.begin_move(k),
             Out::BeginResize => {
                 let start = self.cursor_screen(k);
@@ -1656,7 +1715,7 @@ impl App {
 
     /// The middle button on the library sends the track under it to the playlist.
     fn library_middle(&mut self, el: &ActiveEventLoop) {
-        let k = WindowKey::Library;
+        let k = WinSlot::Library;
         let input = self.input(k, false, false);
         if self.skins[k.index()].library_middle(&mut self.model, input.x, input.y) {
             self.render(k);
@@ -1664,7 +1723,7 @@ impl App {
         }
     }
 
-    fn mouse_down(&mut self, el: &ActiveEventLoop, k: WindowKey, button: MouseButton) {
+    fn mouse_down(&mut self, el: &ActiveEventLoop, k: WinSlot, button: MouseButton) {
         self.tip = None;
         if !self.popups.is_empty() {
             self.popups.clear();
@@ -1679,7 +1738,7 @@ impl App {
                 return;
             }
         }
-        if button == MouseButton::Middle && k == WindowKey::Library {
+        if button == MouseButton::Middle && k == WinSlot::Library {
             return self.library_middle(el);
         }
         if button != MouseButton::Left && button != MouseButton::Right {
@@ -1710,14 +1769,14 @@ impl App {
     /// A right or middle click on a title bar runs what Preferences >
     /// Shortcuts says for it. Returns whether it did; the right button then
     /// opens no menu.
-    fn title_shortcut(&mut self, el: &ActiveEventLoop, k: WindowKey, click: Click) -> bool {
+    fn title_shortcut(&mut self, el: &ActiveEventLoop, k: WinSlot, click: Click) -> bool {
         self.title_shortcut_times(el, k, click, 1)
     }
 
     /// As [`Self::title_shortcut`], running the command `times` times, for
     /// the notches of the wheel.
-    fn title_shortcut_times(&mut self, el: &ActiveEventLoop, k: WindowKey, click: Click, times: i32) -> bool {
-        let Some(command) = shortcuts::find(&self.model.settings().title_shortcuts, k, click) else { return false };
+    fn title_shortcut_times(&mut self, el: &ActiveEventLoop, k: WinSlot, click: Click, times: i32) -> bool {
+        let Some(command) = shortcuts::find(&self.model.settings().title_shortcuts, k.def(), click) else { return false };
         let at = self.input(k, false, false);
         if !self.skins[k.index()].on_title(&self.model, at.x, at.y) {
             return false;
@@ -1730,7 +1789,7 @@ impl App {
         true
     }
 
-    fn mouse_up(&mut self, el: &ActiveEventLoop, k: WindowKey) {
+    fn mouse_up(&mut self, el: &ActiveEventLoop, k: WinSlot) {
         if let Some(drag) = self.drag.take() {
             if let Drag::Move { group, .. } = drag {
                 let by_bar = bar::edge(&self.model).is_some();
@@ -1744,7 +1803,7 @@ impl App {
                 }
                 // The equalizer takes the playlist's place by the bar.
                 if self.off_bar != was_off {
-                    self.apply_layout(WindowKey::Main);
+                    self.apply_layout(WinSlot::Main);
                 }
             }
             return;
@@ -1753,7 +1812,7 @@ impl App {
         // Let go over the player's playlist; over one of its own, the
         // library takes them.
         let over = self.model.library.carrying() && self.playlist_row_under_mouse().is_some();
-        if target == WindowKey::Library && over && self.model.library.take_carried() {
+        if target == WinSlot::Library && over && self.model.library.take_carried() {
             self.drop_on_playlist();
             self.update_cursor(target);
         }
@@ -1767,21 +1826,21 @@ impl App {
     fn drop_on_playlist(&mut self) {
         let Some(row) = self.playlist_row_under_mouse() else { return };
         self.model.library_add(AddMode::Insert(row));
-        self.render(WindowKey::Playlist);
+        self.render(WinSlot::Playlist);
     }
 
     /// The playlist row the mouse held by the library is over, if it is
     /// over the playlist.
     fn playlist_row_under_mouse(&self) -> Option<usize> {
-        let at = self.cursor_screen(WindowKey::Library);
-        let s = self.scale(WindowKey::Playlist);
-        let pl = self.win(WindowKey::Playlist).filter(|w| w.visible)?;
+        let at = self.cursor_screen(WinSlot::Library);
+        let s = self.scale(WinSlot::Playlist);
+        let pl = self.win(WinSlot::Playlist).filter(|w| w.visible)?;
         let (x, y) = (at.0 - pl.pos.0, at.1 - pl.pos.1);
         let inside = x >= 0 && y >= 0 && x < s.px(pl.size.0) && y < s.px(pl.size.1);
-        inside.then(|| self.skins[WindowKey::Playlist.index()].row_at(&self.model, s.skin(y)).min(self.model.playlist.len()))
+        inside.then(|| self.skins[WinSlot::Playlist.index()].row_at(&self.model, s.skin(y)).min(self.model.playlist.len()))
     }
 
-    fn mouse_moved(&mut self, k: WindowKey) {
+    fn mouse_moved(&mut self, k: WinSlot) {
         if self.drag.is_some() {
             self.drag_to(k);
             return;
@@ -1793,13 +1852,13 @@ impl App {
         let changed = self.skins[target.index()].mouse_move(&mut self.model, input.x, input.y);
         if changed {
             self.render(target);
-            if target == WindowKey::Eq {
-                self.render(WindowKey::Main);
+            if target == WinSlot::Eq {
+                self.render(WinSlot::Main);
             }
         }
     }
 
-    fn wheel(&mut self, el: &ActiveEventLoop, k: WindowKey, steps: i32) {
+    fn wheel(&mut self, el: &ActiveEventLoop, k: WinSlot, steps: i32) {
         // Over a title bar the wheel can run a command, once for each notch.
         let click = if steps > 0 { Click::ScrollUp } else { Click::ScrollDown };
         if steps != 0 && self.title_shortcut_times(el, k, click, steps.abs()) {
@@ -1809,7 +1868,7 @@ impl App {
             let input = self.input(k, false, false);
             self.skins[k.index()].wheel(&mut self.model, input.x, input.y, steps);
             self.render(k);
-            self.render(WindowKey::Main);
+            self.render(WinSlot::Main);
         }
     }
 
@@ -1880,7 +1939,7 @@ impl App {
     #[cfg(not(linux_like))]
     fn pump_children(&mut self, _el: &ActiveEventLoop) {}
 
-    fn key(&mut self, el: &ActiveEventLoop, k: WindowKey, ev: &KeyEvent) {
+    fn key(&mut self, el: &ActiveEventLoop, k: WinSlot, ev: &KeyEvent) {
         if ev.state != ElementState::Pressed {
             return;
         }
@@ -1896,21 +1955,26 @@ impl App {
         }
         #[cfg(not(target_os = "macos"))]
         let (ctrl, shift, alt) = (self.mods.control_key(), self.mods.shift_key(), self.mods.alt_key());
+        #[cfg(target_os = "macos")]
         use Command as C;
-        use KeyCode as K;
         // A Mac's keys become the ones below, or a Mac action of their own.
         #[cfg(target_os = "macos")]
         let (code, ctrl, alt, shift) = {
             use crate::mac_keys::Mac;
-            match crate::mac_keys::translate(code, self.mac_mods(), k) {
+            match crate::mac_keys::translate(code, self.mac_mods(), k.def()) {
                 Mac::Key { code, ctrl, alt, shift } => (code, ctrl, alt, shift),
                 Mac::Paste => return self.paste(el),
                 Mac::Close => {
                     let c = match k {
-                        WindowKey::Main => C::Exit,
-                        WindowKey::Eq => C::ToggleEqWindow,
-                        WindowKey::Playlist => C::TogglePlaylistWindow,
-                        WindowKey::Library => C::ToggleLibraryWindow,
+                        WinSlot::Main => C::Exit,
+                        WinSlot::Eq => C::ToggleEqWindow,
+                        WinSlot::Playlist => C::TogglePlaylistWindow,
+                        WinSlot::Library => C::ToggleLibraryWindow,
+                        _ => {
+                            crate::skinwin::run(k, &mut self.model, C::CloseWindow);
+                            self.after_model(el);
+                            return self.redraw_all();
+                        }
                     };
                     return self.run(el, c);
                 }
@@ -1918,178 +1982,61 @@ impl App {
                 Mac::Nothing => return,
             }
         };
-        // Window-specific keys first.
-        if k == WindowKey::Eq && !ctrl && !alt {
-            const UP: [K; 10] =
-                [K::Digit1, K::Digit2, K::Digit3, K::Digit4, K::Digit5, K::Digit6, K::Digit7, K::Digit8, K::Digit9, K::Digit0];
-            const DOWN: [K; 10] = [K::KeyQ, K::KeyW, K::KeyE, K::KeyR, K::KeyT, K::KeyY, K::KeyU, K::KeyI, K::KeyO, K::KeyP];
-            if let Some(b) = UP.iter().position(|&c| c == code) {
-                let v = self.model.settings().eq_bands()[b] as i32 - 1;
-                self.model.set_eq_band(b, v);
-                return self.redraw_after(el, k);
-            }
-            if let Some(b) = DOWN.iter().position(|&c| c == code) {
-                let v = self.model.settings().eq_bands()[b] as i32 + 1;
-                self.model.set_eq_band(b, v);
-                return self.redraw_after(el, k);
-            }
-            match code {
-                K::Backquote => {
-                    let v = self.model.settings().preamp - 1;
-                    self.model.set_preamp(v);
-                    return self.redraw_after(el, k);
-                }
-                K::Tab => {
-                    let v = self.model.settings().preamp + 1;
-                    self.model.set_preamp(v);
-                    return self.redraw_after(el, k);
-                }
-                K::KeyN => return self.run(el, C::ToggleEq),
-                K::KeyA => return self.run(el, C::ToggleEqAutoload),
-                K::KeyS => {
-                    let items = self.model.eq_presets_menu();
-                    let at = self.cursor_screen(k);
-                    self.open_popup(el, items, at, false);
-                    return;
-                }
-                _ => {}
-            }
-        }
-        if k == WindowKey::Eq && ctrl && alt && code == K::KeyS {
-            return self.run(el, C::EqPresetLoad);
-        }
-        if k == WindowKey::Playlist {
-            let nav = match code {
-                K::ArrowUp if !alt => Some(Nav::Up),
-                K::ArrowDown if !alt => Some(Nav::Down),
-                K::PageUp => Some(Nav::PageUp),
-                K::PageDown => Some(Nav::PageDown),
-                K::Home => Some(Nav::Home),
-                K::End => Some(Nav::End),
-                _ => None,
-            };
-            if let Some(n) = nav {
-                self.skins[WindowKey::Playlist.index()].key_nav(&mut self.model, n, shift);
-                return self.redraw_after(el, k);
-            }
-            let cmd = match code {
-                K::ArrowUp if alt => Some(C::MoveSelectionUp),
-                K::ArrowDown if alt => Some(C::MoveSelectionDown),
-                K::Enter | K::NumpadEnter => Some(C::PlaySelected),
-                K::Delete if ctrl && shift => Some(C::ClearPlaylist),
-                K::Delete if ctrl => Some(C::PlCropSelected),
-                K::Delete if alt => Some(C::RemoveMissing),
-                K::Delete => Some(C::PlRemoveSelected),
-                K::KeyA if ctrl && alt => Some(C::ToggleAlwaysOnTop),
-                K::KeyA if ctrl => Some(C::SelectAll),
-                K::KeyI if ctrl => Some(C::InvertSelection),
-                K::KeyN if ctrl => Some(C::ClearPlaylist),
-                K::KeyO if ctrl => Some(C::PlaylistOpen),
-                K::KeyS if ctrl => Some(C::PlaylistSave),
-                K::KeyE if ctrl => Some(C::EditPlaylistEntry),
-                K::KeyW if ctrl => Some(C::TogglePlShade),
-                K::KeyR if ctrl && shift => Some(C::RandomizeList),
-                K::KeyR if ctrl => Some(C::ReverseList),
-                K::Digit1 if ctrl && shift => Some(C::SortByTitle),
-                K::Digit2 if ctrl && shift => Some(C::SortByFileName),
-                K::Digit3 if ctrl && shift => Some(C::SortByPath),
-                K::KeyL if ctrl => Some(C::PlAddUrl),
-                K::KeyL if shift => Some(C::PlAddFolder),
-                K::KeyL if !alt => Some(C::PlAddFiles),
-                K::Insert => Some(C::PlAddFolder),
-                _ => None,
-            };
-            if let Some(c) = cmd {
-                return self.run(el, c);
-            }
-        }
         // On a Mac ⌥ types accents and symbols (⌥E é): into the search,
         // never to a shortcut.
         #[cfg(target_os = "macos")]
         let typing = crate::mac_keys::types_text(alt, ctrl, ev.text.as_deref());
         #[cfg(not(target_os = "macos"))]
         let typing = false;
-        if k == WindowKey::Library && (!alt || typing) {
-            let used = match (ctrl, code) {
-                (true, K::KeyA) => {
-                    self.model.library.select_all();
-                    true
-                }
-                (true, _) => false,
-                (false, _) => form_key(ev, false).is_some_and(|key| self.skins[k.index()].library_key(&mut self.model, key, shift)),
-            };
+        if k == WinSlot::Library && (!alt || typing) {
+            let used = !ctrl && form_key(ev, false).is_some_and(|key| self.skins[k.index()].library_key(&mut self.model, key, shift));
             if used || typing {
                 self.after_model(el);
                 return self.redraw_all();
             }
         }
-        if k == WindowKey::Eq && ctrl && code == K::KeyW {
-            return self.run(el, C::ToggleEqShade);
-        }
-        let cmd = match code {
-            K::F1 if ctrl => Some(C::About),
-            K::F1 => Some(C::About),
-            K::KeyA if ctrl => Some(C::ToggleAlwaysOnTop),
-            K::KeyW if ctrl => Some(C::ToggleWindowshade),
-            K::KeyD if ctrl => Some(C::ToggleDoubleSize),
-            K::KeyE if ctrl => Some(C::ToggleEasyMove),
-            K::KeyT if ctrl => Some(C::ToggleTimeMode),
-            K::KeyJ if ctrl => Some(C::JumpToTime),
-            K::KeyH if ctrl => Some(C::History),
-            K::KeyP if ctrl => Some(C::Preferences),
-            K::KeyK if ctrl && shift => Some(C::ToggleVis),
-            K::KeyK if ctrl || alt => Some(C::SelectVisPlugin),
-            K::KeyZ if ctrl => Some(C::StartOfList),
-            K::KeyB if ctrl => Some(C::EndOfList),
-            K::KeyV if ctrl => Some(C::StopAfterCurrent),
-            K::KeyL if ctrl => Some(C::OpenUrl),
-            K::KeyW if alt => Some(C::ToggleMainWindow),
-            K::KeyE if alt => Some(C::TogglePlaylistWindow),
-            K::KeyG if alt => Some(C::ToggleEqWindow),
-            K::KeyL if alt => Some(C::ToggleLibraryWindow),
-            K::KeyS if alt => Some(C::SkinBrowser),
-            K::KeyM if alt => Some(C::Minimize),
-            K::Digit3 if alt => Some(C::FileInfo),
-            K::KeyA if alt => Some(C::AlbumArt),
-            K::KeyI if ctrl && alt => Some(C::RemoveBookmark),
-            K::KeyI if alt && k == WindowKey::Playlist => Some(C::BookmarkSelected),
-            K::KeyI if alt => Some(C::AddBookmark),
-            K::KeyF if alt => {
+        let mods = crate::keys::Mods { ctrl, alt, shift };
+        let Some(key) = crate::keys::player_key(k, code, mods) else {
+            if let Some(window) = self.model.window_of_hotkey(code, mods) {
+                self.model.toggle_window(window);
+                self.after_model(el);
+                self.redraw_all();
+            }
+            return;
+        };
+        use crate::keys::Key;
+        match key {
+            Key::Run(c) => self.run(el, c),
+            Key::EqBand(b, by) => {
+                let v = self.model.settings().eq_bands()[b] as i32 + by;
+                self.model.set_eq_band(b, v);
+                self.redraw_after(el, k);
+            }
+            Key::Preamp(by) => {
+                let v = self.model.settings().preamp + by;
+                self.model.set_preamp(v);
+                self.redraw_after(el, k);
+            }
+            Key::EqPresetsMenu => {
+                let items = self.model.eq_presets_menu();
+                let at = self.cursor_screen(k);
+                self.open_popup(el, items, at, false);
+            }
+            Key::MainMenu => {
                 let items = self.model.main_menu();
                 let at = self.cursor_screen(k);
                 self.open_popup(el, items, at, false);
-                return;
             }
-            K::Tab if ctrl => {
-                self.cycle_focus(k);
-                return;
+            Key::CycleFocus => self.cycle_focus(k),
+            Key::Nav(n) => {
+                self.skins[WinSlot::Playlist.index()].key_nav(&mut self.model, n, shift);
+                self.redraw_after(el, k);
             }
-            K::ArrowLeft if ctrl && shift => Some(C::ArrangeTopLeft),
-            K::ArrowRight if ctrl && shift => Some(C::ArrangeTopRight),
-            _ if ctrl || alt => None,
-            K::KeyZ | K::Numpad4 => Some(C::Previous),
-            K::KeyX | K::Numpad5 => Some(C::Play),
-            K::KeyC => Some(C::Pause),
-            K::KeyV if shift => Some(C::StopFadeout),
-            K::KeyV => Some(C::Stop),
-            K::KeyB | K::Numpad6 => Some(C::Next),
-            K::KeyR if shift => Some(C::ToggleManualAdvance),
-            K::KeyR => Some(C::ToggleRepeat),
-            K::KeyS => Some(C::ToggleShuffle),
-            K::KeyJ | K::NumpadDecimal => Some(C::JumpToFile),
-            K::KeyL if shift => Some(C::OpenFolder),
-            K::KeyL | K::Numpad0 => Some(C::OpenFile),
-            K::Insert => Some(C::OpenFolder),
-            K::ArrowLeft | K::Numpad7 => Some(C::Back5s),
-            K::ArrowRight | K::Numpad9 => Some(C::Fwd5s),
-            K::ArrowUp | K::Numpad8 => Some(C::VolumeUp),
-            K::ArrowDown | K::Numpad2 => Some(C::VolumeDown),
-            K::Numpad1 => Some(C::TenTracksBack),
-            K::Numpad3 => Some(C::TenTracksForward),
-            _ => None,
-        };
-        if let Some(c) = cmd {
-            self.run(el, c);
+            Key::LibrarySelectAll => {
+                self.model.library.select_all();
+                self.after_model(el);
+                self.redraw_all();
+            }
         }
     }
 
@@ -2099,17 +2046,18 @@ impl App {
         self.redraw_all();
     }
 
-    fn redraw_after(&mut self, el: &ActiveEventLoop, k: WindowKey) {
+    fn redraw_after(&mut self, el: &ActiveEventLoop, k: WinSlot) {
         self.after_model(el);
         self.render(k);
-        self.render(WindowKey::Main);
+        self.render(WinSlot::Main);
     }
 
-    fn cycle_focus(&mut self, from: WindowKey) {
+    fn cycle_focus(&mut self, from: WinSlot) {
         let start = from.index();
-        let n = WindowKey::ALL.len();
+        let slots: Vec<WinSlot> = WinSlot::every().collect();
+        let n = slots.len();
         for i in 1..=n {
-            let k = WindowKey::ALL[(start + i) % n];
+            let k = slots[(start + i) % n];
             let Some(w) = self.win(k).filter(|w| w.visible) else { continue };
             match w.window.top().filter(|_| !self.platform.on_wayland()) {
                 Some(top) => top.focus_window(),
@@ -2121,9 +2069,9 @@ impl App {
 
     /// Under Wayland: gives the keys to window `k`, which shows as the
     /// active one while the main window has the keyboard.
-    fn set_key_focus(&mut self, k: WindowKey) {
+    fn set_key_focus(&mut self, k: WinSlot) {
         self.key_focus = k;
-        for other in WindowKey::ALL {
+        for other in WinSlot::every() {
             let focused = self.active && other == k;
             if self.win(other).is_some_and(|w| w.focused != focused) {
                 self.wins[other.index()].as_mut().unwrap().focused = focused;
@@ -2151,10 +2099,13 @@ impl App {
                     });
                 }
                 UiReq::Panel(kind) => self.open_panel(el, kind),
-                #[cfg(feature = "visualizers")]
-                UiReq::Visualizer(id) => self.open_visualizer(el, &id),
+                UiReq::SceneFullScreen => {
+                    let was = self.visualizer.full();
+                    self.visualizer.toggle_full();
+                    self.scene_full_changed(was);
+                }
                 UiReq::Menu(items) => {
-                    let at = self.cursor_screen(WindowKey::Main);
+                    let at = self.cursor_screen(WinSlot::Main);
                     self.open_popup(el, items, at, false);
                 }
                 UiReq::Arrange(corner) => {
@@ -2170,14 +2121,21 @@ impl App {
                     self.arrange_windows(corner);
                 }
                 UiReq::Layout => {
-                    if WindowKey::ALL.iter().any(|&k| self.win(k).is_some_and(|w| w.role != self.role(k))) {
+                    // A plug-in window, or one of the skin's own, comes
+                    // and goes as it opens and closes.
+                    let opened = |k: WinSlot| k.comes_and_goes() && crate::bind::shown(&self.model, k);
+                    let remade = |k: WinSlot| match self.win(k) {
+                        Some(w) => w.role != self.role(k) || k.comes_and_goes() && !opened(k),
+                        None => opened(k),
+                    };
+                    if WinSlot::every().any(remade) {
                         self.remake_changed_windows(el);
                     }
                     if !self.compositor_maximizes() {
                         self.covered = false;
                     }
                     self.update_bar_area();
-                    self.apply_layout(WindowKey::Main);
+                    self.apply_layout(WinSlot::Main);
                     self.redraw_all();
                 }
                 UiReq::Minimize => self.set_minimized(true),
@@ -2185,7 +2143,7 @@ impl App {
                     self.set_minimized(false);
                     // Each window is brought above other programs' windows,
                     // the main one last so that it has the keyboard.
-                    for k in [WindowKey::Playlist, WindowKey::Eq, WindowKey::Main] {
+                    for k in [WinSlot::Playlist, WinSlot::Eq, WinSlot::Main] {
                         if let Some(w) = self.win(k).filter(|w| w.visible).and_then(|w| w.window.top()) {
                             w.focus_window();
                         }
@@ -2199,23 +2157,23 @@ impl App {
                     self.remake_changed_windows(el);
                     self.fonts = Fonts::for_skin(&self.model.skin);
                     self.build_cursors(el);
-                    for k in WindowKey::ALL {
+                    for k in WinSlot::every() {
                         if let Some(w) = self.win_mut(k) {
                             w.shape_sig = None;
                         }
                     }
                     // A vector skin may size its windows differently.
-                    self.apply_layout(WindowKey::Main);
+                    self.apply_layout(WinSlot::Main);
                     self.redraw_all();
                 }
                 UiReq::AlwaysOnTop => {
                     let level = if self.model.settings().aot { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal };
-                    for k in WindowKey::ALL {
+                    for k in WinSlot::every() {
                         if let Some(w) = self.win(k).and_then(|w| w.window.top()) {
                             w.set_window_level(level);
                         }
                     }
-                    self.render(WindowKey::Main);
+                    self.render(WinSlot::Main);
                 }
             }
         }
@@ -2236,7 +2194,7 @@ impl App {
                     let _ = cur;
                 }
             }
-            self.render(WindowKey::Playlist);
+            self.render(WinSlot::Playlist);
         }
     }
 
@@ -2253,19 +2211,19 @@ impl App {
         };
         match k {
             // A picture on a track of the library: its cover.
-            WindowKey::Library if files.len() == 1 && picture(&files[0]) => {
-                let input = self.input(WindowKey::Library, false, false);
-                let targets = self.skins[WindowKey::Library.index()].library_cover_targets(&mut self.model, input.x, input.y);
+            WinSlot::Library if files.len() == 1 && picture(&files[0]) => {
+                let input = self.input(WinSlot::Library, false, false);
+                let targets = self.skins[WinSlot::Library.index()].library_cover_targets(&mut self.model, input.x, input.y);
                 if targets.is_empty() {
                     self.model.flash("LIBRARY: LET THE PICTURE GO ON A TRACK OR ITS COVER");
                 } else {
                     self.model.library_cover_dropped(&files[0], targets);
                 }
             }
-            WindowKey::Playlist => {
+            WinSlot::Playlist => {
                 // Insert at the row under the cursor.
-                let input = self.input(WindowKey::Playlist, false, false);
-                let at = self.skins[WindowKey::Playlist.index()].row_at(&self.model, input.y);
+                let input = self.input(WinSlot::Playlist, false, false);
+                let at = self.skins[WinSlot::Playlist.index()].row_at(&self.model, input.y);
                 self.model.add(files, AddMode::Insert(at.min(self.model.playlist.len())));
             }
             _ if self.mods.shift_key() => self.model.add(files, AddMode::Append),
@@ -2287,18 +2245,23 @@ impl App {
         let rate = sh.sample_rate();
         let settings = self.model.settings().clone();
         self.model.vis.analyze(&settings, rate);
-        self.skins[WindowKey::Main.index()].tick(&self.model, &mut self.fonts);
-        self.render(WindowKey::Main);
+        self.skins[WinSlot::Main.index()].tick(&self.model, &mut self.fonts);
+        self.render(WinSlot::Main);
+        // A panel lights the line at the play position.
+        if state == PlayState::Playing {
+            self.render_plugin_windows();
+        }
         let live = self.tick_library(state);
         if self.last_slow.elapsed() >= Duration::from_millis(500) {
             self.last_slow = Instant::now();
             self.slow_tick(state, &settings, live);
         } else if settings.pe_width >= 350 && state == PlayState::Playing {
-            self.render(WindowKey::Playlist);
+            self.render(WinSlot::Playlist);
         }
         // Here, not after each command: the engine pauses and stops on its
         // own thread, and nothing else wakes the UI to tell the desktop.
         self.media.update(self.model.media_snapshot());
+        self.model.tell_panels_state(state);
         self.hotkeys.want(settings.global_hotkeys);
     }
 
@@ -2308,13 +2271,13 @@ impl App {
         self.model.reload_skin_if_changed();
         self.model.library_rescan_if_due(Instant::now());
         if bar::edge(&self.model).is_some() && self.update_bar_area() {
-            self.apply_layout(WindowKey::Main);
+            self.apply_layout(WinSlot::Main);
         }
         if state != PlayState::Stopped || settings.pe_width >= 350 {
-            self.render(WindowKey::Playlist);
+            self.render(WinSlot::Playlist);
         }
         if state != PlayState::Stopped && !library_drawn {
-            self.render(WindowKey::Library); // its clock
+            self.render(WinSlot::Library); // its clock
         }
     }
 
@@ -2322,7 +2285,7 @@ impl App {
     /// there is sound or its bars are still falling, a scrolling title.
     /// True when it was drawn.
     fn tick_library(&mut self, state: PlayState) -> bool {
-        let k = WindowKey::Library;
+        let k = WinSlot::Library;
         let scrolled = self.skins[k.index()].tick(&self.model, &mut self.fonts);
         let vis = self.skins[k.index()].shows_vis(&self.model) && (state == PlayState::Playing || !self.model.vis.at_rest());
         if scrolled || vis {
@@ -2381,8 +2344,7 @@ impl ApplicationHandler<AppEvent> for App {
         let tracking = self.platform.tracks_cursor();
         if tracking && Instant::now() >= self.next_poll {
             self.next_poll = Instant::now() + Duration::from_millis(33);
-            let windows: Vec<&Window> =
-                WindowKey::ALL.iter().filter_map(|&k| self.win(k)).filter_map(|w| w.window.top()).map(|t| &**t).collect();
+            let windows: Vec<&Window> = WinSlot::every().filter_map(|k| self.win(k)).filter_map(|w| w.window.top()).map(|t| &**t).collect();
             self.platform.track_cursor(&windows, self.drag.is_some() || self.capture.is_some());
         }
         let frame_due = Instant::now() >= self.next_frame || (!tracking && matches!(cause, StartCause::ResumeTimeReached { .. }));
@@ -2398,7 +2360,7 @@ impl ApplicationHandler<AppEvent> for App {
                 if *frames == 8 {
                     let dir = dir.clone();
                     let _ = std::fs::create_dir_all(&dir);
-                    for k in WindowKey::ALL {
+                    for k in WinSlot::every() {
                         if let Some(w) = self.win(k).filter(|w| w.visible) {
                             let name = format!("{k:?}.png").to_lowercase();
                             if let Err(e) = w.frame.save_png(&dir.join(name)) {
@@ -2416,7 +2378,7 @@ impl ApplicationHandler<AppEvent> for App {
             if let Some(t) = self.popup_focus_check {
                 if t.elapsed() > Duration::from_millis(150) {
                     self.popup_focus_check = None;
-                    let any_focused = WindowKey::ALL.iter().any(|&k| self.win(k).is_some_and(|w| w.focused));
+                    let any_focused = WinSlot::every().any(|k| self.win(k).is_some_and(|w| w.focused));
                     if !any_focused {
                         self.popups.clear();
                     }
@@ -2453,22 +2415,22 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Engine(e) => {
                 self.model.on_engine(e);
                 if let Some(cur) = self.model.playlist.current() {
-                    self.skins[WindowKey::Playlist.index()].ensure_visible(&self.model, cur);
+                    self.skins[WinSlot::Playlist.index()].ensure_visible(&self.model, cur);
                 }
-                self.render(WindowKey::Main);
-                self.render(WindowKey::Playlist);
-                self.render(WindowKey::Library);
+                self.render(WinSlot::Main);
+                self.render(WinSlot::Playlist);
+                self.render(WinSlot::Library);
             }
             AppEvent::Meta(id, m) => self.model.on_meta(id, m),
             AppEvent::Expanded { items, mode } => self.model.on_expanded(items, mode),
             AppEvent::Scan(ev) => self.model.on_scan(ev),
             AppEvent::Update(found) => {
                 self.model.on_update(found);
-                self.render(WindowKey::Main);
+                self.render(WinSlot::Main);
             }
             AppEvent::Library(ev) => {
                 self.model.on_library(ev);
-                self.render(WindowKey::Library);
+                self.render(WinSlot::Library);
             }
             AppEvent::Dialog(r) if matches!(r.kind, crate::dialogs::DialogKind::PickCover { .. }) => {
                 if let (Some(i), Some(f)) = (self.panels.iter().position(|p| p.panel.kind() == PanelKind::FileInfo), r.values.first()) {
@@ -2481,15 +2443,12 @@ impl ApplicationHandler<AppEvent> for App {
                 log::warn!("no dialog: {why}");
                 self.model.flash(why.short());
             }
-            #[cfg(feature = "plugins")]
-            AppEvent::Plugins(n, list, effects) => self.model.on_plugins(n, list, effects),
-            #[cfg(feature = "plugins")]
-            AppEvent::PluginStopped(id, why) => self.model.on_plugin_stopped(&id, &why),
-            #[cfg(feature = "visualizers")]
-            AppEvent::VisualizerStopped(id, why) => {
-                self.close_visualizer();
-                self.model.on_plugin_stopped(&id, &why);
+            AppEvent::Plugin(ev) => {
+                if self.model.on_plugin_event(ev) {
+                    self.render_plugin_windows();
+                }
             }
+            AppEvent::Visual(ev) => self.visualizer.stopped(ev, &mut self.model),
             AppEvent::Museum(f) => {
                 if let Some(i) = self.panels.iter().position(|p| p.panel.kind() == PanelKind::SkinMuseum) {
                     self.panels[i].panel.fetched(f, &mut self.model);
@@ -2517,12 +2476,20 @@ impl ApplicationHandler<AppEvent> for App {
         if matches!(&ev, WindowEvent::KeyboardInput { is_synthetic: true, event, .. } if event.state == ElementState::Pressed) {
             return;
         }
-        #[cfg(feature = "visualizers")]
-        if self.visualizer.as_ref().is_some_and(|v| v.window.id() == id) {
-            if !self.visualizer.as_ref().is_some_and(|v| v.event(ev)) {
-                self.close_visualizer();
+        if self.visualizer.owns(id) {
+            let was = self.visualizer.full();
+            let took = self.visualizer.event(&ev);
+            self.scene_full_changed(was);
+            match took {
+                crate::visualizer::Took::Pass => {}
+                crate::visualizer::Took::Used => return,
+                crate::visualizer::Took::Close => {
+                    if let Some(n) = self.visualizer.slot().and_then(WinSlot::plugin_index) {
+                        self.model.close_plugin_window(n);
+                    }
+                    return self.after_model(el);
+                }
             }
-            return;
         }
         if let Some(i) = self.panels.iter().position(|p| p.window.id() == id) {
             return self.panel_event(el, i, ev);
@@ -2547,12 +2514,12 @@ impl ApplicationHandler<AppEvent> for App {
         }
         let Some(k) = self.kind_of(id) else { return };
         match ev {
-            WindowEvent::Resized(size) if k == WindowKey::Library && self.compositor_maximizes() => {
+            WindowEvent::Resized(size) if k == WinSlot::Library && self.compositor_maximizes() => {
                 let area = Screen { x: 0, y: 0, w: size.width as i32, h: size.height as i32 };
                 if self.model.library_area != Some(area) && area.w > 0 && area.h > 0 {
                     self.model.library_area = Some(area);
-                    self.apply_layout(WindowKey::Library);
-                    self.render(WindowKey::Library);
+                    self.apply_layout(WinSlot::Library);
+                    self.render(WinSlot::Library);
                 }
             }
             // An X11 window manager may resize a skin window of its own
@@ -2601,8 +2568,8 @@ impl ApplicationHandler<AppEvent> for App {
                 // Hidden while the maximized library has the focus, back
                 // when the main window has it; a dialog changes nothing.
                 match (k, f) {
-                    (WindowKey::Library, true) => self.cover_companions(self.compositor_maximizes()),
-                    (WindowKey::Main, true) => self.cover_companions(false),
+                    (WinSlot::Library, true) => self.cover_companions(self.compositor_maximizes()),
+                    (WinSlot::Main, true) => self.cover_companions(false),
                     _ => {}
                 }
                 self.active = f;
@@ -2618,7 +2585,7 @@ impl ApplicationHandler<AppEvent> for App {
                 if let Some(w) = self.win_mut(k) {
                     w.focused = f;
                 }
-                if f && k == WindowKey::Main {
+                if f && k == WinSlot::Main {
                     // Back from the Dock: so are the companions.
                     self.show_hidden_companions();
                 }
@@ -2720,8 +2687,8 @@ fn menu_origin(at: (i32, i32), size: (i32, i32), monitor: Screen, flip: bool) ->
 }
 
 /// The pixels of a window `size` skin pixels big that `shape` shows.
-fn shape_mask(model: &Model, mode: &Mode, shape: &Shape, size: (i32, i32), scale: Scale) -> Option<Mask> {
-    let (w, h, skin) = (size.0, size.1, &model.skin);
+fn shape_mask(model: &Model, key: WinSlot, mode: &Mode, shape: &Shape, size: (i32, i32), scale: Scale) -> Option<Mask> {
+    let (w, h, skin) = (size.0, size.1, model.skin_of(key.def()));
     match shape {
         Shape::Polygons(polys) => Some(Mask { w, h, on: region_mask(polys, w, h), scale }),
         Shape::Picture(Paint { picture: Picture::Svg(id), src, .. }) => {
@@ -2730,7 +2697,7 @@ fn shape_mask(model: &Model, mode: &Mode, shape: &Shape, size: (i32, i32), scale
             Some(Mask { w: pw, h: ph, on: r.px.iter().map(|p| p >> 24 >= 128).collect(), scale: Scale::ONE })
         }
         Shape::Picture(_) => None,
-        Shape::Pictures => Some(crate::skinwin::image_mask(model, mode, size, if skin.vector { scale } else { Scale::ONE }, scale)),
+        Shape::Pictures => Some(crate::skinwin::image_mask(model, key, mode, size, if skin.vector { scale } else { Scale::ONE }, scale)),
     }
 }
 
@@ -2853,8 +2820,8 @@ fn surface_size(layout: Scale, size: (i32, i32), factor: f64) -> (u32, u32) {
 
 /// The windows to bring up when `focused` is clicked, back to front: the
 /// other visible ones, then `focused` itself on top.
-fn raise_order(focused: WindowKey, visible: impl Fn(WindowKey) -> bool) -> Vec<WindowKey> {
-    let others = WindowKey::ALL.into_iter().filter(|&k| k != focused && visible(k));
+pub(crate) fn raise_order(focused: WinSlot, visible: impl Fn(WinSlot) -> bool) -> Vec<WinSlot> {
+    let others = WinSlot::every().filter(|&k| k != focused && visible(k));
     others.chain([focused]).collect()
 }
 
@@ -2955,7 +2922,7 @@ fn next_attached(
 }
 
 /// Where the windows go: sizes in screen pixels and top-left corners, in
-/// [`WindowKey::ALL`] order.
+/// [`WinSlot::ALL`] order.
 struct Plan {
     sizes: Vec<(i32, i32)>,
     pos: Vec<(i32, i32)>,
@@ -3104,9 +3071,8 @@ mod tests {
 
     #[test]
     fn the_window_clicked_comes_up_last_with_its_visible_companions_under_it() {
-        let shown = |k: WindowKey| k != WindowKey::Eq;
-        assert_eq!(raise_order(WindowKey::Main, shown), [WindowKey::Playlist, WindowKey::Library, WindowKey::Main]);
-        assert_eq!(raise_order(WindowKey::Playlist, |_| true), [WindowKey::Main, WindowKey::Eq, WindowKey::Library, WindowKey::Playlist]);
+        let shown = |k: WinSlot| k != WinSlot::Eq && !k.comes_and_goes();
+        assert_eq!(raise_order(WinSlot::Main, shown), [WinSlot::Playlist, WinSlot::Library, WinSlot::Main]);
     }
 
     fn x15(d: i32) -> i32 {

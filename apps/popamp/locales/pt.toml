@@ -73,6 +73,8 @@ eqBandDb = "EQ: {db} DB"
 preampDb = "PRÉ-AMP: {db} DB"
 # SKIN ERROR: {e}
 skinError = "ERRO NA SKIN: {e}"
+# SKIN: THE PLAYER USES {key}; {window} HAS NO HOTKEY
+skinHotkeyTaken = "SKIN: {key} É DO PLAYER; {window} SEM ATALHO"
 # STOP AFTER CURRENT: ON
 stopAfterCurrentOn = "PARAR APÓS A ATUAL: SIM"
 # STOP AFTER CURRENT: OFF
@@ -475,6 +477,10 @@ chooseCoverPicture = "Escolher uma imagem de capa"
 removePlugIn = "Remover plug-in"
 # Remove the plug-in {name}?\n\nIts folder is deleted:\n{folder}
 removePlugInAsk = "Remover o plug-in {name}?\n\nA pasta dele será apagada:\n{folder}"
+# Plug-in settings
+forgetPlugIn = "Configurações do plug-in"
+# Also delete the settings of {name}?\n\nIf you keep them, the plug-in finds them again when you install it next time.
+forgetPlugInAsk = "Apagar também as configurações de {name}?\n\nSe as mantiver, o plug-in vai encontrá-las quando for instalado de novo."
 # New playlist
 newPlaylist = "Nova playlist"
 # Playlist name:
@@ -1159,6 +1165,16 @@ showCommandsItRuns = "Mostrar os comandos que ele executa"
 settings = "Configurações"
 # Permissions
 permissions = "Permissões"
+# Access
+access = "Acesso"
+# Servers it may send to: host:port, separated by ;
+streamServersHelp = "Servidores para os quais pode transmitir: host:porta, separados por ;"
+# Start broadcasting
+startBroadcasting = "Começar a transmitir"
+# Stop broadcasting
+stopBroadcasting = "Parar de transmitir"
+# Broadcasting stopped: {why}
+broadcastEnded = "Transmissão parada: {why}"
 # Connect to {address} ({why})
 connectToAddressWhy = "Conectar a {address} ({why})"
 # Connect to {address}

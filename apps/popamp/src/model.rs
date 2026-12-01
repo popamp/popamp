@@ -31,12 +31,24 @@ use winit::event_loop::EventLoopProxy;
 /// Where background threads send their results. Headless rendering has
 /// no event loop, so its sink drops everything.
 #[derive(Clone)]
-pub struct Events(Option<EventLoopProxy<AppEvent>>);
+pub enum Events {
+    Loop(EventLoopProxy<AppEvent>),
+    Nowhere,
+    /// To a test, which reads them itself; the plug-ins' tests do.
+    #[cfg(test)]
+    #[allow(dead_code)]
+    Test(std::sync::mpsc::Sender<AppEvent>),
+}
 
 impl Events {
     /// Returns false once nobody is listening (or never was).
     pub fn send(&self, ev: AppEvent) -> bool {
-        self.0.as_ref().is_some_and(|p| p.send_event(ev).is_ok())
+        match self {
+            Events::Loop(p) => p.send_event(ev).is_ok(),
+            Events::Nowhere => false,
+            #[cfg(test)]
+            Events::Test(tx) => tx.send(ev).is_ok(),
+        }
     }
 }
 
@@ -61,16 +73,14 @@ pub enum AppEvent {
     Library(crate::library::LibEvent),
     /// What popamp.app says the latest Popamp is.
     Update(Result<crate::update::Release, String>),
-    /// The plug-ins, loaded anew, and an instance of each dsp one for the
-    /// engine; the number is that of the request.
-    #[cfg(feature = "plugins")]
-    Plugins(u64, Vec<popamp_plugins::installed::Installed>, Vec<Box<dyn popamp_audio::dsp::Effect>>),
-    /// A plug-in stopped after failing: its id, and the last failure.
-    #[cfg(feature = "plugins")]
-    PluginStopped(String, String),
-    /// A visualizer's window has to close: the plug-in's id, and why.
-    #[cfg(feature = "visualizers")]
-    VisualizerStopped(String, String),
+    /// What the plug-ins' threads say. A build without plug-ins has none,
+    /// so never sends one.
+    #[allow(dead_code)]
+    Plugin(crate::plugins::PluginEvent),
+    /// A visualizer's window has to close. A build without visualizers
+    /// has none, so never sends one.
+    #[allow(dead_code)]
+    Visual(crate::visualizer::VisualEvent),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,9 +97,10 @@ pub enum UiReq {
     /// Open (or raise) one of Popamp's own dialog windows.
     Panel(PanelKind),
     Menu(Vec<MenuItem>),
-    /// Open the visual plug-in with this id.
-    #[cfg(feature = "visualizers")]
-    Visualizer(String),
+    /// The visualizer's scene to the whole screen, or back into its frame.
+    /// A build without visualizers never asks.
+    #[allow(dead_code)]
+    SceneFullScreen,
     /// Window visibility/size/scale changed; re-layout and redraw.
     Layout,
     Minimize,
@@ -128,6 +139,9 @@ pub struct Model {
     pub engine: Engine,
     pub format: Arc<Format>,
     pub skin: Skin,
+    /// The built-in skin, read when a window needs it: it frames the
+    /// plug-in windows of a skin that does not.
+    builtin_frame: std::cell::OnceCell<Skin>,
     pub skin_path: Option<PathBuf>,
     /// When the skin's files last changed, to reload it after edits.
     skin_changed_at: Option<std::time::SystemTime>,
@@ -159,7 +173,9 @@ pub struct Model {
     pub(crate) sources: Arc<Sources>,
     /// The decoder plug-ins that are on; `sources` has them too.
     pub(crate) decoders: Decoders,
-    #[cfg(feature = "plugins")]
+    /// The plug-ins' state. Only the plug-ins' module reads it, and a
+    /// build without plug-ins has an empty one.
+    #[allow(dead_code)]
     pub plugins: crate::plugins::Plugins,
     error_skips: usize,
     pub last_dir: Option<PathBuf>,
@@ -232,11 +248,11 @@ impl Model {
         let engine_proxy = proxy.clone();
         // With plug-ins, tracks given at startup wait for them to load;
         // headless models have no event loop to load them through.
-        let sources = Arc::new(if cfg!(feature = "plugins") { Sources::waiting() } else { Sources::default() });
+        let sources = Arc::new(if crate::plugins::ON { Sources::waiting() } else { Sources::default() });
         let engine = Engine::spawn(config.settings.output_device.clone(), sources.clone(), move |ev| {
             let _ = engine_proxy.send_event(AppEvent::Engine(ev));
         });
-        let mut m = Self::with_engine(paths, config, engine, sources, Events(Some(proxy)));
+        let mut m = Self::with_engine(paths, config, engine, sources, Events::Loop(proxy));
         if m.settings().ml_scan_at_start {
             m.library_rescan(crate::library::Reread::Changed);
         }
@@ -247,7 +263,7 @@ impl Model {
     /// A model with no audio device and no event loop, for drawing the
     /// windows offline (`--render`).
     pub fn headless(paths: Paths, config: Config) -> Model {
-        Self::with_engine(paths, config, Engine::headless(), Arc::default(), Events(None))
+        Self::with_engine(paths, config, Engine::headless(), Arc::default(), Events::Nowhere)
     }
 
     /// A headless model with default settings and its own empty settings
@@ -308,6 +324,7 @@ impl Model {
             skin,
             skin_path: None,
             skin_changed_at: None,
+            builtin_frame: std::cell::OnceCell::new(),
             status: Status::default(),
             stop_after_current: false,
             screen: None,
@@ -330,7 +347,6 @@ impl Model {
             meta_tx,
             sources,
             decoders: Decoders::default(),
-            #[cfg(feature = "plugins")]
             plugins: Default::default(),
             error_skips: 0,
             last_dir: None,
@@ -343,7 +359,6 @@ impl Model {
             m.set_skin(Some(PathBuf::from(skin)));
         }
         m.push_engine_settings();
-        #[cfg(feature = "plugins")]
         m.load_plugins();
         m
     }
@@ -574,7 +589,7 @@ impl Model {
     }
 
     /// The entry with `id` in either list.
-    fn entry_by_id(&mut self, id: u64) -> Option<&mut Entry> {
+    pub(crate) fn entry_by_id(&mut self, id: u64) -> Option<&mut Entry> {
         let in_playlist = self.playlist.index_of_id(id).is_some();
         if in_playlist {
             self.playlist.find_mut_by_id(id)
@@ -677,12 +692,13 @@ impl Model {
         }
         let pos = self.engine.position_ms() as i64;
         let len = self.engine.shared().length_ms().map(|l| l as i64).unwrap_or(i64::MAX);
-        self.engine.send(EngineCmd::Seek((pos + delta_ms).clamp(0, len.saturating_sub(500).max(0)) as u64));
+        self.seek_to((pos + delta_ms).clamp(0, len.saturating_sub(500).max(0)) as u64);
     }
 
     pub fn seek_to(&mut self, ms: u64) {
         if self.state() != PlayState::Stopped {
             self.engine.send(EngineCmd::Seek(ms));
+            self.tell_panels_seek(ms);
         }
     }
 
@@ -751,6 +767,9 @@ impl Model {
             }
             EngineEvent::StreamTitle { title, .. } => {
                 self.status.stream_title = Some(title);
+                if let Some(id) = self.status.playing_id {
+                    self.tell_panels(id);
+                }
             }
             EngineEvent::Listened { id } => self.listened(id),
         }
@@ -778,6 +797,8 @@ impl Model {
             let played = Played { at: history::now(), location: e.location.clone(), title: e.display.clone() };
             self.history.record(&self.paths.history_file(), played);
         }
+        self.tell_station(id);
+        self.tell_panels(id);
         if autoload {
             if let Some(name) = file_name {
                 if let Some(p) = self.eq_auto.iter().find(|p| p.name.eq_ignore_ascii_case(&name)).cloned() {
@@ -917,6 +938,7 @@ impl Model {
                 }
             },
         }
+        self.warn_of_taken_hotkeys();
         self.settings_mut().skin = path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         self.skin_changed_at = path.as_deref().and_then(popamp_skin::changed_at);
         self.skin_path = path;
@@ -935,6 +957,26 @@ impl Model {
         self.reload_skin(&path);
     }
 
+    /// The skin that draws window `key`: the player's, or the built-in one
+    /// for a plug-in window the player's skin has no frame for.
+    pub fn skin_of(&self, key: WindowKey) -> &Skin {
+        match self.skin.layout.window(key) {
+            None if key == WindowKey::Plugin => self.builtin_frame.get_or_init(|| Skin::builtin_vector(None)),
+            _ => &self.skin,
+        }
+    }
+
+    /// How the skin that draws window `key` describes it.
+    pub fn window_def(&self, key: WindowKey) -> Option<&popamp_skin::layout::WindowDef> {
+        self.skin_of(key).layout.window(key)
+    }
+
+    /// How window `slot` is drawn: as the skin describes its kind, or, for
+    /// a plug-in's panel without a frame, as the panel alone.
+    pub fn slot_def(&self, slot: crate::win_slot::WinSlot) -> Option<&popamp_skin::layout::WindowDef> {
+        slot.plugin_index().and_then(|n| self.plugin_window_def(n)).or_else(|| self.window_def(slot.def()))
+    }
+
     /// The built-in skin with the colour set the user picked.
     fn builtin_skin(&self) -> Skin {
         Skin::builtin_vector(Some(&self.settings().skin_colors))
@@ -949,6 +991,7 @@ impl Model {
         match self.load_skin(path) {
             Ok(s) => {
                 self.skin = s;
+                self.warn_of_taken_hotkeys();
                 self.ui.push(UiReq::SkinChanged);
             }
             Err(e) => {
@@ -1052,11 +1095,7 @@ impl Model {
                 filter: ["jpg", "jpeg", "png", "gif", "bmp"].iter().map(|e| format!("*.{e}")).collect(),
                 start: dir.clone(),
             },
-            #[cfg(feature = "plugins")]
-            DialogKind::RemovePlugin { dir, name, .. } => Request::Question {
-                title: tr!("dialog.removePlugIn").into(),
-                text: tr!("dialog.removePlugInAsk", name, folder = dir.display()),
-            },
+            DialogKind::Plugin(d) => d.request(),
             DialogKind::NewPlaylist => {
                 Request::Entry { title: tr!("dialog.newPlaylist").into(), text: tr!("dialog.playlistName").into(), initial: String::new() }
             }
@@ -1066,10 +1105,12 @@ impl Model {
                 initial: self.library.plain.get(*index).map_or(String::new(), |l| l.name.clone()),
             },
             DialogKind::DeletePlaylist { index } => Request::Question {
+                default_no: false,
                 title: tr!("dialog.deletePlaylist").into(),
                 text: tr!("dialog.deletePlaylistAsk", name = self.library.plain.get(*index).map_or("", |l| l.name.as_str())),
             },
             DialogKind::WriteCover { image, paths } => Request::Question {
+                default_no: false,
                 title: tr!("dialog.writeCover").into(),
                 text: {
                     let name = |p: &str| popamp_core::library::file_name(p).to_string();
@@ -1081,6 +1122,7 @@ impl Model {
                 },
             },
             DialogKind::DeleteSmart { index } => Request::Question {
+                default_no: false,
                 title: tr!("dialog.deleteSmartPlaylist").into(),
                 text: tr!(
                     "dialog.deleteSmartPlaylistAsk",
@@ -1088,6 +1130,7 @@ impl Model {
                 ),
             },
             DialogKind::ConfirmPhysicalRemove { paths } => Request::Question {
+                default_no: false,
                 title: tr!("dialog.deleteFiles").into(),
                 text: trn!(paths.len(), "dialog.deleteFilesAsk", files = paths.iter().take(10).cloned().collect::<Vec<_>>().join("\n")),
             },
@@ -1259,12 +1302,7 @@ impl Model {
             DialogKind::Info => {}
             // The File info window takes the picture (app.rs).
             DialogKind::PickCover { .. } => {}
-            #[cfg(feature = "plugins")]
-            DialogKind::RemovePlugin { dir, id, .. } => {
-                if first.as_deref() == Some("yes") {
-                    self.remove_plugin(&dir, id.as_deref());
-                }
-            }
+            DialogKind::Plugin(d) => self.answer_plugin_dialog(d, first.as_deref() == Some("yes")),
             DialogKind::WriteCover { image, paths } => {
                 if first.as_deref() == Some("yes") {
                     self.library_write_cover(&image, paths);
@@ -1332,6 +1370,8 @@ impl Model {
                 self.quit = true;
                 self.ui.push(UiReq::Quit);
             }
+            // Translated by the window the element is in.
+            C::CloseWindow | C::ToggleShade => {}
             C::Play => self.play(),
             C::Pause => self.pause_toggle(),
             C::PlayPause => match self.state() {
@@ -1488,10 +1528,7 @@ impl Model {
             C::LibrarySmartFromSearch => self.library_smart_from_search(),
             C::LibrarySmartEdit => self.library_smart_edit(),
             C::LibrarySmartDelete => self.library_smart_delete(),
-            #[cfg(feature = "plugins")]
-            C::Plugins => self.ui.push(UiReq::Panel(PanelKind::Plugins)),
-            #[cfg(not(feature = "plugins"))]
-            C::Plugins => {}
+            C::Plugins => self.open_plugins(),
             C::EqPresetLoad => self.request_dialog(DialogKind::EqLoadPreset { auto: false }),
             C::EqPresetSave => self.request_dialog(DialogKind::EqSavePreset { auto: false }),
             C::EqPresetDelete => self.request_dialog(DialogKind::EqDeletePreset { auto: false }),
@@ -1670,8 +1707,9 @@ impl Model {
             MenuAction::Cmd(c) => self.exec(c),
             MenuAction::Skin(p) => self.set_skin(p),
             MenuAction::VisMode(m) => self.settings_mut().sa = m,
-            #[cfg(feature = "visualizers")]
-            MenuAction::Visualizer(id) => self.ui.push(UiReq::Visualizer(id)),
+            MenuAction::Visualizer(id) => self.open_visualizer(id),
+            MenuAction::Plugin(item) => self.plugin_menu(item),
+            MenuAction::Window(key) => self.toggle_window(key),
             MenuAction::SaStyle(s) => self.settings_mut().sa_style = s,
             MenuAction::OscStyle(s) => self.settings_mut().osc_style = s,
             MenuAction::SaPeaks => {
@@ -1786,10 +1824,16 @@ impl Model {
             MenuItem::sub(tr!("menu.main.bookmarks"), self.bookmarks_menu()),
             MenuItem::sep(),
             MenuItem::cmd(tr!("menu.main.mainWindow"), "Alt+W", C::ToggleMainWindow),
-            MenuItem::cmd(tr!("menu.main.playlistEditor"), "Alt+E", C::TogglePlaylistWindow).checked(s.pe_open),
-            MenuItem::cmd(tr!("menu.main.equalizer"), "Alt+G", C::ToggleEqWindow).checked(s.eq_open),
-            MenuItem::cmd(tr!("menu.main.mediaLibrary"), "Alt+L", C::ToggleLibraryWindow).checked(s.ml_open),
         ]);
+        // The player's other windows, those the skin has.
+        let windows = [
+            (WindowKey::Playlist, MenuItem::cmd(tr!("menu.main.playlistEditor"), "Alt+E", C::TogglePlaylistWindow).checked(s.pe_open)),
+            (WindowKey::Eq, MenuItem::cmd(tr!("menu.main.equalizer"), "Alt+G", C::ToggleEqWindow).checked(s.eq_open)),
+            (WindowKey::Library, MenuItem::cmd(tr!("menu.main.mediaLibrary"), "Alt+L", C::ToggleLibraryWindow).checked(s.ml_open)),
+        ];
+        items.extend(windows.into_iter().filter(|(key, _)| self.window_def(*key).is_some()).map(|(_, item)| item));
+        items.extend(self.own_window_items());
+        items.extend(self.plugin_window_items());
         // A bar has its own place on the screen.
         if crate::bar::edge(self).is_none() {
             items.push(MenuItem::sub(
@@ -1880,10 +1924,9 @@ impl Model {
         use Command as C;
         let s = self.settings();
         let fmt = |label: &str, f: &str| MenuItem::action(label, "", MenuAction::TitleFormat(f.to_string())).checked(s.titlefmt == f);
-        vec![
-            MenuItem::cmd(tr!("menu.options.preferences"), "Ctrl+P", C::Preferences),
-            #[cfg(feature = "plugins")]
-            MenuItem::cmd(tr!("menu.options.plugIns"), "", C::Plugins),
+        let mut items = vec![MenuItem::cmd(tr!("menu.options.preferences"), "Ctrl+P", C::Preferences)];
+        items.extend(self.plugin_option_items());
+        items.extend([
             MenuItem::cmd(tr!("menu.options.galleryPopampApp"), "", C::Gallery),
             MenuItem::sep(),
             MenuItem::cmd(tr!("menu.options.timeElapsed"), "Ctrl+T", C::TimeElapsed).checked(!s.timeleftmode),
@@ -1931,12 +1974,12 @@ impl Model {
                     MenuItem::action(tr!("menu.options.limiterPreventsClipping"), "", MenuAction::EqLimiter).checked(s.eq_limiter),
                 ],
             ),
-        ]
+        ]);
+        items
     }
 
     pub fn vis_menu(&self) -> Vec<MenuItem> {
         let s = self.settings();
-        #[cfg_attr(not(feature = "visualizers"), allow(unused_mut))]
         let mut items = vec![
             MenuItem::action(tr!("menu.visualization.spectrumAnalyzer"), "", MenuAction::VisMode(1)).checked(s.sa == 1),
             MenuItem::action(tr!("menu.visualization.oscilloscope"), "", MenuAction::VisMode(2)).checked(s.sa == 2),
@@ -1953,7 +1996,6 @@ impl Model {
             MenuItem::action(tr!("menu.visualization.scopeSolid"), "", MenuAction::OscStyle(2)).checked(s.osc_style == 2),
             MenuItem::action(tr!("menu.visualization.scopeAfterglow"), "", MenuAction::OscStyle(3)).checked(s.osc_style == 3),
         ];
-        #[cfg(feature = "visualizers")]
         items.extend(self.visualizer_items());
         items
     }
@@ -2258,7 +2300,7 @@ mod tests {
     fn the_options_menu_offers_plugins_only_in_a_build_with_them() {
         let m = Model::for_tests();
         let offered = m.options_menu().iter().any(|i| i.label == "Plug-ins…");
-        assert_eq!(offered, cfg!(feature = "plugins"));
+        assert_eq!(offered, crate::plugins::ON);
     }
 
     #[test]
@@ -2473,12 +2515,12 @@ mod tests {
         assert!(top.checked && toolbar(&m, "Size").is_some(), "where and how big it will be, chosen before it is on");
         m.on_menu(on.action.unwrap());
         assert!(matches!(m.ui.last(), Some(UiReq::SkinChanged)), "the window is made again as a bar");
-        assert_eq!(crate::bind::view(&m, WindowKey::Main), View::Bar);
-        assert_eq!(crate::bind::placement(&m, WindowKey::Main), Placement::Bar(BarEdge::Top));
-        assert_eq!(crate::bind::view(&m, WindowKey::Eq), View::Normal);
+        assert_eq!(crate::bind::view(&m, WindowKey::Main.into()), View::Bar);
+        assert_eq!(crate::bind::placement(&m, WindowKey::Main.into()), Placement::Bar(BarEdge::Top));
+        assert_eq!(crate::bind::view(&m, WindowKey::Eq.into()), View::Normal);
         assert!(toolbar(&m, "On").unwrap().checked);
         m.settings_mut().windowshade = true;
-        assert_eq!(crate::bind::view(&m, WindowKey::Main), View::Bar, "a bar has no shade mode");
+        assert_eq!(crate::bind::view(&m, WindowKey::Main.into()), View::Bar, "a bar has no shade mode");
     }
 
     #[test]
