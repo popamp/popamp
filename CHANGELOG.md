@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-02
+
 ### Changed
 
 - **Skins for Popamp 1.4.0 describe all their windows.** A skin with
@@ -16,18 +18,54 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Artists and albums in playlists.** With *Show artists and albums in
+  playlists* (Preferences, Media library; off by default) a playlist or a
+  smart playlist in the library shows its own artists and albums over the
+  table, as All music does, and a pick in them narrows the list in its
+  own order.
+- **The equalizer graph in a skin's own pictures.** A skin's `eq-graph`
+  can name its `ground`, its `line` colours and its `preamp` line like any
+  other element's pictures, so a skin needs no `eqmain` sheet in the
+  classic layout for it.
 - **Skins can have windows of their own**, up to 8 besides the player's,
   each named by an id and listed in the main menu. A skin's button opens
   any of its windows by id, and a window can give one part a share of its
   width, such as `"70%"`. The player keeps each window's place, size and
   state under its id. A skin can give each of its windows a hotkey; one
   the player already uses is left out, with a warning.
+- **The media library shows your albums as a grid of covers.** The
+  new Albums row under All music lists every album as its cover with
+  its title and artist under it. An album is the tracks of one folder
+  with the same album tag, so a disc image and its rip side by side stay
+  apart. A click picks an album, a double click or Enter plays it, the
+  middle button enqueues it, and its menu also opens its folder. The
+  search narrows the albums, the arrow keys move across them, and a
+  picture let go on a tile becomes the cover of all its tracks. Covers
+  are read in the background, so a large library opens at once.
+- **A plug-in's panel can show the playing track's cover**: the new
+  `cover` element is drawn by the player, so the plug-in sends nothing
+  for it and needs no permission to read files. A track without a cover
+  shows the player's logo in grey with "No cover" under it.
+- **A plug-in's panel can show that it is working**: the new `busy`
+  element is a spinner the player turns while the plug-in searches,
+  such as for lyrics on a slow connection.
+- **A panel plug-in can keep what it found beside the track** (plug-in
+  API 1.3): with `beside = ["lrc"]` among its permissions it reads and
+  writes `Song.lrc` beside `Song.flac`, so lyrics are searched for once.
+  Only `.lrc` files, only beside a local file, and only beside the track
+  it is searching for; every read and write goes in its journal.
 - **A plug-in's panel can come without the skin's frame**: with
   `frame = false` under `[panel]` in its manifest, the panel is its whole
   window, moved, resized and closed by its own elements.
 
 ### Fixed
 
+- **Plug-in windows come back with the player.** Restored from the
+  taskbar, the player brought back its equalizer, playlist and library,
+  but plug-in windows and a skin's own windows stayed behind other
+  programs' windows. The docked ones are now tied to the main window as
+  well, and a window of its own, such as a visualizer's, minimized with
+  the player is brought back when the player is.
 - **Internet radio no longer breaks off on a slow connection.** A stream
   is now read ahead by a thread of its own; it starts playing once a few
   seconds are gathered, and after a stall that used them up it gathers
@@ -902,7 +940,8 @@ First release.
 - **Packaging:** desktop entry, `.wsz` MIME type, icons and a per-user
   install script.
 
-[Unreleased]: https://github.com/popamp/popamp/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/popamp/popamp/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/popamp/popamp/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/popamp/popamp/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/popamp/popamp/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/popamp/popamp/compare/v1.0.4...v1.1.0

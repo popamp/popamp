@@ -63,7 +63,34 @@ impl Skin {
         // The vector skin of the popamp-skin-default repository, built in.
         let files = popamp_skin_default::FILES.iter().map(|(name, data)| (name.to_string(), data.to_vec())).collect();
         // The files are part of the program; a test loads them.
-        vector::load_onto(Skin::bare(), &files, colors).expect("the built-in skin loads")
+        vector::load_onto(Skin::bare().with_classic_sheets(), &files, colors).expect("the built-in skin loads")
+    }
+
+    /// The classic sheets Popamp draws itself, in `classic/`: what a
+    /// classic skin, or a skin on the classic layout, shows for a sheet it
+    /// lacks. The default skin's own windows do not use them; they were
+    /// drawn by its generator, in its look, and change only by hand.
+    fn with_classic_sheets(mut self) -> Skin {
+        macro_rules! sheets {
+            ($($s:ident $f:literal),*) => { [$((Sheet::$s, include_bytes!(concat!("../classic/", $f)) as &[u8])),*] };
+        }
+        let classic = sheets!(
+            Main "main.svg", CButtons "cbuttons.svg", TitleBar "titlebar.svg", ShufRep "shufrep.svg", Volume "volume.svg",
+            Balance "balance.svg", MonoSter "monoster.svg", PlayPaus "playpaus.svg", PosBar "posbar.svg", EqMain "eqmain.svg",
+            EqEx "eq_ex.svg", PlEdit "pledit.svg"
+        );
+        for (sheet, data) in classic {
+            // The files are part of the program; a test loads them.
+            let id = self.svgs.add(data, None).expect("a classic sheet loads");
+            let (w, h) = sheet.size();
+            if let Some(r) = self.svgs.raster(id, Rect { x: 0, y: 0, w, h }, w, h) {
+                let mut b = Bitmap::new(w, h, 0);
+                b.overlay(&r, 0, 0, (0, 0, w, h));
+                self.sheets.insert(sheet, b);
+            }
+            self.sheet_svgs.insert(sheet, id);
+        }
+        self
     }
 
     /// The built-in skin as x1 bitmaps, for classic skins to fall back on.
@@ -116,6 +143,19 @@ impl Skin {
 
     pub fn sheet(&self, s: Sheet) -> &Bitmap {
         &self.sheets[&s]
+    }
+
+    /// The colours down the left column of `paint`, from the top, as
+    /// `0xRRGGBB`: what the equalizer's curve is drawn in at each height.
+    pub fn colors(&self, paint: layout::Paint) -> Vec<u32> {
+        let src = paint.src;
+        match paint.picture {
+            Picture::Sheet(s) => (0..src.h).map(|y| self.sheet(s).get(src.x, src.y + y).unwrap_or(0xffffff) & 0xffffff).collect(),
+            Picture::Svg(id) => match self.svgs.raster(id, src, src.w, src.h) {
+                Some(r) => (0..src.h).map(|y| r.px[(y * r.w) as usize] & 0xffffff).collect(),
+                None => vec![0xffffff; src.h.max(0) as usize],
+            },
+        }
     }
 
     /// Whether `paint`, drawn with its corner at 0, 0, covers `x`, `y`
@@ -390,7 +430,7 @@ mod tests {
         let last = first.color_sets.last().unwrap().clone();
         let other = Skin::builtin_vector(Some(&last));
         assert_eq!(other.color_set, first.color_sets.len() - 1);
-        assert_ne!(other.sheet(Sheet::Main).px, first.sheet(Sheet::Main).px, "another set paints the pictures");
+        assert_ne!(other.sheet(Sheet::Text).px, first.sheet(Sheet::Text).px, "another set paints the lettering");
     }
 
     #[test]

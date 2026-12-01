@@ -591,6 +591,10 @@ smartPlaylists = "Listas inteligentes"
 folders = "Carpetas"
 # All music
 allMusic = "Toda la música"
+# Albums
+albums = "Álbumes"
+# Various artists
+variousArtists = "Varios artistas"
 # Scanning: {done}
 scanningDone = "Analizando: {done}"
 # {n} track | {n} tracks
@@ -643,6 +647,8 @@ nTracksToPlaylist = ["BIBLIOTECA: {n} PISTA A LA LISTA", "BIBLIOTECA: {n} PISTAS
 newSmartPlaylist = "Nueva lista inteligente"
 # A PLAYLIST IS CALLED {name} ALREADY
 playlistNameTaken = "YA HAY UNA LISTA LLAMADA {name}"
+# LIBRARY: CANNOT OPEN THE FOLDER
+cannotOpenFolder = "BIBLIOTECA: NO SE PUEDE ABRIR LA CARPETA"
 
   [library.column]
   # Artist
@@ -693,6 +699,8 @@ playlistNameTaken = "YA HAY UNA LISTA LLAMADA {name}"
   rate = "Valorar"
   # File info…
   fileInfo = "Información del archivo…"
+  # Open folder
+  openFolder = "Abrir carpeta"
   # Remove from “{name}”
   removeFromName = "Quitar de «{name}»"
   # New playlist…
@@ -885,6 +893,8 @@ forgotMissing = ["Se olvidaron las reproducciones y valoraciones de {n} archivo 
   scanFoldersAtStartup = "Analizar las carpetas al iniciar"
   # Scan the folders periodically
   scanFoldersPeriodically = "Analizar las carpetas periódicamente"
+  # Show artists and albums in playlists
+  artistsAlbumsInPlaylists = "Mostrar artistas y álbumes en las listas de reproducción"
 
   [prefs.field]
   # Playlist font size

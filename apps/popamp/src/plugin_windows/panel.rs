@@ -91,7 +91,7 @@ pub fn press(panel: &Panel, view: &mut View, area: Rect, x: i32, y: i32) -> Pres
             view.pressed = Some(i);
             Press::Held
         }
-        Kind::Text { .. } | Kind::Lines { .. } => Press::Nothing,
+        Kind::Text { .. } | Kind::Lines { .. } | Kind::Cover | Kind::Busy => Press::Nothing,
     }
 }
 
@@ -160,6 +160,11 @@ pub struct Shown<'a> {
     pub words: Option<&'a Publish>,
     pub player_text: &'a dyn Fn(Text) -> Option<String>,
     pub position_ms: u64,
+    /// The track that plays, and its cover.
+    pub playing: Option<&'a str>,
+    pub cover: &'a crate::fileinfo::OneCover,
+    /// How long the plug-in has been working on something, if it is.
+    pub busy: Option<std::time::Duration>,
 }
 
 /// Draws the panel into `area` of the canvas.
@@ -188,8 +193,49 @@ pub fn draw(b: &mut Canvas, font: &mut Font, area: Rect, shown: &Shown, view: &m
                 let lines = shown.words.and_then(|w| w.lines.get(lines)).map_or(&[][..], Vec::as_slice);
                 draw_lines(b, font, r, (i, lines, *align, *follow), shown.position_ms, view, look);
             }
+            Kind::Cover => {
+                let Some(track) = shown.playing else { continue };
+                if shown.cover.with(track, b.screen_size(r), |art| art.map(|a| b.picture(a, r))).is_none() {
+                    let bg = look.colors.normal_bg;
+                    let (logo, caption) = crate::fileinfo::no_cover_parts(r, look.row_h());
+                    crate::fileinfo::with_no_cover(b.screen_size(logo).0, bg, |art| b.picture(art, logo));
+                    let dim = popamp_skin::bitmap::mix(look.colors.normal, bg, 0.45);
+                    b.text_centred(font, caption, tr!("library.noCover"), "H", look.px, dim, Align::Center);
+                }
+            }
+            Kind::Busy => {
+                if let Some(busy) = shown.busy.filter(|b| *b >= SPIN_AFTER) {
+                    spin(b, r, busy, look);
+                }
+            }
             Kind::Drag | Kind::Resize => {}
         }
+    }
+}
+
+/// How long the plug-in works before the spinner shows: an answer that
+/// comes sooner would only make it flicker.
+const SPIN_AFTER: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// Eight dots on a circle in `r`, the lit one going round once a second
+/// with the others fading behind it.
+fn spin(b: &mut Canvas, r: Rect, busy: std::time::Duration, look: Look) {
+    const DOTS: u32 = 8;
+    let side = r.w.min(r.h);
+    let dot = (side / 5).max(1);
+    let radius = (side - dot) as f32 / 2.0;
+    let (cx, cy) = (r.x as f32 + r.w as f32 / 2.0, r.y as f32 + r.h as f32 / 2.0);
+    let head = (busy.as_millis() / (1000 / DOTS as u128)) as u32 % DOTS;
+    for i in 0..DOTS {
+        let angle = std::f32::consts::TAU * i as f32 / DOTS as f32;
+        let x = (cx + radius * angle.sin() - dot as f32 / 2.0).round() as i32;
+        let y = (cy - radius * angle.cos() - dot as f32 / 2.0).round() as i32;
+        let behind = (head + DOTS - i) % DOTS;
+        let colour = match behind {
+            0 => look.colors.current,
+            _ => popamp_skin::bitmap::mix(look.colors.normal, look.colors.normal_bg, behind as f32 / DOTS as f32),
+        };
+        b.fill(x, y, dot, dot, colour);
     }
 }
 
@@ -306,7 +352,9 @@ lines = "plugin:lyrics"
         let p = panel();
         let lines = (0..count).map(|n| line("WWWWWW", Some(n as u64 * 1000))).collect();
         let words = Publish::default().text("status", "Searching").lines("lyrics", lines);
-        let shown = Shown { panel: &p, words: Some(&words), player_text: &|_| None, position_ms: ms };
+        let cover = crate::fileinfo::OneCover::default();
+        let shown =
+            Shown { panel: &p, words: Some(&words), player_text: &|_| None, position_ms: ms, playing: None, cover: &cover, busy: None };
         let mut bitmap = Bitmap::new(200, 100, 0x123456);
         let mut canvas = Canvas::new(&mut bitmap, Scale::ONE);
         draw(
@@ -326,6 +374,53 @@ lines = "plugin:lyrics"
         seen.sort_unstable();
         seen.dedup();
         seen
+    }
+
+    #[test]
+    fn a_cover_element_shows_the_cover_of_the_track_that_plays() {
+        let (dir, song) = crate::fileinfo::tests::folder_with_cover("panel-cover");
+        let p =
+            popamp_skin::panel::parse("panel.toml", "size = [200, 100]\n[[element]]\ntype = \"cover\"\nrect = [0, 0, 100, 100]\n").unwrap();
+        let cover = crate::fileinfo::OneCover::default();
+        let mut bitmap = Bitmap::new(200, 100, 0x123456);
+        for playing in [None, Some(song.as_str())] {
+            let shown = Shown { panel: &p, words: None, player_text: &|_| None, position_ms: 0, playing, cover: &cover, busy: None };
+            let area = Rect { x: 0, y: 0, w: 200, h: 100 };
+            draw(
+                &mut Canvas::new(&mut bitmap, Scale::ONE),
+                &mut Font::load("sans-serif"),
+                area,
+                &shown,
+                &mut View::default(),
+                Look { colors: &COLORS, px: 10 },
+            );
+            let centre = bitmap.get(50, 50).map(|c| c & 0xff_ffff);
+            assert_eq!(centre, Some(if playing.is_some() { 0x11_2233 } else { 0 }), "{playing:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_spinner_turns_while_the_plugin_works_and_only_then() {
+        let p = popamp_skin::panel::parse("panel.toml", "size = [40, 40]\n[[element]]\ntype = \"busy\"\nrect = [0, 0, 40, 40]\n").unwrap();
+        let cover = crate::fileinfo::OneCover::default();
+        let drawn = |busy: Option<u64>| {
+            let busy = busy.map(std::time::Duration::from_millis);
+            let shown = Shown { panel: &p, words: None, player_text: &|_| None, position_ms: 0, playing: None, cover: &cover, busy };
+            let mut bitmap = Bitmap::new(40, 40, 0x123456);
+            let mut canvas = Canvas::new(&mut bitmap, Scale::ONE);
+            let look = Look { colors: &COLORS, px: 10 };
+            draw(&mut canvas, &mut Font::load("sans-serif"), Rect { x: 0, y: 0, w: 40, h: 40 }, &shown, &mut View::default(), look);
+            bitmap
+        };
+        let white = |b: &Bitmap| {
+            (0..40).flat_map(|y| (0..40).map(move |x| (x, y))).filter(|&(x, y)| b.get(x, y) == Some(0xffffff)).collect::<Vec<_>>()
+        };
+        assert!(white(&drawn(None)).is_empty(), "idle");
+        assert!(white(&drawn(Some(100))).is_empty(), "not for a quick answer: it would only flicker");
+        let (now, later) = (white(&drawn(Some(1000))), white(&drawn(Some(1250))));
+        assert!(!now.is_empty(), "turning");
+        assert_ne!(now, later, "it turns");
     }
 
     #[test]

@@ -209,6 +209,9 @@ settings! {
     /// The height of its artists and albums over the table as dragged;
     /// 0 for two fifths of the room the three share.
     ml_panes: i32 = 0,
+    /// Playlists show their artists and albums over the table too, as
+    /// All Music does. Off by default: a playlist is often short.
+    ml_list_panes: bool = false,
     /// The open nodes of the library's views tree, split by tabs, and the
     /// view it shows; see `LibraryPane::tree_state`.
     ml_tree: String = "b:folders\tb:playlists\tb:smart".to_string(),

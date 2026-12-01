@@ -183,6 +183,8 @@ pub struct Model {
     pub pl_dirty: u64,
     /// Goes up whenever Popamp changes a file's tags, so covers are read again.
     pub tags_generation: u64,
+    /// The cover of the track that plays, for plug-in panels.
+    pub now_cover: crate::fileinfo::OneCover,
     /// The library track File info is about; none when it is about the
     /// playlist.
     pub info_file: Option<Entry>,
@@ -304,11 +306,13 @@ impl Model {
         let mut lib = popamp_core::library::Library::load(&paths.library_file());
         lib.stats = Stats::load(&paths.stats_file());
         let mut library = crate::library::LibraryPane::new(lib);
+        library.covers = crate::albums::Covers::new(crate::albums::spawn_reader(events.clone()));
         library.smart = popamp_core::smart::load(&paths.smart_file());
         library.plain = popamp_core::plain::load(&paths.playlists_dir());
         library.columns = crate::library::Columns::parse(&config.settings.ml_columns);
         library.left = config.settings.ml_left;
         library.panes_h = config.settings.ml_panes;
+        library.set_list_panes(config.settings.ml_list_panes);
         library.restore_tree_state(&config.settings.ml_tree, &config.settings.ml_view);
         library.recount();
         let skin = Skin::builtin_vector(Some(&config.settings.skin_colors));
@@ -352,6 +356,7 @@ impl Model {
             last_dir: None,
             pl_dirty: 0,
             tags_generation: 0,
+            now_cover: crate::fileinfo::OneCover::default(),
             info_file: None,
         };
         let skin = m.settings().skin.clone();
@@ -1153,6 +1158,7 @@ impl Model {
     /// them again, and covers are read again.
     pub fn tags_changed(&mut self, location: &str) {
         self.tags_generation += 1;
+        self.now_cover.forget();
         self.library_retag(location);
         let fmt = self.format.clone();
         let ids: Vec<u64> = self.playlist.entries().iter().filter(|e| e.location == location).map(|e| e.id).collect();
@@ -1441,6 +1447,7 @@ impl Model {
                 self.ui.push(UiReq::Panel(PanelKind::FileInfo));
             }
             C::LibraryFileInfo => self.library_file_info(),
+            C::LibraryOpenFolder => self.library_open_folder(),
             C::LibraryPlaylistNew => self.request_dialog(DialogKind::NewPlaylist),
             C::LibraryPlaylistRename => {
                 if let Some(index) = self.library.plain_index() {
@@ -2393,10 +2400,21 @@ mod tests {
         let colours = |m: &Model| m.main_menu().into_iter().find(|i| i.label == "Colours").unwrap().sub;
         let sets = colours(&m);
         assert!(sets[0].checked);
-        let before = m.skin.sheet(popamp_skin::Sheet::Main).px.clone();
+        // The main window's panel, as the skin draws it.
+        let panel = |m: &Model| {
+            let main = m.skin.layout.window(popamp_skin::layout::WindowKey::Main).unwrap();
+            let mut images = main.normal.elements.iter().filter_map(|e| match &e.kind {
+                popamp_skin::layout::Kind::Image { look, .. } => look.normal,
+                _ => None,
+            });
+            let p = images.next().expect("a panel");
+            let popamp_skin::Picture::Svg(id) = p.picture else { panic!("a picture of the skin's own") };
+            m.skin.svgs.raster(id, p.src, p.src.w, p.src.h).unwrap().px.clone()
+        };
+        let before = panel(&m);
         m.on_menu(sets[1].action.clone().unwrap());
         assert!(colours(&m)[1].checked);
-        assert_ne!(m.skin.sheet(popamp_skin::Sheet::Main).px, before, "the pictures in the other set");
+        assert_ne!(panel(&m), before, "the pictures in the other set");
         assert!(matches!(m.ui.last(), Some(UiReq::SkinChanged)));
     }
 

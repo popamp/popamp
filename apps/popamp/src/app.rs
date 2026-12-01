@@ -156,6 +156,10 @@ pub struct App {
     /// The companions hidden while the main window is minimized, where
     /// they do not go to the Dock with it (macOS).
     hidden_with_main: Vec<WinSlot>,
+    /// The windows of their own, not tied to the main one, minimized with
+    /// it: they come back when it does, as the window manager brings back
+    /// only the main window and the ones tied to it.
+    minimized_with_main: Vec<WinSlot>,
     /// Under Wayland on COSMIC: the windows not docked to the main one,
     /// hidden while it is dragged, which would take them along, and when
     /// to show them again where they were should COSMIC not tell that the
@@ -212,6 +216,7 @@ impl App {
             start_minimized,
             popup_focus_check: None,
             hidden_with_main: Vec::new(),
+            minimized_with_main: Vec::new(),
             aside: Vec::new(),
             covered: false,
             aside_until: None,
@@ -486,13 +491,34 @@ impl App {
             return;
         }
         let owned = platform::OWNED_FOLLOW_OWNER && self.win(WinSlot::Main).is_some_and(|w| w.role == WindowRole::Main);
+        self.minimized_with_main.clear();
         for k in WinSlot::every() {
             if owned && k != WinSlot::Main {
                 continue;
             }
-            if let Some(w) = self.win(k).filter(|w| w.visible).and_then(|w| w.window.top()) {
-                w.set_minimized(on);
+            let Some(w) = self.win(k).filter(|w| w.visible) else { continue };
+            if let Some(top) = w.window.top() {
+                top.set_minimized(on);
+                if on && k != WinSlot::Main && w.role != WindowRole::Docked {
+                    self.minimized_with_main.push(k);
+                }
             }
+        }
+    }
+
+    /// Brings back the windows of their own minimized with the main
+    /// window, now that it is back, and gives it the keys again.
+    fn restore_minimized_companions(&mut self) {
+        let back = std::mem::take(&mut self.minimized_with_main);
+        let mut any = false;
+        for k in back {
+            if let Some(top) = self.win(k).filter(|w| w.visible).and_then(|w| w.window.top()).filter(|t| t.is_minimized() != Some(false)) {
+                top.set_minimized(false);
+                any = true;
+            }
+        }
+        if let Some(main) = self.win(WinSlot::Main).and_then(|w| w.window.top()).filter(|_| any) {
+            main.focus_window();
         }
     }
 
@@ -509,12 +535,13 @@ impl App {
         }
     }
 
-    /// Ties the equalizer and the playlist to an ordinary main window, so
-    /// that the window manager brings all three up together. A bar is a
+    /// Ties every docked window, the plug-ins' and the skin's own too, to
+    /// an ordinary main window, so that the window manager brings them up
+    /// with it from the taskbar. A bar is a
     /// panel of the desktop, and nothing is tied to it.
     fn attach_docked(&self) {
         let owner = self.win(WinSlot::Main).filter(|w| w.role == WindowRole::Main).and_then(|w| w.window.top()).map(|w| &**w);
-        for k in [WinSlot::Eq, WinSlot::Playlist, WinSlot::Library] {
+        for k in WinSlot::every().filter(|&k| k != WinSlot::Main) {
             if let Some(w) = self.win(k).filter(|w| w.role == WindowRole::Docked).and_then(|w| w.window.top()) {
                 if let Err(e) = self.platform.attach(w, owner) {
                     log::warn!("cannot tie {k:?} to the main window: {e}");
@@ -1405,6 +1432,27 @@ impl App {
 
     // --- docking & moving -------------------------------------------------------
 
+    /// The edges a window at `pos` may be resized to, in screen pixels:
+    /// the left and right of the other windows level with it, and the top
+    /// and bottom of those above or below it. None with snapping off.
+    fn edges_beside(&self, k: WinSlot, pos: (i32, i32)) -> Option<(Vec<i32>, Vec<i32>)> {
+        let s = self.model.settings();
+        let (me, snap) = (self.rect(k)?, s.snaplen);
+        if !s.snap {
+            return None;
+        }
+        let (mut xs, mut ys) = (Vec::new(), Vec::new());
+        for (x, y, w, h) in WinSlot::every().filter(|&o| o != k).filter_map(|o| self.rect(o)) {
+            if y < pos.1 + me.3 + snap && y + h > pos.1 - snap {
+                xs.extend([x, x + w]);
+            }
+            if x < pos.0 + me.2 + snap && x + w > pos.0 - snap {
+                ys.extend([y, y + h]);
+            }
+        }
+        Some((xs, ys))
+    }
+
     fn rect(&self, k: WinSlot) -> Option<(i32, i32, i32, i32)> {
         let w = self.win(k)?;
         if !w.visible || (k == WinSlot::Library && self.library_maxed) {
@@ -1649,7 +1697,20 @@ impl App {
                     Some((y, area)) => reach_bottom(dim, want, |n| y + s.px(n), area.y + area.h),
                     None => dim.snap(want),
                 };
-                if crate::bind::resize(&mut self.model, k, *start_size, dx, dy, height) {
+                // A plug-in window's border also stops at the edges of the
+                // windows beside it, off its steps, as the bottom does at
+                // the screen's.
+                let edges = top.filter(|_| k.plugin_index().is_some()).and_then(|p| Some((p, self.edges_beside(k, p)?)));
+                let snap = self.model.settings().snaplen;
+                let width = |dim: Dim, want: i32| match &edges {
+                    Some((p, (xs, _))) => snap_end(dim.snap(want), dim_min(dim), |n| p.0 + s.px(n), xs, snap),
+                    None => dim.snap(want),
+                };
+                let height = |dim: Dim, want: i32| match &edges {
+                    Some((p, (_, ys))) => snap_end(height(dim, want), dim_min(dim), |n| p.1 + s.px(n), ys, snap),
+                    None => height(dim, want),
+                };
+                if crate::bind::resize(&mut self.model, k, *start_size, (dx, dy), (width, height)) {
                     self.apply_layout(k);
                 }
             }
@@ -2586,8 +2647,9 @@ impl ApplicationHandler<AppEvent> for App {
                     w.focused = f;
                 }
                 if f && k == WinSlot::Main {
-                    // Back from the Dock: so are the companions.
+                    // Back from the Dock or the taskbar: so are the companions.
                     self.show_hidden_companions();
+                    self.restore_minimized_companions();
                 }
                 // On macOS raising does not move the focus. X11 window
                 // managers may focus a window brought up, which would come
@@ -2984,6 +3046,29 @@ fn reach_bottom(dim: Dim, want: i32, end: impl Fn(i32) -> i32, limit: i32) -> i3
     }
 }
 
+/// The shortest length a window may have along `dim`.
+fn dim_min(dim: Dim) -> i32 {
+    match dim {
+        Dim::Fixed(n) | Dim::Free { min: n, .. } => n,
+    }
+}
+
+/// `len` skin pixels, or, when its end (`end` gives it in screen pixels)
+/// is within `snap` of one of `edges`, the length that ends right at the
+/// nearest of them, never under `min`.
+fn snap_end(len: i32, min: i32, end: impl Fn(i32) -> i32, edges: &[i32], snap: i32) -> i32 {
+    let at = end(len);
+    let Some(edge) = edges.iter().copied().filter(|e| (e - at).abs() <= snap).min_by_key(|e| (e - at).abs()) else { return len };
+    let mut n = len;
+    while end(n) < edge {
+        n += 1;
+    }
+    while n > min && end(n) > edge {
+        n -= 1;
+    }
+    n
+}
+
 /// Where `b`, which touched `a` before, goes now that `a` is at `now` and
 /// `b` has `size`, and whether `b` was above or below `a`; `None` if they
 /// did not touch.
@@ -3233,6 +3318,17 @@ mod tests {
         assert_eq!(fit_bottom(dim, 232, 900 + 232, end, 1000), 232, "parked over the edge by the user");
         assert_eq!(fit_bottom(dim, 261, 900 + 232, end, 1000), 232, "growing further is refused");
         assert_eq!(fit_bottom(Dim::Fixed(14), 14, 0, end, 1000), 14);
+    }
+
+    #[test]
+    fn a_border_near_another_window_s_edge_ends_on_it_off_its_steps() {
+        // At 150 %, from y 100: 290 skin pixels end at 535.
+        let end = |n: i32| 100 + n * 3 / 2;
+        assert_eq!(snap_end(290, 116, end, &[540], 10), 293, "down to the playlist's bottom");
+        assert_eq!(snap_end(290, 116, end, &[530], 10), 287, "or up to it");
+        assert_eq!(snap_end(290, 116, end, &[530, 537], 10), 291, "to the nearest edge");
+        assert_eq!(snap_end(290, 116, end, &[560], 10), 290, "too far: on the step");
+        assert_eq!(snap_end(120, 116, end, &[272], 10), 116, "never under the smallest");
     }
 
     #[test]

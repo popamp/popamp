@@ -591,6 +591,10 @@ smartPlaylists = "Умные плейлисты"
 folders = "Папки"
 # All music
 allMusic = "Вся музыка"
+# Albums
+albums = "Альбомы"
+# Various artists
+variousArtists = "Разные исполнители"
 # Scanning: {done}
 scanningDone = "Сканирование: {done}"
 # {n} track | {n} tracks
@@ -643,6 +647,8 @@ nTracksToPlaylist = ["МЕДИАТЕКА: {n} ТРЕК В ПЛЕЙЛИСТ", "М
 newSmartPlaylist = "Новый умный плейлист"
 # A PLAYLIST IS CALLED {name} ALREADY
 playlistNameTaken = "ПЛЕЙЛИСТ {name} УЖЕ ЕСТЬ"
+# LIBRARY: CANNOT OPEN THE FOLDER
+cannotOpenFolder = "МЕДИАТЕКА: НЕ УДАЛОСЬ ОТКРЫТЬ ПАПКУ"
 
   [library.column]
   # Artist
@@ -693,6 +699,8 @@ playlistNameTaken = "ПЛЕЙЛИСТ {name} УЖЕ ЕСТЬ"
   rate = "Оценить"
   # File info…
   fileInfo = "Сведения о файле…"
+  # Open folder
+  openFolder = "Открыть папку"
   # Remove from “{name}”
   removeFromName = "Убрать из «{name}»"
   # New playlist…
@@ -885,6 +893,8 @@ forgotMissing = ["Забыты история и оценки {n} пропавш
   scanFoldersAtStartup = "Сканировать папки при запуске"
   # Scan the folders periodically
   scanFoldersPeriodically = "Сканировать папки периодически"
+  # Show artists and albums in playlists
+  artistsAlbumsInPlaylists = "Показывать исполнителей и альбомы в плейлистах"
 
   [prefs.field]
   # Playlist font size

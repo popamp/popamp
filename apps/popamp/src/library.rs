@@ -13,7 +13,11 @@
 //!   all of them.
 //! - *shown*: the tracks in the table, after view, panes and search.
 //! - *picked*: the selected tracks, or all the shown ones when none is.
+//! - *albums view*: the row under all music; a grid of the albums
+//!   (`crate::albums`) stands in for the panes and the table, and the
+//!   shown tracks are the picked album's, or all the albums' when none is.
 
+use crate::albums::{Album, Covers, Grid};
 use crate::canvas::Canvas;
 use crate::dialogs::DialogKind;
 use crate::font::Font;
@@ -33,7 +37,6 @@ use popamp_core::Command;
 use popamp_skin::bitmap::mix;
 use popamp_skin::Bitmap;
 use popamp_skin::{PlColors, Rect};
-use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -44,6 +47,8 @@ use std::time::Instant;
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum View {
     All,
+    /// The albums as a grid of covers.
+    Albums,
     /// A node holding the rows of one kind: a branch. It is no view.
     Branch(Branch),
     /// A smart playlist, by its place in the lists; in its own order and
@@ -445,6 +450,9 @@ struct Parts {
     /// The artists and the albums, when the view has them.
     panes: Option<[Table; 2]>,
     table: Table,
+    /// The albums view's tiles, in the table's rows; the table then has
+    /// no header.
+    grid: Option<Grid>,
     /// The gaps that drag: right of the left panel, and under the artists
     /// and the albums when they show.
     splitter: Option<Rect>,
@@ -466,9 +474,9 @@ impl Parts {
     /// Lays the parts out for `at`; `panes` leaves room for the artists and
     /// the albums above the table; `left` is the left panel's width and
     /// `panes_h` their height as the user dragged them, 0 for ones that
-    /// follow the window. Each list keeps the right of its room for its
-    /// scroll bar.
-    fn new(at: Place, panes: bool, left: i32, panes_h: i32) -> Parts {
+    /// follow the window; `grid` puts the albums where the table is. Each
+    /// list keeps the right of its room for its scroll bar.
+    fn new(at: Place, panes: bool, grid: bool, left: i32, panes_h: i32) -> Parts {
         let Place { r, px, .. } = at;
         let bar_w = at.thumb.map_or(OWN_BAR, |t| t.0);
         let row_h = px + 3;
@@ -485,19 +493,21 @@ impl Parts {
         let search_h = row_h + 3;
         let (list_y, list_h) = (r.y + search_h + 2, (body_h - search_h - 2).max(0));
         let table = |x: i32, y: i32, w: i32, h: i32| {
-            let head = row_h.min(h.max(0));
+            let head = if grid { 0 } else { row_h.min(h.max(0)) };
             Table { header: rect(x, y, w, head), rows: rect(x, y + head, (w - bar_w).max(0), (h - head).max(0)) }
         };
         let panes_h = if panes { panes_height(list_h, row_h, panes_h) } else { 0 };
         let half = ((w - 3) / 2).max(0);
         let ty = list_y + if panes { panes_h + 3 } else { 0 };
+        let main = table(x, ty, w, list_y + list_h - ty);
         Parts {
             views: rect(r.x, r.y, (views_w - bar_w).max(0), views_h),
             cover: panel.then(|| rect(r.x + (views_w - side) / 2, cover_y, side, side)),
             about: panel.then(|| rect(r.x, cover_y + side + 1, views_w, about_h)),
             search: rect(x, r.y, w, search_h),
             panes: panes.then(|| [table(x, list_y, half, panes_h), table(x + half + 3, list_y, (w - half - 3).max(0), panes_h)]),
-            table: table(x, ty, w, list_y + list_h - ty),
+            table: main,
+            grid: grid.then(|| Grid::new(main.rows, px)),
             splitter: (w > 0).then(|| rect(r.x + views_w, r.y, 3, body_h)),
             panes_splitter: (panes && w > 0).then(|| rect(x, list_y + panes_h, w, 3)),
             lists: rect(x, list_y, w, list_h),
@@ -529,14 +539,22 @@ impl Parts {
         }
     }
 
-    /// How many whole rows a list shows; at least one.
-    fn page(&self, list: Rect) -> usize {
-        (list.h / self.row_h).max(1) as usize
+    /// How high a row of `list` is: a line of tiles in the albums view.
+    fn line_h(&self, list: List) -> i32 {
+        match (list, self.grid) {
+            (List::Tracks, Some(g)) => g.line_h,
+            _ => self.row_h,
+        }
+    }
+
+    /// How many whole rows `list` shows; at least one.
+    fn page(&self, list: List) -> usize {
+        self.rows(list).map_or(1, |r| (r.h / self.line_h(list)).max(1) as usize)
     }
 
     /// The row of `list` at height `y`, before scrolling.
-    fn row(&self, list: Rect, y: i32) -> usize {
-        ((y - list.y).max(0) / self.row_h) as usize
+    fn row(&self, list: List, y: i32) -> usize {
+        self.rows(list).map_or(0, |r| ((y - r.y).max(0) / self.line_h(list)) as usize)
     }
 }
 
@@ -547,6 +565,13 @@ const ABOUT_LINES: usize = 4;
 const LEFT_MIN: i32 = 60;
 const LEFT_AUTO_MAX: i32 = 120;
 const RIGHT_MIN: i32 = 150;
+
+/// Drops a pick of a pane that no longer has its row.
+fn keep_pick(pick: &mut Option<String>, rows: &[GroupRow]) {
+    if pick.as_ref().is_some_and(|p| !rows.iter().any(|g| &g.name == p)) {
+        *pick = None;
+    }
+}
 
 /// How high the artists and the albums are over a table, all three
 /// sharing `list_h`: `panes_h` as dragged, each part keeping four rows,
@@ -586,14 +611,6 @@ fn left_width(w: i32, left: i32) -> i32 {
     (if left > 0 { left.clamp(LEFT_MIN, most) } else { auto }).min(w)
 }
 
-/// The cover on show: the track's, as large as the panel can show it at
-/// any zoom, and that shrunk to the size it was last drawn at.
-struct Shown {
-    path: String,
-    art: Option<Bitmap>,
-    sized: Option<((i32, i32), Bitmap)>,
-}
-
 /// A scan of the folders under way.
 #[derive(Debug)]
 pub struct Scan {
@@ -619,6 +636,8 @@ pub enum LibEvent {
     /// A cover was written into these files; into so many more it could
     /// not be.
     Covers(Vec<String>, usize),
+    /// An album's cover was read for its tile; none when it has none.
+    Cover(crate::albums::Ask, Option<Bitmap>),
 }
 
 /// A plain press on a table row: it carries the picked tracks once the
@@ -685,6 +704,11 @@ pub struct LibraryPane {
     /// What the panes list.
     artists: Vec<GroupRow>,
     albums: Vec<GroupRow>,
+    /// The albums view's albums, and the one picked there by its key.
+    tiles: Vec<Album>,
+    tile: Option<(String, String)>,
+    /// The covers of its tiles, read away from the window.
+    pub covers: Covers,
     /// The table's tracks, as places in `lib.tracks`.
     shown: Vec<usize>,
     selected: Vec<bool>,
@@ -707,12 +731,15 @@ pub struct LibraryPane {
     /// The height of the artists and the albums as dragged, 0 for two
     /// fifths of the lists; kept in `ml_panes`.
     pub panes_h: i32,
+    /// Playlists show their artists and albums too, as All Music does;
+    /// the preference `ml_list_panes`.
+    list_panes: bool,
     /// The gap held, and how far right of its left edge or below its top.
     splitting: Option<(Split, i32)>,
     /// The time zone the dates show in.
     tz: jiff::tz::TimeZone,
     /// Read when first drawn, kept while the same track is at the cursor.
-    shown_cover: RefCell<Option<Shown>>,
+    shown_cover: crate::fileinfo::OneCover,
     /// The list whose thumb the mouse holds, and how far below the
     /// thumb's top it does.
     dragging: Option<(List, i32)>,
@@ -749,6 +776,9 @@ impl LibraryPane {
             sort: (Sort::Artist, false),
             artists: Vec::new(),
             albums: Vec::new(),
+            tiles: Vec::new(),
+            tile: None,
+            covers: Covers::default(),
             shown: Vec::new(),
             selected: Vec::new(),
             cursor: 0,
@@ -760,9 +790,10 @@ impl LibraryPane {
             resizing: None,
             left: 0,
             panes_h: 0,
+            list_panes: false,
             splitting: None,
             tz: jiff::tz::TimeZone::system(),
-            shown_cover: RefCell::new(None),
+            shown_cover: crate::fileinfo::OneCover::default(),
             dragging: None,
             carry: None,
             scan: None,
@@ -775,7 +806,7 @@ impl LibraryPane {
 
     /// Makes the rows of the views tree again.
     fn grow_tree(&mut self) {
-        let mut rows = vec![Row { view: View::All, depth: 0, fold: None }];
+        let mut rows = vec![Row { view: View::All, depth: 0, fold: None }, Row { view: View::Albums, depth: 0, fold: None }];
         // The user's own playlists and folders have a place even before
         // there are any, so it is plain where a new one goes.
         if self.grow_branch(&mut rows, Branch::Playlists, true) {
@@ -837,7 +868,7 @@ impl LibraryPane {
     /// holds tracks of the library, may have gone.
     fn exists(&self, v: &View) -> bool {
         match v {
-            View::All => true,
+            View::All | View::Albums => true,
             View::Branch(_) => false,
             View::Smart(n) => *n < self.smart.len(),
             View::Plain(n) => *n < self.plain.len(),
@@ -864,6 +895,7 @@ impl LibraryPane {
         open.sort();
         let view = match &self.view {
             View::All | View::Branch(_) => "all".to_string(),
+            View::Albums => "albums".to_string(),
             View::Smart(n) => format!("smart:{}", escape_field(&self.smart[*n].name)),
             View::Plain(n) => format!("plain:{}", escape_field(&self.plain[*n].name)),
             View::Folder(f) => format!("folder:{}", escape_field(f)),
@@ -887,7 +919,7 @@ impl LibraryPane {
             Some(("smart", name)) => named(self.smart.iter().map(|l| &l.name).collect(), name).map(View::Smart),
             Some(("plain", name)) => named(self.plain.iter().map(|l| &l.name).collect(), name).map(View::Plain),
             Some(("folder", f)) => Some(View::Folder(unescape_field(f))),
-            _ => None,
+            _ => (view == "albums").then_some(View::Albums),
         };
         self.view = View::All;
         self.grow_tree();
@@ -905,6 +937,7 @@ impl LibraryPane {
     fn view_label(&self, v: &View) -> String {
         match v {
             View::All => tr!("library.allMusic").into(),
+            View::Albums => tr!("library.albums").into(),
             View::Branch(b) => b.label().into(),
             View::Smart(n) => format!("{} ({})", smart_name(&self.smart[*n].name), self.counts.0.get(*n).unwrap_or(&0)),
             View::Plain(n) => format!("{} ({})", self.plain[*n].name, self.counts.1.get(*n).unwrap_or(&0)),
@@ -925,7 +958,28 @@ impl LibraryPane {
     }
 
     fn has_panes(&self) -> bool {
-        !matches!(self.view, View::Smart(_) | View::Plain(_))
+        match self.view {
+            View::Smart(_) | View::Plain(_) => self.list_panes,
+            View::Albums => false,
+            _ => true,
+        }
+    }
+
+    /// Turns the playlists' artists and albums on or off; a pick in them
+    /// goes, and the keys leave them when they go.
+    pub fn set_list_panes(&mut self, on: bool) {
+        if self.list_panes == on {
+            return;
+        }
+        (self.list_panes, self.artist, self.album) = (on, None, None);
+        if !self.has_panes() && matches!(self.focus, List::Artists | List::Albums) {
+            self.focus = List::Tracks;
+        }
+        self.refresh();
+    }
+
+    fn has_grid(&self) -> bool {
+        self.view == View::Albums
     }
 
     /// The plain playlist on screen, by its place in the lists.
@@ -952,7 +1006,7 @@ impl LibraryPane {
     }
 
     fn parts(&self, at: Place) -> Parts {
-        Parts::new(at, self.has_panes(), self.left, self.panes_h)
+        Parts::new(at, self.has_panes(), self.has_grid(), self.left, self.panes_h)
     }
 
     /// Finds the panes' rows and the table's tracks again, after the
@@ -964,32 +1018,19 @@ impl LibraryPane {
         if !self.exists(&self.view) {
             self.view = View::All;
         }
-        let folder = match &self.view {
-            View::Folder(f) => Some(f.as_str()),
-            _ => None,
-        };
-        let within = Filter { folder, query: &self.query, ..Filter::default() };
-        let keep = |pick: &mut Option<String>, rows: &[GroupRow]| {
-            if pick.as_ref().is_some_and(|p| !rows.iter().any(|g| &g.name == p)) {
-                *pick = None;
-            }
-        };
         let before = std::mem::take(&mut self.shown);
-        let own = match self.view {
-            View::Smart(n) => Some(self.smart[n].tracks(&self.lib, &self.query, popamp_core::history::now(), self.seed)),
-            View::Plain(n) => Some(self.plain[n].tracks(&self.lib, &self.query)),
-            _ => None,
-        };
-        if let Some(shown) = own {
-            self.shown = shown;
-            (self.artists, self.albums, self.artist, self.album) = (Vec::new(), Vec::new(), None, None);
+        if self.has_grid() {
+            self.find_tiles();
         } else {
-            self.artists = self.lib.groups(Group::Artist, &within);
-            keep(&mut self.artist, &self.artists);
-            self.albums = self.lib.groups(Group::Album, &Filter { artist: self.artist.as_deref(), ..within.clone() });
-            keep(&mut self.album, &self.albums);
-            let filter = Filter { artist: self.artist.as_deref(), album: self.album.as_deref(), ..within };
-            self.shown = self.lib.find(&filter, self.sort.0, self.sort.1);
+            self.tiles.clear();
+            match self.own_tracks() {
+                Some(own) if self.list_panes => self.find_in_list(own),
+                Some(own) => {
+                    self.shown = own;
+                    self.clear_panes();
+                }
+                None => self.find_in_library(),
+            }
         }
         if self.shown == before {
             return;
@@ -997,6 +1038,67 @@ impl LibraryPane {
         self.selected = vec![false; self.shown.len()];
         (self.cursor, self.anchor) = (0, 0);
         self.scroll[List::Tracks as usize] = 0;
+    }
+
+    /// A playlist's tracks in its own order, after the search; none for a
+    /// view of the library itself.
+    fn own_tracks(&self) -> Option<Vec<usize>> {
+        match self.view {
+            View::Smart(n) => Some(self.smart[n].tracks(&self.lib, &self.query, popamp_core::history::now(), self.seed)),
+            View::Plain(n) => Some(self.plain[n].tracks(&self.lib, &self.query)),
+            _ => None,
+        }
+    }
+
+    fn clear_panes(&mut self) {
+        (self.artists, self.albums, self.artist, self.album) = (Vec::new(), Vec::new(), None, None);
+    }
+
+    /// The albums as tiles, and the picked one's tracks or all of theirs.
+    fn find_tiles(&mut self) {
+        self.tiles = crate::albums::albums(&self.lib, &self.query);
+        let picked = self.tile.as_ref().and_then(|(f, n)| self.tiles.iter().find(|a| a.key() == (f.as_str(), n.as_str())));
+        self.shown = match picked {
+            Some(a) => a.tracks.clone(),
+            None => self.tiles.iter().flat_map(|a| a.tracks.iter().copied()).collect(),
+        };
+        if picked.is_none() {
+            self.tile = None;
+        }
+        self.clear_panes();
+    }
+
+    /// A playlist's artists and albums among `own`, and its tracks the
+    /// picks leave, in its order.
+    fn find_in_list(&mut self, own: Vec<usize>) {
+        self.artists = self.lib.groups_among(Group::Artist, &own);
+        keep_pick(&mut self.artist, &self.artists);
+        let of_artist = self.of(own, |t| self.artist.as_ref().is_none_or(|a| &t.artist == a));
+        self.albums = self.lib.groups_among(Group::Album, &of_artist);
+        keep_pick(&mut self.album, &self.albums);
+        self.shown = self.of(of_artist, |t| self.album.as_ref().is_none_or(|a| &t.album == a));
+    }
+
+    /// All music's or a folder's artists and albums, and its tracks the
+    /// picks leave, in the table's order.
+    fn find_in_library(&mut self) {
+        let folder = match &self.view {
+            View::Folder(f) => Some(f.as_str()),
+            _ => None,
+        };
+        let within = Filter { folder, query: &self.query, ..Filter::default() };
+        self.artists = self.lib.groups(Group::Artist, &within);
+        keep_pick(&mut self.artist, &self.artists);
+        self.albums = self.lib.groups(Group::Album, &Filter { artist: self.artist.as_deref(), ..within.clone() });
+        keep_pick(&mut self.album, &self.albums);
+        let filter = Filter { artist: self.artist.as_deref(), album: self.album.as_deref(), ..within };
+        self.shown = self.lib.find(&filter, self.sort.0, self.sort.1);
+    }
+
+    /// The tracks of `tracks` that `wanted` takes, in their order.
+    fn of(&self, mut tracks: Vec<usize>, wanted: impl Fn(&Track) -> bool) -> Vec<usize> {
+        tracks.retain(|&i| wanted(&self.lib.tracks[i]));
+        tracks
     }
 
     /// The tracks selected in the table; none when no row is.
@@ -1049,6 +1151,10 @@ impl LibraryPane {
     /// row it falls on else, which is then picked.
     pub fn cover_drop_targets(&mut self, at: Place, x: i32, y: i32) -> Vec<String> {
         let p = self.parts(at);
+        if let Some(n) = self.tile_at(&p, x, y) {
+            self.pick_tile(Some(n));
+            return self.picked();
+        }
         if let Some(n) = self.row_at(&p, List::Tracks, x, y) {
             if !self.selected[n] {
                 self.select_only(n);
@@ -1076,29 +1182,10 @@ impl LibraryPane {
         Some([t.title.clone(), t.artist.clone(), album, format])
     }
 
-    /// The cover of the track at the cursor, shrunk to fit `size` screen
-    /// pixels; read from the file once per track.
+    /// The cover of the track at the cursor at `size`, as drawn.
+    #[cfg(test)]
     fn cover_sized(&self, size: (i32, i32)) -> Option<Bitmap> {
-        let path = self.focused()?.path.clone();
-        let mut held = self.shown_cover.borrow_mut();
-        let shown = match &mut *held {
-            Some(s) if s.path == path => s,
-            slot => {
-                let file = popamp_core::cue::split_location(&path).map_or(path.as_str(), |(sheet, _)| sheet);
-                let most = crate::pen::largest(120);
-                let art = crate::fileinfo::cover_of(Path::new(file)).map(|a| crate::widgets::fit(&a, most, most));
-                slot.insert(Shown { path, art, sized: None })
-            }
-        };
-        let art = shown.art.as_ref()?;
-        match &shown.sized {
-            Some((at, b)) if *at == size => Some(b.clone()),
-            _ => {
-                let b = crate::widgets::fit(art, size.0, size.1);
-                shown.sized = Some((size, b.clone()));
-                Some(b)
-            }
-        }
+        self.shown_cover.with(&self.focused()?.path, size, |art| art.cloned())
     }
 
     /// The cover in its frame and what is known of the track under it.
@@ -1106,16 +1193,12 @@ impl LibraryPane {
         let (Some(cover), Some(about)) = (p.cover, p.about) else { return };
         pen.b.fill(about.x, cover.y - 2, about.w + 1, 1, pen.line);
         let frame = rect(cover.x + 2, cover.y + 2, cover.w - 4, cover.h - 4);
-        match self.cover_sized(pen.b.screen_size(frame)) {
-            Some(art) => pen.b.picture(&art, frame),
-            None => {
-                let (x, y, w, h) = (frame.x, frame.y, frame.w, frame.h);
-                for (lx, ly, lw, lh) in [(x, y, w, 1), (x, y + h - 1, w, 1), (x, y, 1, h), (x + w - 1, y, 1, h)] {
-                    pen.b.fill(lx, ly, lw, lh, pen.line);
-                }
-                let note = if self.focused().is_some() { tr!("library.noCover") } else { "" };
-                pen.centre(frame, note, pen.dim);
-            }
+        let size = pen.b.screen_size(frame);
+        let drawn = self.focused().and_then(|t| self.shown_cover.with(&t.path, size, |art| art.map(|a| pen.b.picture(a, frame))));
+        match (drawn, self.focused()) {
+            (Some(()), _) => {}
+            (None, Some(_)) => pen.no_cover(frame, c.normal_bg),
+            (None, None) => pen.outline(frame),
         }
         let Some(lines) = self.about_lines() else { return };
         for (i, text) in lines.iter().enumerate() {
@@ -1156,13 +1239,13 @@ impl LibraryPane {
         self.refresh();
     }
 
-    /// The rows a list has.
-    fn len(&self, list: List) -> usize {
+    /// The rows a list has; the albums view's are lines of tiles.
+    fn len(&self, p: &Parts, list: List) -> usize {
         match list {
             List::Views => self.tree.len(),
             List::Artists => self.artists.len() + 1,
             List::Albums => self.albums.len() + 1,
-            List::Tracks => self.shown.len(),
+            List::Tracks => p.grid.map_or(self.shown.len(), |g| g.lines(self.tiles.len())),
         }
     }
 
@@ -1170,8 +1253,8 @@ impl LibraryPane {
 
     /// The first visible row of `list` and how many it shows.
     fn window(&self, p: &Parts, list: List) -> (usize, usize) {
-        let page = p.rows(list).map_or(1, |r| p.page(r));
-        (self.scroll[list as usize].min(self.len(list).saturating_sub(page)), page)
+        let page = p.page(list);
+        (self.scroll[list as usize].min(self.len(p, list).saturating_sub(page)), page)
     }
 
     /// Where the thumb of `list`'s bar is: the skin's thumb always, at
@@ -1180,7 +1263,7 @@ impl LibraryPane {
     fn thumb(&self, p: &Parts, list: List) -> Option<Rect> {
         let bar = p.bar(list)?;
         let (scroll, page) = self.window(p, list);
-        let len = self.len(list);
+        let len = self.len(p, list);
         let h = match p.thumb_h {
             Some(h) => h,
             None if len > page => (bar.h * page as i32 / len as i32).max(8),
@@ -1194,7 +1277,7 @@ impl LibraryPane {
     /// Scrolls `list` so its thumb's top is at `top`.
     fn scroll_thumb_to(&mut self, p: &Parts, list: List, top: i32) {
         let (Some(bar), Some(thumb)) = (p.bar(list), self.thumb(p, list)) else { return };
-        let max = self.len(list).saturating_sub(self.window(p, list).1);
+        let max = self.len(p, list).saturating_sub(self.window(p, list).1);
         let track = (bar.h - thumb.h).max(1);
         let t = (top - bar.y).clamp(0, track) as usize;
         self.scroll[list as usize] = (2 * t * max + track as usize) / (2 * track as usize);
@@ -1220,11 +1303,21 @@ impl LibraryPane {
         };
     }
 
-    /// The row of `list` under `x`, `y`, if there is one.
+    /// The row of `list` under `x`, `y`, if there is one; the albums
+    /// view's tiles are no rows of tracks (see `tile_at`).
     fn row_at(&self, p: &Parts, list: List, x: i32, y: i32) -> Option<usize> {
-        let rows = p.rows(list).filter(|r| r.contains(x, y))?;
-        let n = self.window(p, list).0 + p.row(rows, y);
-        (n < self.len(list)).then_some(n)
+        if list == List::Tracks && p.grid.is_some() {
+            return None;
+        }
+        p.rows(list).filter(|r| r.contains(x, y))?;
+        let n = self.window(p, list).0 + p.row(list, y);
+        (n < self.len(p, list)).then_some(n)
+    }
+
+    /// The album whose tile is under `x`, `y`, by its place in the grid.
+    fn tile_at(&self, p: &Parts, x: i32, y: i32) -> Option<usize> {
+        let top = self.window(p, List::Tracks).0;
+        p.grid?.at(x, y, top).filter(|&n| n < self.tiles.len())
     }
 
     // --- columns --------------------------------------------------------------
@@ -1308,7 +1401,11 @@ impl LibraryPane {
                 self.draw_pane(&mut pen, &p, list, t, c, active);
             }
         }
-        self.draw_table(&mut pen, &p, c, active, playing);
+        if p.grid.is_some() {
+            self.draw_grid(&mut pen, &p, c, playing);
+        } else {
+            self.draw_table(&mut pen, &p, c, active, playing);
+        }
         for list in LISTS {
             self.draw_bar(&mut pen, &p, list, c, at.thumb.is_none());
         }
@@ -1394,7 +1491,7 @@ impl LibraryPane {
         });
         let (scroll, page) = self.window(p, list);
         let picked = self.picked_row(list);
-        for n in scroll..self.len(list).min(scroll + page) {
+        for n in scroll..self.len(p, list).min(scroll + page) {
             let row = rect(t.rows.x, t.rows.y + (n - scroll) as i32 * p.row_h, t.rows.w, p.row_h);
             if n == picked {
                 let shade = if active && self.focus == list { c.selected_bg } else { mix(c.selected_bg, c.normal_bg, 0.5) };
@@ -1448,9 +1545,7 @@ impl LibraryPane {
             }
         }
         if self.lib.folders.is_empty() {
-            pen.centre(rect(t.rows.x, t.rows.y + p.row_h, t.rows.w, p.row_h), tr!("library.libraryIsEmpty"), pen.dim);
-            pen.centre(rect(t.rows.x, t.rows.y + 2 * p.row_h, t.rows.w, p.row_h), tr!("library.addFolderWithMusic"), pen.dim);
-            return;
+            return Self::draw_empty(pen, p);
         }
         let (scroll, page) = self.window(p, List::Tracks);
         for n in scroll..self.shown.len().min(scroll + page) {
@@ -1477,6 +1572,41 @@ impl LibraryPane {
         }
     }
 
+    /// What the table or the grid says while the library has no folder.
+    fn draw_empty(pen: &mut Pen, p: &Parts) {
+        let rows = p.table.rows;
+        pen.centre(rect(rows.x, rows.y + p.row_h, rows.w, p.row_h), tr!("library.libraryIsEmpty"), pen.dim);
+        pen.centre(rect(rows.x, rows.y + 2 * p.row_h, rows.w, p.row_h), tr!("library.addFolderWithMusic"), pen.dim);
+    }
+
+    /// The albums view: the lines of tiles in sight, each album's cover
+    /// over its title and artist; the picked album is shaded, the one
+    /// that plays has its title in the current colour.
+    fn draw_grid(&self, pen: &mut Pen, p: &Parts, c: &PlColors, playing: Option<&str>) {
+        let Some(g) = p.grid else { return };
+        if self.lib.folders.is_empty() {
+            return Self::draw_empty(pen, p);
+        }
+        let (top, page) = self.window(p, List::Tracks);
+        let tiles = self.tiles.iter().enumerate().skip(top * g.cols).take(page * g.cols);
+        for (i, album) in tiles {
+            let (cover, title, artist) = g.cell(i, top);
+            if self.tile.as_ref().is_some_and(|(f, n)| album.key() == (f.as_str(), n.as_str())) {
+                pen.b.fill(title.x, cover.y - 3, title.w, artist.y + artist.h + 3 - (cover.y - 3), c.selected_bg);
+            }
+            let first = &self.lib.tracks[album.tracks[0]].path;
+            match self.covers.with(first, pen.b.screen_size(cover), |art| art.map(|a| a.map(|a| pen.b.picture(a, cover)))) {
+                Some(Some(())) => {}
+                Some(None) => pen.no_cover(cover, c.normal_bg),
+                None => pen.outline(cover),
+            }
+            let plays = playing.is_some_and(|now| album.tracks.iter().any(|&t| self.lib.tracks[t].path == now));
+            pen.centre(title, album.title(), if plays { c.current } else { c.normal });
+            let by = if album.artist.is_empty() { tr!("library.variousArtists") } else { album.artist.as_str() };
+            pen.centre(artist, by, pen.dim);
+        }
+    }
+
     // --- mouse ----------------------------------------------------------------
 
     /// The right button went down: the menu is for the row under it.
@@ -1493,6 +1623,9 @@ impl LibraryPane {
         if let Some(n) = self.row_at(&p, List::Tracks, x, y).filter(|&n| !self.selected[n]) {
             self.select_only(n);
         }
+        if let Some(n) = self.tile_at(&p, x, y) {
+            self.pick_tile(Some(n));
+        }
     }
 
     /// Shows view `v`; a heading is no view.
@@ -1500,12 +1633,30 @@ impl LibraryPane {
         if matches!(v, View::Branch(_)) || v == self.view {
             return;
         }
-        (self.view, self.artist, self.album) = (v, None, None);
+        (self.view, self.artist, self.album, self.tile) = (v, None, None, None);
         self.seed = fastrand::u64(..);
-        self.scroll[List::Artists as usize] = 0;
-        self.scroll[List::Albums as usize] = 0;
+        self.scroll = [self.scroll[List::Views as usize], 0, 0, 0];
         self.focus = if self.has_panes() { List::Artists } else { List::Tracks };
         self.refresh();
+    }
+
+    /// Picks the album at `n` in the grid, or none: the shown tracks are
+    /// then its own, or all the albums'.
+    fn pick_tile(&mut self, n: Option<usize>) {
+        self.focus = List::Tracks;
+        self.tile = n.and_then(|i| self.tiles.get(i)).map(|a| (a.folder.clone(), a.name.clone()));
+        self.refresh();
+    }
+
+    /// The picked album's place in the grid.
+    fn picked_tile(&self) -> Option<usize> {
+        let (f, n) = self.tile.as_ref()?;
+        self.tiles.iter().position(|a| a.key() == (f.as_str(), n.as_str()))
+    }
+
+    /// The folder of the album picked in the grid.
+    pub fn picked_album_folder(&self) -> Option<&str> {
+        self.picked_tile().map(|i| self.tiles[i].folder.as_str())
     }
 
     fn select_only(&mut self, n: usize) {
@@ -1548,6 +1699,13 @@ impl LibraryPane {
                 self.pick(list, n);
                 return if double { Reaction::run(Command::LibraryPlay) } else { Reaction::default() };
             }
+        }
+        if p.grid.is_some() {
+            let n = self.tile_at(&p, x, y);
+            if p.table.rows.contains(x, y) {
+                self.pick_tile(n);
+            }
+            return if double && n.is_some() { Reaction::run(Command::LibraryPlay) } else { Reaction::default() };
         }
         self.press_table(&p, at.px, (x, y), shift, ctrl, double)
     }
@@ -1737,7 +1895,12 @@ impl LibraryPane {
     /// The middle button went down at `x`, `y`: the track under it, or the
     /// picked ones when it is one of them, go to the playlist.
     pub fn press_middle(&mut self, at: Place, x: i32, y: i32) -> Option<Command> {
-        let n = self.row_at(&self.parts(at), List::Tracks, x, y)?;
+        let p = self.parts(at);
+        if let Some(n) = self.tile_at(&p, x, y) {
+            self.pick_tile(Some(n));
+            return Some(Command::LibraryEnqueue);
+        }
+        let n = self.row_at(&p, List::Tracks, x, y)?;
         if !self.selected[n] {
             self.select_only(n);
         }
@@ -1782,8 +1945,9 @@ impl LibraryPane {
         let under = [List::Views, List::Artists, List::Albums].into_iter().find(|&l| over(l));
         let list = under.unwrap_or(List::Tracks);
         let (scroll, page) = self.window(&p, list);
-        let max = self.len(list).saturating_sub(page);
-        self.scroll[list as usize] = scroll.saturating_add_signed(-steps as isize * 3).min(max);
+        let max = self.len(&p, list).saturating_sub(page);
+        let notch = if list == List::Tracks && p.grid.is_some() { 1 } else { 3 };
+        self.scroll[list as usize] = scroll.saturating_add_signed(-steps as isize * notch).min(max);
     }
 
     // --- keys -----------------------------------------------------------------
@@ -1813,6 +1977,9 @@ impl LibraryPane {
                 let at = order.iter().position(|&l| l == self.focus).unwrap_or(2);
                 self.focus = order[(at + if shift { 2 } else { 1 }) % 3];
             }
+            Key::Up | Key::Down | Key::Left | Key::Right | Key::PageUp | Key::PageDown | Key::Home | Key::End if p.grid.is_some() => {
+                self.navigate_grid(&p, key);
+            }
             Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Home | Key::End => self.navigate(&p, key, shift),
             _ => return (false, None),
         }
@@ -1821,7 +1988,7 @@ impl LibraryPane {
 
     fn navigate(&mut self, p: &Parts, key: Key, shift: bool) {
         let list = if self.has_panes() { self.focus } else { List::Tracks };
-        let (len, page) = (self.len(list), self.window(p, list).1);
+        let (len, page) = (self.len(p, list), self.window(p, list).1);
         if len == 0 {
             return;
         }
@@ -1841,6 +2008,31 @@ impl LibraryPane {
             _ => self.pick(list, to),
         }
         self.show_row(p, list, to);
+    }
+
+    /// The arrows in the grid: across a tile, up and down a line; the
+    /// first press picks the first album.
+    fn navigate_grid(&mut self, p: &Parts, key: Key) {
+        let (Some(g), len) = (p.grid, self.tiles.len()) else { return };
+        if len == 0 {
+            return;
+        }
+        let page = self.window(p, List::Tracks).1 * g.cols;
+        let to = match (self.picked_tile(), key) {
+            (None, Key::End) => len - 1,
+            (None, _) => 0,
+            (Some(i), Key::Left) => i.saturating_sub(1),
+            (Some(i), Key::Right) => i + 1,
+            (Some(i), Key::Up) => i.saturating_sub(g.cols),
+            (Some(i), Key::Down) => i + g.cols,
+            (Some(i), Key::PageUp) => i.saturating_sub(page),
+            (Some(i), Key::PageDown) => i + page,
+            (Some(_), Key::Home) => 0,
+            (Some(_), _) => len - 1,
+        }
+        .min(len - 1);
+        self.pick_tile(Some(to));
+        self.show_row(p, List::Tracks, to / g.cols);
     }
 
     pub fn select_all(&mut self) {
@@ -1934,6 +2126,23 @@ impl Pen<'_, '_> {
         let t = self.fitted(text, cell.w - 4);
         let w = self.width(&t);
         self.at(cell, cell.x + cell.w - 2 - w, &t, color);
+    }
+
+    /// A one-pixel frame around `r`, where a cover is missing.
+    fn outline(&mut self, r: Rect) {
+        let (x, y, w, h) = (r.x, r.y, r.w, r.h);
+        for (lx, ly, lw, lh) in [(x, y, w, 1), (x, y + h - 1, w, 1), (x, y, 1, h), (x + w - 1, y, 1, h)] {
+            self.b.fill(lx, ly, lw, lh, self.line);
+        }
+    }
+
+    /// The grey logo and "No cover", in place of a cover `r` the track
+    /// has none of.
+    fn no_cover(&mut self, r: Rect, bg: u32) {
+        let (logo, caption) = crate::fileinfo::no_cover_parts(r, self.px as i32 + 3);
+        let side = self.b.screen_size(logo).0;
+        crate::fileinfo::with_no_cover(side, bg, |b| self.b.picture(b, logo));
+        self.centre(caption, tr!("library.noCover"), self.dim);
     }
 
     fn centre(&mut self, cell: Rect, text: &str, color: u32) {
@@ -2090,10 +2299,14 @@ impl Model {
     }
 
     pub fn on_library(&mut self, ev: LibEvent) {
+        if let LibEvent::Cover(ask, art) = ev {
+            return self.library.covers.put(ask, art);
+        }
         let pane = &mut self.library;
         let id = match &ev {
             LibEvent::Progress(id, _) | LibEvent::Folder(id, ..) | LibEvent::Done(id) => *id,
             LibEvent::Covers(done, failed) => return self.covers_written(done, *failed),
+            LibEvent::Cover(..) => unreachable!("handled above"),
         };
         if pane.scan.as_ref().is_none_or(|s| s.id != id) {
             return;
@@ -2114,7 +2327,7 @@ impl Model {
                 self.save_library();
                 self.follow_moves(&before);
             }
-            LibEvent::Covers(..) => {}
+            LibEvent::Covers(..) | LibEvent::Cover(..) => {}
         }
     }
 
@@ -2152,6 +2365,7 @@ impl Model {
     /// The files that took a new cover are read again; says how it went.
     fn covers_written(&mut self, done: &[String], failed: usize) {
         for path in done {
+            self.library.covers.forget(path);
             self.tags_changed(path);
         }
         let text = match failed {
@@ -2337,7 +2551,19 @@ impl Model {
                 items.push(MenuItem::cmd(&tr!("library.menu.removeFromName", name), "", Command::LibraryPlaylistRemoveTracks));
             }
         }
+        if self.library.picked_album_folder().is_some() {
+            items.extend([MenuItem::sep(), MenuItem::cmd(tr!("library.menu.openFolder"), "", Command::LibraryOpenFolder)]);
+        }
         items
+    }
+
+    /// Shows the picked album's folder in the desktop's file manager.
+    pub fn library_open_folder(&mut self) {
+        let Some(folder) = self.library.picked_album_folder().map(str::to_string) else { return };
+        if let Err(e) = crate::update::open_page(&folder) {
+            log::warn!("cannot open {folder}: {e}");
+            self.flash(tr!("library.cannotOpenFolder"));
+        }
     }
 
     /// The folders and the smart playlists.
@@ -2392,7 +2618,7 @@ impl Model {
         let added = self.library.lib.tracks[i].added;
         self.library.lib.tracks[i] = Track::new(path.to_string(), stamp, added, &meta);
         // Its cover may be another now.
-        self.library.shown_cover.replace(None);
+        self.library.shown_cover.forget();
         self.library.changed();
         self.save_library();
     }
@@ -2580,6 +2806,121 @@ mod tests {
         Track { path: path.into(), artist: artist.into(), album: album.into(), title: title.into(), ..Track::default() }
     }
 
+    /// The pane showing its albums: Alpha's First and Beta's Second from
+    /// /music, Gamma's Third from /more, two tiles a line.
+    fn albums_pane() -> LibraryPane {
+        let mut p = pane();
+        p.open_view(View::Albums);
+        p
+    }
+
+    /// The middle of the cover of tile `i` at `AT`.
+    fn tile_point(p: &LibraryPane, i: usize) -> (i32, i32) {
+        let (cover, ..) = p.parts(AT).grid.expect("a grid").cell(i, 0);
+        (cover.x + cover.w / 2, cover.y + cover.h / 2)
+    }
+
+    #[test]
+    fn the_albums_row_follows_all_music_and_shows_every_album_as_a_tile() {
+        let p = albums_pane();
+        assert_eq!(p.tree[..2].iter().map(|r| r.view.clone()).collect::<Vec<_>>(), [View::All, View::Albums]);
+        let titles: Vec<&str> = p.tiles.iter().map(Album::title).collect();
+        assert_eq!(titles, ["First", "Second", "Third"]);
+        assert_eq!((p.shown.len(), p.parts(AT).panes), (4, None), "all the tracks, and no artists or albums panes");
+    }
+
+    #[test]
+    fn a_click_on_a_tile_picks_its_album_and_a_double_click_plays_it() {
+        let mut p = albums_pane();
+        let (x, y) = tile_point(&p, 0);
+        assert_eq!(p.press(AT, x, y, false, false, false), Reaction::default());
+        assert_eq!(p.picked(), ["/music/1.mp3", "/music/2.mp3"]);
+        assert_eq!(p.press(AT, x, y, false, false, true).run, Some(Command::LibraryPlay));
+        assert_eq!(p.to_play(), (vec![0, 1], 0), "the album from its first track");
+        let (x, y) = tile_point(&p, 3);
+        p.press(AT, x, y, false, false, false);
+        assert_eq!((p.tile.as_ref(), p.picked().len()), (None, 4), "a click past the last album picks none");
+    }
+
+    #[test]
+    fn the_middle_button_enqueues_the_album_under_it_and_the_right_one_picks_it() {
+        let mut p = albums_pane();
+        let (x, y) = tile_point(&p, 2);
+        assert_eq!(p.press_middle(AT, x, y), Some(Command::LibraryEnqueue));
+        assert_eq!(p.picked(), ["/more/4.mp3"]);
+        let (x, y) = tile_point(&p, 1);
+        p.press_right(AT, x, y);
+        assert_eq!((p.picked_album_folder(), p.menu_for), (Some("/music"), Menu::Tracks));
+    }
+
+    #[test]
+    fn with_the_option_a_playlist_shows_its_artists_and_albums_in_its_own_order() {
+        let mut p = pane();
+        let tracks = vec!["/more/4.mp3".into(), "/music/2.mp3".into(), "/music/1.mp3".into()];
+        p.plain = vec![PlainList { name: "Mine".into(), tracks }];
+        p.recount();
+        p.open_view(View::Plain(0));
+        assert_eq!(p.parts(AT).panes, None, "off unless asked for");
+        p.set_list_panes(true);
+        assert!(p.parts(AT).panes.is_some());
+        let names = |rows: &[GroupRow]| rows.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&p.artists), ["Alpha", "Gamma"], "only the playlist's artists");
+        p.pick(List::Artists, 1);
+        assert_eq!(titles(&p), ["Two", "One"], "Alpha's tracks, as the playlist has them");
+        assert_eq!(names(&p.albums), ["First"]);
+        p.set_list_panes(false);
+        assert_eq!((p.parts(AT).panes, titles(&p)), (None, vec!["Four", "Two", "One"]), "off again: the whole playlist");
+    }
+
+    #[test]
+    fn the_search_leaves_the_albums_with_a_track_that_matches() {
+        let mut p = albums_pane();
+        p.set_query_for_tests("three");
+        assert_eq!(p.tiles.iter().map(Album::title).collect::<Vec<_>>(), ["Second"]);
+    }
+
+    #[test]
+    fn the_arrows_go_across_the_tiles_and_down_a_line() {
+        let mut p = albums_pane();
+        let press = |p: &mut LibraryPane, k| {
+            p.key(AT, k, false);
+            p.picked_tile()
+        };
+        assert_eq!(press(&mut p, Key::Down), Some(0), "the first press picks the first album");
+        assert_eq!(press(&mut p, Key::Right), Some(1));
+        assert_eq!(press(&mut p, Key::Down), Some(2), "a line down, held at the last album");
+        assert_eq!(press(&mut p, Key::Up), Some(0));
+        assert_eq!(p.key(AT, Key::Enter, false), (true, Some(Command::LibraryPlay)));
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_grid_a_line_a_notch() {
+        let mut p = pane();
+        p.lib.tracks = (0..12).map(|i| track(&format!("/music/{i}/1.mp3"), "A", &format!("Album {i}"), "x")).collect();
+        p.open_view(View::Albums);
+        p.refresh();
+        let (x, y) = tile_point(&p, 0);
+        p.wheel(AT, x, y, -1);
+        assert_eq!(p.window(&p.parts(AT), List::Tracks).0, 1);
+    }
+
+    #[test]
+    fn the_albums_view_comes_back_after_a_restart() {
+        let p = albums_pane();
+        let (open, view) = p.tree_state();
+        assert_eq!(view, "albums");
+        let mut again = pane();
+        again.restore_tree_state(&open, &view);
+        assert_eq!(again.view, View::Albums);
+    }
+
+    #[test]
+    fn a_picture_let_go_on_a_tile_is_for_every_track_of_its_album() {
+        let mut p = albums_pane();
+        let (x, y) = tile_point(&p, 0);
+        assert_eq!(p.cover_drop_targets(AT, x, y), ["/music/1.mp3", "/music/2.mp3"]);
+    }
+
     fn pane() -> LibraryPane {
         LibraryPane::new(Library {
             folders: vec!["/music".into(), "/more".into()],
@@ -2609,7 +2950,7 @@ mod tests {
 
     #[test]
     fn the_parts_fill_the_rectangle_without_overlap() {
-        let p = Parts::new(AT, true, 0, 0);
+        let p = Parts::new(AT, true, false, 0, 0);
         let [artists, albums] = p.panes.unwrap();
         assert!(p.views.x + p.views.w < p.search.x && p.search.y + p.search.h < artists.header.y);
         assert!(artists.rows.x + artists.rows.w < albums.rows.x && albums.rows.y == artists.rows.y, "side by side");
@@ -2622,20 +2963,20 @@ mod tests {
         assert_eq!((bar(List::Albums), bar(List::Tracks)), (Some(R.w), Some(R.w)));
         assert!(bar(List::Views).unwrap() < p.search.x && bar(List::Artists).unwrap() < albums.rows.x);
         assert_eq!(p.table.rows.y + p.table.rows.h, R.y + R.h, "the table down to the bottom");
-        assert_eq!(Parts::new(AT, false, 0, 0).table.header.y, artists.header.y, "without the panes the table takes their room");
-        let small = Parts::new(Place { r: rect(0, 0, 20, 10), ..AT }, true, 0, 0);
+        assert_eq!(Parts::new(AT, false, false, 0, 0).table.header.y, artists.header.y, "without the panes the table takes their room");
+        let small = Parts::new(Place { r: rect(0, 0, 20, 10), ..AT }, true, false, 0, 0);
         assert!(small.table.rows.w >= 0 && small.table.rows.h >= 0 && small.views.h >= 0, "too small a window draws nothing wrong");
     }
 
     #[test]
     fn a_tall_window_has_the_cover_under_the_views_and_a_short_one_none() {
-        let p = Parts::new(AT, true, 0, 0);
+        let p = Parts::new(AT, true, false, 0, 0);
         let (cover, about) = (p.cover.unwrap(), p.about.unwrap());
         assert_eq!((cover.x, cover.w, cover.h), (R.x, p.views.w + p.bar_w, p.views.w + p.bar_w), "square, as wide as the views");
         assert!(p.views.y + p.views.h < cover.y && cover.y + cover.h <= about.y, "the views, the cover, what is known of the track");
         assert!(about.y + about.h <= R.y + R.h && about.h >= 4 * p.row_h);
         assert!(p.views.h >= 6 * p.row_h, "the views keep some rows");
-        let short = Parts::new(Place { r: rect(0, 0, 400, 200), ..AT }, true, 0, 0);
+        let short = Parts::new(Place { r: rect(0, 0, 400, 200), ..AT }, true, false, 0, 0);
         assert_eq!((short.cover, short.about), (None, None));
         assert_eq!(short.views.h, short.table.rows.y + short.table.rows.h - short.views.y, "the views take its room");
     }
@@ -2653,23 +2994,6 @@ mod tests {
         click(&mut p, rows, 2);
         p.release(AT, rows.x + 5, rows.y + 2 * (PX + 3) + 2);
         assert_eq!(p.about_lines().map(|l| l[3].clone()), Some("MP3".into()), "a bit rate not known is left out");
-    }
-
-    #[test]
-    fn the_cover_is_the_picture_beside_the_track_shrunk_to_its_frame() {
-        let dir = std::env::temp_dir().join(format!("popamp-lib-cover-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        popamp_skin::Bitmap::new(400, 200, 0xff11_2233).save_png(&dir.join("cover.png")).unwrap();
-        let song = dir.join("song.mp3").to_string_lossy().into_owned();
-        let mut p = LibraryPane::new(Library { tracks: vec![track(&song, "A", "B", "C")], ..Library::default() });
-        p.select_only(0);
-        let art = p.cover_sized((100, 100)).expect("a cover");
-        assert_eq!((art.w, art.h, art.px[0] & 0xff_ffff), (100, 50, 0x11_2233), "shrunk to fit, its shape kept");
-        assert_eq!(p.cover_sized((80, 80)).map(|a| (a.w, a.h)), Some((80, 40)), "a new size fits it again");
-        p.selected.fill(false);
-        assert!(p.cover_sized((80, 80)).is_none());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2820,12 +3144,12 @@ mod tests {
         assert_eq!(t.header.h + t.rows.h, 4 * row_h, "the table keeps four rows");
         m.library.press(AT, s.x, m.library.parts(AT).panes_splitter.unwrap().y, false, false, true);
         assert_eq!((m.library.panes_h, m.library.parts(AT).table.header.y), (0, table_y), "a double click: two fifths again");
-        assert!(Parts::new(AT, false, 0, 120).panes_splitter.is_none(), "a playlist on screen has none");
+        assert!(Parts::new(AT, false, false, 0, 120).panes_splitter.is_none(), "a playlist on screen has none");
     }
 
     #[test]
     fn a_wide_left_panel_has_its_cover_no_larger_in_its_middle() {
-        let p = Parts::new(AT, true, 200, 0);
+        let p = Parts::new(AT, true, false, 200, 0);
         let (cover, about) = (p.cover.unwrap(), p.about.unwrap());
         assert_eq!((cover.w, cover.h, cover.x * 2 + cover.w, about.w), (LEFT_AUTO_MAX, LEFT_AUTO_MAX, 200, 200));
     }
@@ -2921,38 +3245,38 @@ mod tests {
     #[test]
     fn a_new_library_shows_where_folders_go() {
         let p = LibraryPane::new(Library::default());
-        assert_eq!(tree(&p), ["All music", "- Playlists", "- Folders"]);
+        assert_eq!(tree(&p), ["All music", "Albums", "- Playlists", "- Folders"]);
     }
 
     #[test]
     fn the_views_are_a_tree_whose_groups_fold() {
         let mut p = pane();
-        assert_eq!(tree(&p), ["All music", "- Playlists", "- Folders", "  music", "  more"]);
+        assert_eq!(tree(&p), ["All music", "Albums", "- Playlists", "- Folders", "  music", "  more"]);
         let (x, y) = view_row(&p, "Folders");
         p.press(AT, x, y, false, false, false);
-        assert_eq!(tree(&p), ["All music", "- Playlists", "+ Folders"], "a branch folds and is no view");
+        assert_eq!(tree(&p), ["All music", "Albums", "- Playlists", "+ Folders"], "a branch folds and is no view");
         assert_eq!(p.view, View::All);
         p.press(AT, x, y, false, false, false);
-        assert_eq!(tree(&p).len(), 5, "and opens again");
+        assert_eq!(tree(&p).len(), 6, "and opens again");
     }
 
     #[test]
     fn a_folder_opens_into_the_folders_in_it_and_each_shows_only_its_own_tracks() {
         let mut p = nested();
-        assert_eq!(tree(&p)[3..], ["  + music", "  more"], "a folder without folders in it does not open");
+        assert_eq!(tree(&p)[4..], ["  + music", "  more"], "a folder without folders in it does not open");
         let (x, y) = view_row(&p, "music");
         p.press(AT, x, y, false, false, true);
-        assert_eq!(tree(&p)[3..], ["  - music", "    Jazz", "    + Rock", "  more"], "in order, a CUE sheet's folder too");
+        assert_eq!(tree(&p)[4..], ["  - music", "    Jazz", "    + Rock", "  more"], "in order, a CUE sheet's folder too");
         let (x, y) = view_row(&p, "Rock");
         p.press(AT, x, y, false, false, false);
         assert_eq!((p.view.clone(), titles(&p)), (View::Folder(sub("/music", &["Rock"])), vec!["Five", "Six"]), "with what is under it");
         assert_eq!(p.folder(), None, "no folder of the library itself");
         let parts = p.parts(AT);
         p.press(AT, parts.views.x + 2 * PX + 2, y, false, false, false);
-        assert_eq!(tree(&p)[5..7], ["    - Rock", "      Old"], "its mark opens it without a double click");
+        assert_eq!(tree(&p)[6..8], ["    - Rock", "      Old"], "its mark opens it without a double click");
         p.lib.replace_folder("/music", vec![track("/music/1.mp3", "Alpha", "First", "One")]);
         p.changed();
-        assert_eq!((p.view.clone(), tree(&p)[3].as_str()), (View::All, "  music"), "a folder that is gone takes its view along");
+        assert_eq!((p.view.clone(), tree(&p)[4].as_str()), (View::All, "  music"), "a folder that is gone takes its view along");
     }
 
     #[test]
@@ -2993,7 +3317,7 @@ mod tests {
         back.restore_tree_state(&open, "smart:A");
         assert_eq!(back.view, View::All, "A is gone");
         back.restore_tree_state("", "nonsense");
-        assert_eq!((tree(&back)[1].as_str(), back.view.clone()), ("+ Playlists", View::All), "nothing open, a view not known");
+        assert_eq!((tree(&back)[2].as_str(), back.view.clone()), ("+ Playlists", View::All), "nothing open, a view not known");
     }
 
     #[test]
@@ -3028,8 +3352,8 @@ mod tests {
         p.changed();
         let parts = p.parts(AT);
         let labels = view_rows(&p);
-        assert_eq!(labels, ["All music", "Playlists", "Smart playlists", "Alpha (2)", "Folders", "music", "more"]);
-        click(&mut p, parts.views, 3);
+        assert_eq!(labels, ["All music", "Albums", "Playlists", "Smart playlists", "Alpha (2)", "Folders", "music", "more"]);
+        click(&mut p, parts.views, 4);
         assert_eq!((titles(&p), p.parts(AT).panes), (vec!["Two", "One"], None), "its own order, without the panes");
         type_text(&mut p, "one");
         assert_eq!(titles(&p), ["One"], "the search looks within the list");
@@ -3108,10 +3432,10 @@ mod tests {
     #[test]
     fn the_lists_and_the_cover_reach_the_bottom() {
         let bottom = R.y + R.h;
-        let tall = Parts::new(AT, true, 0, 0);
+        let tall = Parts::new(AT, true, false, 0, 0);
         let about = tall.about.unwrap();
         assert_eq!((tall.table.rows.y + tall.table.rows.h, about.y + about.h), (bottom, bottom), "the table and the cover's text");
-        let short = Parts::new(Place { r: rect(0, 0, 400, 200), ..AT }, true, 0, 0);
+        let short = Parts::new(Place { r: rect(0, 0, 400, 200), ..AT }, true, false, 0, 0);
         assert_eq!(short.views.y + short.views.h, 200, "the views without the cover");
     }
 
@@ -3443,6 +3767,16 @@ mod tests {
     }
 
     #[test]
+    fn the_preference_gives_playlists_their_artists_and_albums() {
+        let mut m = Model::for_tests();
+        m.library.plain = vec![PlainList { name: "Mine".into(), tracks: vec![] }];
+        m.library.open_view(View::Plain(0));
+        assert!(!m.library.has_panes());
+        crate::panels::Flag::ListPanes.set(&mut m, true);
+        assert!(m.settings().ml_list_panes && m.library.has_panes(), "kept and shown at once");
+    }
+
+    #[test]
     fn a_change_that_leaves_the_same_rows_keeps_them_picked() {
         let mut p = pane();
         p.select_only(2);
@@ -3484,7 +3818,7 @@ mod tests {
         m.library.plain = vec![PlainList { name: "Mine".into(), tracks: vec!["/music/2.mp3".into(), "/gone.mp3".into()] }];
         m.library.changed();
         let rows = view_rows(&m.library);
-        assert_eq!(rows[..5], ["All music", "Playlists", "Mine (1)", "Smart playlists", "Everything (4)"], "{rows:?}");
+        assert_eq!(rows[..6], ["All music", "Albums", "Playlists", "Mine (1)", "Smart playlists", "Everything (4)"], "{rows:?}");
     }
 
     #[test]
@@ -3495,7 +3829,7 @@ mod tests {
         m.library.plain.clear();
         m.library.changed();
         let rows = view_rows(&m.library);
-        assert_eq!(rows[..3], ["All music", "Playlists", "Smart playlists"], "{rows:?}");
+        assert_eq!(rows[..4], ["All music", "Albums", "Playlists", "Smart playlists"], "{rows:?}");
     }
 
     #[test]

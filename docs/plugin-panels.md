@@ -146,6 +146,8 @@ The ones a plug-in has today stay (`popamp_http`, `popamp_now`, and
 | `popamp_timer` | `{"id": "fade", "after_ms": 500}` or `"every_ms"` | sets a timer, at least 100 ms; the same `id` replaces it; only with an `on_timer` export |
 | `popamp_cancel_timer` | `{"id": "fade"}` | |
 | `popamp_open_panel` | `{}` | opens its panel; only during `on_command`, so a plug-in cannot pop windows up by itself |
+| `popamp_beside_read` | `{"track": 42, "ext": "lrc"}` | `{"text": "…"}`, no `text` when there is no such file; only with `beside` in the manifest |
+| `popamp_beside_write` | `{"track": 42, "ext": "lrc", "text": "…"}` | writes `Song.lrc` beside `Song.flac`, in place of what it held; at most 1 MiB |
 
 The three first answer `{}`, or `{"error": "…"}` when they refuse: an
 error of a host function would trap the plug-in and end its handler.
@@ -311,8 +313,23 @@ refuses any other, saying which file and line:
 - `[words]` with `texts`, `flags`, `values`, `lines` and `commands`:
   names of lower-case letters, digits and dashes, each declared once;
 - elements of type `drag`, `text` (`text`, `align`), `button` (`label`,
-  `click`), `lines` (`lines`, `align`, `follow`) and `resize` (only in a
-  resizable panel), each with `rect` or `edges` and a `tip`.
+  `click`), `lines` (`lines`, `align`, `follow`), `cover` and `busy`
+  (no keys of their own) and `resize` (only in a resizable panel), each
+  with `rect` or `edges` and a `tip`.
+
+**The `cover` element** shows the cover of the track that plays, as
+the player finds it (in the file's tags, else a picture in its folder),
+as large as fits in the element and in its middle. The player draws it
+and reads it once a track; the plug-in sends nothing for it and needs
+no permission to read files. A track without a cover shows the
+player's logo in grey with "No cover" under it; with nothing playing the
+element is left empty.
+
+**The `busy` element** is a spinner the player turns while the plug-in
+works on an event, such as a search on a slow connection: its handler
+runs, and what it publishes is shown only when it returns. It shows once
+the handler has run for 0.3 s, so a quick answer does not make it
+flicker, and is empty the rest of the time.
 
 `text` and `click` take a word of the player's (`title`, `play`) or a
 declared one of the plug-in's. `popamp_publish` refuses a word not in

@@ -79,6 +79,13 @@ pub enum PluginDialog {
     Forget { id: String, name: String },
 }
 
+impl Plugins {
+    /// How long panel plug-in `id` has been working on something, if it is.
+    pub fn busy_for(&self, id: &str) -> Option<std::time::Duration> {
+        self.listeners.iter().find(|(own, _)| own == id).and_then(|(_, l)| l.busy_for())
+    }
+}
+
 impl PluginDialog {
     pub fn request(&self) -> Request {
         match self {

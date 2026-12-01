@@ -314,6 +314,8 @@ playlists = "Playlists"
 smartPlaylists = "Smart playlists"
 folders = "Folders"
 allMusic = "All music"
+albums = "Albums"
+variousArtists = "Various artists"
 scanningDone = "Scanning: {done}"
 nTracks = ["{n} track", "{n} tracks"]
 noCover = "No cover"
@@ -340,6 +342,7 @@ foldersAreThereAlready = "LIBRARY: THE FOLDERS ARE THERE ALREADY"
 nTracksToPlaylist = ["LIBRARY: {n} TRACK TO THE PLAYLIST", "LIBRARY: {n} TRACKS TO THE PLAYLIST"]
 newSmartPlaylist = "New smart playlist"
 playlistNameTaken = "A PLAYLIST IS CALLED {name} ALREADY"
+cannotOpenFolder = "LIBRARY: CANNOT OPEN THE FOLDER"
 
   [library.column]
   artist = "Artist"
@@ -367,6 +370,7 @@ playlistNameTaken = "A PLAYLIST IS CALLED {name} ALREADY"
   enqueue = "Enqueue"
   rate = "Rate"
   fileInfo = "File info…"
+  openFolder = "Open folder"
   removeFromName = "Remove from “{name}”"
   newPlaylist = "New playlist…"
   renameName = "Rename “{name}”…"
@@ -469,6 +473,7 @@ forgotMissing = ["Forgot the plays and ratings of {n} missing file.", "Forgot th
   keepReplayGainWindowOpen = "Keep the ReplayGain scan window open"
   scanFoldersAtStartup = "Scan the folders at startup"
   scanFoldersPeriodically = "Scan the folders periodically"
+  artistsAlbumsInPlaylists = "Show artists and albums in playlists"
 
   [prefs.field]
   playlistFontSize = "Playlist font size"

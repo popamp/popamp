@@ -7,6 +7,7 @@
 //! for the engine instead, see [`Dsp`], and so does each file a decoder
 //! opens, see [`Decoding`].
 
+use crate::beside::{Heard, Kept};
 use crate::command::{self, Command, Vars};
 use crate::events::{self, Called, Failed, Listener, Sink};
 use crate::files::{Closed, Folders};
@@ -23,8 +24,8 @@ use popamp_audio::source::{Context, Playback, Source};
 use popamp_core::meta::TrackMeta;
 use popamp_core::plformats::Item;
 use popamp_plugin_api::{
-    bytes_of, calls, config, host, samples_of, Done, ExecOutput, ExecRequest, Feed, FileInfo, Format, HttpRequest, Play, Publish, Range,
-    ReadRequest, SetTimer, Stream, StreamOpen, Tags, Timer, Track, Version, STATE_MAX, VERSION,
+    bytes_of, calls, config, host, samples_of, Beside, BesideText, BesideWrite, Done, ExecOutput, ExecRequest, Feed, FileInfo, Format,
+    HttpRequest, Play, Publish, Range, ReadRequest, SetTimer, Stream, StreamOpen, Tags, Timer, Track, Version, STATE_MAX, VERSION,
 };
 use popamp_skin::panel::{Panel, Words};
 use serde::de::DeserializeOwned;
@@ -185,6 +186,7 @@ impl Plugin {
         let programs = Arc::new(Programs::new(&manifest, &settings, &cx.proxy, access.journal.clone()));
         let network = Network::new(&access.hosts, &cx.proxy, access.journal.clone());
         let streams = Arc::new(Streams::new(&access.streams, &cx.proxy, access.journal.clone()));
+        let kept = Kept::new(&manifest.permissions.beside, access.journal.clone());
         let folders = Arc::new(Folders::new(&access.folders, access.closed, access.journal));
         let mut config: Vec<(String, String)> = settings.into_iter().collect();
         config.push((config::PROXY.into(), cx.proxy.clone()));
@@ -222,6 +224,14 @@ impl Plugin {
                     p.check().map(|()| r.called.published.get_or_insert_default().merge(p))
                 }),
                 event_function(host::TIMER, set_timer),
+                function(host::BESIDE_READ, {
+                    let kept = kept.clone();
+                    move |ask: Beside, _| match EVENT.with(|e| e.borrow().as_ref().map(|r| r.heard.clone())) {
+                        Some(heard) => kept.read(heard.as_ref(), &ask),
+                        None => BesideText { text: None, error: Some(NOT_IN_HANDLER.into()) },
+                    }
+                }),
+                event_function(host::BESIDE_WRITE, move |w: BesideWrite, r| kept.write(r.heard.as_ref(), &w)),
                 event_function(host::CANCEL_TIMER, |t: Timer, r| {
                     r.called.timers.push((t.id, None));
                     Ok(())
@@ -654,13 +664,15 @@ struct EventHandler {
     plugin: Arc<Plugin>,
     instance: extism::Plugin,
     cancel: Arc<Mutex<extism::CancelHandle>>,
+    /// The track it heard last.
+    heard: Option<Heard>,
 }
 
 impl EventHandler {
     fn new(plugin: Arc<Plugin>) -> Result<EventHandler, String> {
         let instance = extism::Plugin::new_from_compiled(&plugin.compiled).map_err(|e| format!("{e:#}"))?;
         let cancel = Arc::new(Mutex::new(instance.cancel_handle()));
-        Ok(EventHandler { plugin, instance, cancel })
+        Ok(EventHandler { plugin, instance, cancel, heard: None })
     }
 
     /// After a crash: a new instance, which the next cancel stops.
@@ -686,7 +698,8 @@ impl events::Handler for EventHandler {
             return Err(Failed { why, fresh: false });
         }
         let timed = self.has(calls::ON_TIMER);
-        EVENT.with(|e| *e.borrow_mut() = Some(Running { called: Called::default(), timed }));
+        let heard = self.heard.clone();
+        EVENT.with(|e| *e.borrow_mut() = Some(Running { called: Called::default(), timed, heard }));
         let answer = self.instance.call::<&str, &[u8]>(export, input).map(|_| ());
         let called = EVENT.with(|e| e.borrow_mut().take()).map(|r| r.called).unwrap_or_default();
         // Only an event heard clears the failures, not on_load: a plug-in
@@ -726,6 +739,10 @@ impl events::Handler for EventHandler {
             let _ = cancel.lock().unwrap_or_else(|e| e.into_inner()).cancel();
         })
     }
+
+    fn hear(&mut self, track: &popamp_plugin_api::NowPlaying) {
+        self.heard = track.location.clone().map(|at| (track.id, at));
+    }
 }
 
 /// What the event handler running on this thread did so far.
@@ -733,7 +750,11 @@ struct Running {
     called: Called,
     /// It exports `on_timer`, so it may set timers.
     timed: bool,
+    /// The track it heard last, for the files beside it.
+    heard: Option<Heard>,
 }
+
+const NOT_IN_HANDLER: &str = "only a panel plug-in's event handler may do this";
 
 /// A host function of event handlers: JSON in, [`Done`] out. It changes
 /// what the handler running on this thread did so far, or says why not,
@@ -746,7 +767,7 @@ fn event_function<I: DeserializeOwned>(
     function(name, move |input: I, _| {
         let result = EVENT.with(|e| match e.borrow_mut().as_mut() {
             Some(running) => change(input, running),
-            None => Err("only a panel plug-in's event handler may do this".into()),
+            None => Err(NOT_IN_HANDLER.into()),
         });
         Done { error: result.err() }
     })

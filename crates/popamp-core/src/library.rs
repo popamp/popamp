@@ -361,7 +361,14 @@ impl Library {
     /// in order. Tracks without the tag count under an empty value, which
     /// comes first.
     pub fn groups(&self, by: Group, filter: &Filter) -> Vec<GroupRow> {
-        let mut found: Vec<&Track> = self.find(filter, Sort::Album, false).into_iter().map(|i| &self.tracks[i]).collect();
+        self.groups_among(by, &self.find(filter, Sort::Album, false))
+    }
+
+    /// The values of a tag among `tracks` (indices into `tracks`, in any
+    /// order, as a playlist has them), counted like [`Library::groups`].
+    pub fn groups_among(&self, by: Group, tracks: &[usize]) -> Vec<GroupRow> {
+        let mut found: Vec<&Track> = tracks.iter().map(|&i| &self.tracks[i]).collect();
+        found.sort_by(|a, b| by_album(a, b));
         found.sort_by(|a, b| natural_cmp(a.tag(by), b.tag(by)).then(a.tag(by).cmp(b.tag(by))));
         let mut out: Vec<GroupRow> = Vec::new();
         let mut last_album: Option<&str> = None;
@@ -507,6 +514,24 @@ mod tests {
         let albums = lib.groups(Group::Album, &Filter { artist: Some("Beta"), ..Filter::default() });
         assert_eq!(albums, [GroupRow { name: "Second".into(), tracks: 2, albums: 1, year: "1999".into() }]);
         assert_eq!(lib.groups(Group::Album, &Filter { query: "ten", ..Filter::default() })[0].name, "First");
+    }
+
+    #[test]
+    fn groups_among_some_tracks_count_only_those() {
+        let lib = sample();
+        let some = [3, 1, 0]; // in a playlist's own order
+        let artists = lib.groups_among(Group::Artist, &some);
+        let rows: Vec<(&str, usize)> = artists.iter().map(|g| (g.name.as_str(), g.tracks)).collect();
+        let all = lib.groups(Group::Artist, &Filter::default());
+        let expected: Vec<(&str, usize)> = all.iter().map(|g| (g.name.as_str(), g.tracks)).collect();
+        assert_ne!(rows, expected, "fewer than the whole library");
+        let named = |i: usize| lib.tracks[i].artist.clone();
+        let mut names: Vec<String> = some.iter().map(|&i| named(i)).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(artists.iter().map(|g| g.name.clone()).collect::<Vec<_>>(), names);
+        assert_eq!(artists.iter().map(|g| g.tracks).sum::<usize>(), some.len());
+        assert!(lib.groups_among(Group::Album, &[]).is_empty());
     }
 
     #[test]

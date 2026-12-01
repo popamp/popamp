@@ -280,12 +280,18 @@ pub fn stored_size(model: &Model, key: WinSlot) -> (i32, i32) {
     }
 }
 
-/// Resizes a window to its size at the start of a drag plus the drag: the
-/// width in the steps its layout allows, the height as `height` gives it
-/// from the layout's and the wanted one. True if the size changed.
-pub fn resize(model: &mut Model, key: WinSlot, start: (i32, i32), dx: i32, dy: i32, height: impl Fn(Dim, i32) -> i32) -> bool {
+/// Resizes a window to its size at the start of a drag plus the drag `d`:
+/// the width and the height as `fit` gives them from the layout's and the
+/// wanted ones. True if the size changed.
+pub fn resize<W: Fn(Dim, i32) -> i32, H: Fn(Dim, i32) -> i32>(
+    model: &mut Model,
+    key: WinSlot,
+    start: (i32, i32),
+    d: (i32, i32),
+    fit: (W, H),
+) -> bool {
     let Some(def) = model.slot_def(key) else { return false };
-    let size = (def.normal.width.snap(start.0 + dx), height(def.normal.height, start.1 + dy));
+    let size = (fit.0(def.normal.width, start.0 + d.0), fit.1(def.normal.height, start.1 + d.1));
     if size == stored_size(model, key) {
         return false;
     }
@@ -395,7 +401,7 @@ mod tests {
     #[test]
     fn sizes_come_from_the_layout_and_settings() {
         let mut m = Model::for_tests();
-        assert_eq!(window_size(&m, WinSlot::Main), (275, 116));
+        assert_eq!(window_size(&m, WinSlot::Main), (275, 120));
         m.settings_mut().windowshade = true;
         assert_eq!(window_size(&m, WinSlot::Main), (275, 14));
         m.settings_mut().pe_width = 450;
@@ -475,7 +481,7 @@ mod tests {
         m.exec(Command::ToggleLibraryWindow);
         assert!(shown(&m, WinSlot::Library) && flag(&m, WinSlot::Main, Flag::LibraryWindow));
         let start = window_size(&m, WinSlot::Library);
-        assert!(resize(&mut m, WinSlot::Library, start, 30, 0, Dim::snap));
+        assert!(resize(&mut m, WinSlot::Library, start, (30, 0), (Dim::snap, Dim::snap)));
         assert_eq!(window_size(&m, WinSlot::Library), (start.0 + 25, start.1), "in the frame's steps");
         assert_eq!(text(&m, Text::LibraryStatus).as_deref(), Some("0 TRACKS"));
         assert_eq!(menu(&m, MenuRef::Library)[0].label, "Play");

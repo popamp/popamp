@@ -376,7 +376,7 @@ fn eq_normal() -> Mode {
     for i in 0..10u8 {
         v.push(eq_slider(Value::EqBand(i), e::BAND_X0 + i as i32 * e::BAND_STEP));
     }
-    v.push(Element::new(at(e::AT_GRAPH, e::GRAPH_BG.w, e::GRAPH_BG.h), Kind::EqGraph));
+    v.push(Element::new(at(e::AT_GRAPH, e::GRAPH_BG.w, e::GRAPH_BG.h), Kind::EqGraph(Graph::CLASSIC)));
     Mode { width: Dim::Fixed(e::SIZE.0), height: Dim::Fixed(e::SIZE.1), cursor: C::EqNormal, elements: v, shape: None }
 }
 

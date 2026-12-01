@@ -48,6 +48,8 @@ const STOPPED: &[Shot] = &[
     (WindowKey::Playlist, "playlist-shade", |s| s.pe_ws = true),
     (WindowKey::Playlist, "playlist-small", |s| s.pe_height = 116),
     (WindowKey::Playlist, "playlist-wide", |s| s.pe_width = 450),
+    (WindowKey::Library, "library", |_| {}),
+    (WindowKey::Main, "main-bar", |s| s.main_bar = true),
 ];
 
 struct Renderer {
@@ -197,14 +199,15 @@ mod tests {
     fn renders_every_window_and_state() {
         let dir = std::env::temp_dir().join(format!("popamp-render-test-{}", std::process::id()));
         render_all(&dir, None, Vec::new()).unwrap();
-        assert_eq!(size(&dir.join("main-stopped.png")), (275, 116));
+        assert_eq!(size(&dir.join("main-stopped.png")), (275, 120));
         assert_eq!(size(&dir.join("main-shade.png")), (275, 14));
         assert_eq!(size(&dir.join("eq-default.png")), (275, 116));
         assert_eq!(size(&dir.join("eq-shade.png")), (275, 14));
         assert_eq!(size(&dir.join("playlist-default.png")), (275, 232));
         assert_eq!(size(&dir.join("playlist-wide.png")), (450, 232));
         assert_eq!(size(&dir.join("playlist-shade.png")), (275, 14));
-        assert_eq!(size(&dir.join("main-x1.5-sharp.png")), (413, 174));
+        assert_eq!(size(&dir.join("main-x1.5-sharp.png")), (413, 180));
+        assert_eq!(size(&dir.join("library.png")), (550, 348));
         let read = |n: &str| std::fs::read(dir.join(n)).unwrap();
         assert_ne!(read("main-playing.png"), read("main-stopped.png"), "playing shows time and vis");
         assert_ne!(read("main-scope.png"), read("main-playing.png"), "oscilloscope differs from spectrum");
@@ -213,15 +216,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Shots with texts in the system's font, which differs from machine
+    /// to machine: rendered, but not compared with committed images.
+    const OWN_FONT_ONLY: &[&str] = &["library.png"];
+
     /// Where the committed images live; `POPAMP_BLESS=1 cargo test golden`
     /// rewrites them after a change that is meant to show.
     fn golden_dir() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden")
     }
 
+    /// The images in `dir` that are compared.
     fn names(dir: &Path) -> Vec<String> {
+        let compared = |n: &String| n.ends_with(".png") && !OWN_FONT_ONLY.contains(&n.as_str());
         let mut v: Vec<String> = std::fs::read_dir(dir)
-            .map(|rd| rd.filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| n.ends_with(".png")).collect())
+            .map(|rd| rd.filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(compared).collect())
             .unwrap_or_default();
         v.sort();
         v

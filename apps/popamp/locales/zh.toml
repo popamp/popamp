@@ -591,6 +591,10 @@ smartPlaylists = "智能播放列表"
 folders = "文件夹"
 # All music
 allMusic = "全部音乐"
+# Albums
+albums = "专辑"
+# Various artists
+variousArtists = "群星"
 # Scanning: {done}
 scanningDone = "正在扫描：{done}"
 # {n} track | {n} tracks
@@ -643,6 +647,8 @@ nTracksToPlaylist = ["媒体库：{n} 首已加入播放列表"]
 newSmartPlaylist = "新建智能播放列表"
 # A PLAYLIST IS CALLED {name} ALREADY
 playlistNameTaken = "已有名为 {name} 的播放列表"
+# LIBRARY: CANNOT OPEN THE FOLDER
+cannotOpenFolder = "媒体库：无法打开文件夹"
 
   [library.column]
   # Artist
@@ -693,6 +699,8 @@ playlistNameTaken = "已有名为 {name} 的播放列表"
   rate = "评分"
   # File info…
   fileInfo = "文件信息…"
+  # Open folder
+  openFolder = "打开文件夹"
   # Remove from “{name}”
   removeFromName = "从“{name}”中移除"
   # New playlist…
@@ -885,6 +893,8 @@ forgotMissing = ["已清除 {n} 个丢失文件的播放记录和评分。"]
   scanFoldersAtStartup = "启动时扫描文件夹"
   # Scan the folders periodically
   scanFoldersPeriodically = "定期扫描文件夹"
+  # Show artists and albums in playlists
+  artistsAlbumsInPlaylists = "在播放列表中显示艺术家和专辑"
 
   [prefs.field]
   # Playlist font size

@@ -370,6 +370,7 @@ pub enum Flag {
     CheckUpdates,
     ScanAtStart,
     ScanPeriodically,
+    ListPanes,
 }
 
 impl Flag {
@@ -394,6 +395,7 @@ impl Flag {
             Flag::KeepScanOpen => tr!("prefs.option.keepReplayGainWindowOpen"),
             Flag::ScanAtStart => tr!("prefs.option.scanFoldersAtStartup"),
             Flag::ScanPeriodically => tr!("prefs.option.scanFoldersPeriodically"),
+            Flag::ListPanes => tr!("prefs.option.artistsAlbumsInPlaylists"),
         }
     }
 
@@ -431,6 +433,7 @@ impl Flag {
             Flag::KeepScanOpen => &mut s.rg_scan_keep_open,
             Flag::ScanAtStart => &mut s.ml_scan_at_start,
             Flag::ScanPeriodically => &mut s.ml_rescan,
+            Flag::ListPanes => &mut s.ml_list_panes,
         }
     }
 
@@ -452,6 +455,9 @@ impl Flag {
         }
         if self == Flag::SkinCursors {
             model.ui.push(UiReq::SkinChanged);
+        }
+        if self == Flag::ListPanes {
+            model.library.set_list_panes(on);
         }
         model.pl_dirty += 1;
     }
@@ -629,7 +635,7 @@ impl Section {
             }
             Section::Playlist => &[Flag::DimInactive, Flag::ShowNumbers, Flag::ZeroPad],
             Section::Playback => &[Flag::AutoAdvance, Flag::KeepScanOpen],
-            Section::Library => &[Flag::ScanAtStart, Flag::ScanPeriodically],
+            Section::Library => &[Flag::ScanAtStart, Flag::ScanPeriodically, Flag::ListPanes],
             Section::Desktop => &[Flag::TrayIcon, Flag::MinimizeToTray, Flag::NotifyTracks, Flag::GlobalHotkeys],
             Section::Internet => &[Flag::CheckUpdates],
             Section::Shortcuts => &[],

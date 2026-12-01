@@ -11,8 +11,9 @@
 - **Media library** (`Alt+L`): a window of its own, docking with the
   others, for the folders you give it. It lists all the music, the newest
   tracks and each folder; artists and albums side by side, each with its
-  number of albums or year and tracks, narrow the track table under them,
-  and typing searches every tag and the file path. A double click or Enter
+  number of albums or year and tracks, narrow the track table under them
+  (in playlists too, in their own order, with *Show artists and albums in
+  playlists* in Preferences, Media library), and typing searches every tag and the file path. A double click or Enter
   plays in the library, apart from the playlist; while it plays, a click
   on another track plays that one. A middle click, Shift+Enter or the
   track menu's Enqueue adds to the playlist. Tracks
@@ -22,6 +23,10 @@
   the audio files themselves are never written. Add folder, in the same
   menu, takes several folders picked together. Maximized (its title's
   button, or a double click on the title) it fills the screen.
+- **Albums in the library:** the Albums row under All music shows every
+  album as its cover with its title and artist, in a grid that fits the
+  window. A double click or Enter plays an album, the middle button
+  enqueues it, and its menu opens its folder.
 - **Plays, ratings and playlists in the library:** it counts the plays
   of each track and keeps its 0 to 5 stars, in its own `stats.txt`.
   Smart playlists pick tracks by rules (tags, plays, rating, when added

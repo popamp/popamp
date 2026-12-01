@@ -468,6 +468,10 @@ struct ElementFile {
     bar: Option<Spanned<PaintFile>>,
     #[serde(default)]
     above: bool,
+    // The equalizer's graph.
+    ground: Option<Spanned<PaintFile>>,
+    line: Option<Spanned<PaintFile>>,
+    preamp: Option<Spanned<PaintFile>>,
     // When and how it shows.
     show: Option<N<Flag>>,
     hide: Option<N<Flag>>,
@@ -516,6 +520,9 @@ impl ElementFile {
             ("gap", self.gap.is_some()),
             ("item", !self.items.is_empty()),
             ("bar", self.bar.is_some()),
+            ("ground", self.ground.is_some()),
+            ("line", self.line.is_some()),
+            ("preamp", self.preamp.is_some()),
         ];
         fields.into_iter().filter(|f| f.1).map(|f| f.0).collect()
     }
@@ -554,7 +561,7 @@ const KINDS: &[(&str, &[&str])] = &[
     ("marquee", &["area", "double"]),
     ("clock", &["align", "font_size"]),
     ("vis", &[]),
-    ("eq-graph", &[]),
+    ("eq-graph", &["ground", "line", "preamp"]),
     ("list", &[]),
     ("library", &["thumb"]),
     ("list-scroll", &["thumb"]),
@@ -937,7 +944,7 @@ impl Builder<'_> {
             "drag" => Kind::Drag { double: f.double.map(|x| x.0) },
             "clock" => Kind::Clock { align: f.align.map_or(Align::Left, |a| a.0), font_size: f.font_size },
             "vis" => Kind::Vis,
-            "eq-graph" => Kind::EqGraph,
+            "eq-graph" => Kind::EqGraph(self.graph(f)?),
             "list" => Kind::List,
             "library" => Kind::Library { thumb: self.thumb(f)? },
             "content" => Kind::Content,
@@ -972,6 +979,16 @@ impl Builder<'_> {
     fn window_named(&self, name: &Spanned<String>) -> Result<WindowKey, Fault> {
         let fault = || Fault { span: Some(name.span()), msg: format!("no window `{}` in this skin", name.get_ref()) };
         self.ids.get(name.get_ref()).copied().ok_or_else(fault)
+    }
+
+    /// The graph's pictures; each one it does not name is the classic sheet's.
+    fn graph(&mut self, f: &ElementFile) -> Result<Graph, Fault> {
+        let c = Graph::CLASSIC;
+        Ok(Graph {
+            ground: self.paint(f.ground.as_ref())?.unwrap_or(c.ground),
+            line: self.paint(f.line.as_ref())?.unwrap_or(c.line),
+            preamp: self.paint(f.preamp.as_ref())?.unwrap_or(c.preamp),
+        })
     }
 
     fn look(&mut self, f: &ElementFile) -> Result<Look, Fault> {
@@ -1324,6 +1341,22 @@ shift = \"stop\"
         assert_eq!(look.normal.unwrap().picture, look.pressed.unwrap().picture, "one file is parsed once");
         assert_eq!(*action, Action::Click { plain: Command::Play, shift: Some(Command::Stop), ctrl: None });
         assert!(s.layout.window(WindowKey::Eq).is_some(), "missing windows come from the built-in skin");
+    }
+
+    #[test]
+    fn the_equalizer_graph_is_drawn_from_the_pictures_it_names() {
+        let graph = |parts: &str| {
+            let s = skin(&format!("{HEAD}[[window]]\nkey = \"eq\"\nnormal.size = [275, 116]\n[[window.normal.element]]\ntype = \"eq-graph\"\nrect = [86, 17, 113, 19]\n{parts}"))
+                .unwrap();
+            let Kind::EqGraph(g) = s.layout.window(WindowKey::Eq).unwrap().normal.elements[0].kind else { panic!() };
+            (s, g)
+        };
+        let (s, g) = graph("ground = { file = \"play.svg\", area = [0, 0, 23, 18] }\nline = { file = \"play.svg\", area = [3, 0, 1, 18] }\npreamp = { file = \"play.svg\", area = [0, 5, 23, 1] }\n");
+        assert_eq!((g.ground.src, g.preamp.src), (Rect { x: 0, y: 0, w: 23, h: 18 }, Rect { x: 0, y: 5, w: 23, h: 1 }));
+        assert!(matches!(g.ground.picture, Picture::Svg(_)));
+        assert_eq!(s.colors(g.line), vec![0x00ff00; 18], "the line's colour at each height, from the top");
+        let (_, classic) = graph("");
+        assert_eq!(classic, Graph::CLASSIC, "a skin that names none keeps the classic sheet's places");
     }
 
     #[test]

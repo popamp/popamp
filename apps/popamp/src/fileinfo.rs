@@ -237,6 +237,92 @@ pub fn cover_of(path: &Path) -> Option<Bitmap> {
     }
 }
 
+/// Where a missing cover's stand-in goes in `r` (skin pixels) with a
+/// caption `text_h` high: the logo's square, and the caption's line
+/// under it, the two together in the middle of `r`.
+pub fn no_cover_parts(r: popamp_skin::Rect, text_h: i32) -> (popamp_skin::Rect, popamp_skin::Rect) {
+    let side = (r.w.min(r.h - text_h - 2) * 3 / 5).max(0);
+    let top = r.y + (r.h - side - 2 - text_h) / 2;
+    let logo = popamp_skin::Rect { x: r.x + (r.w - side) / 2, y: top, w: side, h: side };
+    (logo, popamp_skin::Rect { x: r.x, y: top + side + 2, w: r.w, h: text_h })
+}
+
+/// Runs `f` with the player's logo in grey, `side` screen pixels square,
+/// laid on `bg`: what stands where a track has no cover. The last few
+/// are kept, since a grid of albums draws many at one size.
+pub fn with_no_cover<R>(side: i32, bg: u32, f: impl FnOnce(&Bitmap) -> R) -> R {
+    thread_local! {
+        static MADE: std::cell::RefCell<Vec<((i32, u32), Bitmap)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    MADE.with_borrow_mut(|made| {
+        let i = match made.iter().position(|(k, _)| *k == (side, bg)) {
+            Some(i) => i,
+            None => {
+                if made.len() >= 4 {
+                    made.remove(0);
+                }
+                made.push(((side, bg), grey_logo(side.max(1), bg)));
+                made.len() - 1
+            }
+        };
+        f(&made[i].1)
+    })
+}
+
+fn grey_logo(side: i32, bg: u32) -> Bitmap {
+    static PNG: &[u8] = include_bytes!("../../../assets/logo/png/popamp-256.png");
+    let mut out = Bitmap::new(side, side, bg);
+    let Ok(img) = image::load_from_memory(PNG) else { return out };
+    let img = image::imageops::resize(&img.to_rgba8(), side as u32, side as u32, image::imageops::FilterType::Triangle);
+    for (x, y, p) in img.enumerate_pixels() {
+        let luma = (0.3 * p[0] as f32 + 0.59 * p[1] as f32 + 0.11 * p[2] as f32) as u32;
+        let grey = luma << 16 | luma << 8 | luma;
+        // Faint, so it reads as a stand-in and not as a cover.
+        let a = p[3] as f32 / 255.0 * 0.4;
+        out.set(x as i32, y as i32, popamp_skin::bitmap::mix(bg, grey, a));
+    }
+    out
+}
+
+/// The cover of one track at a time: read from its file (a CUE track's
+/// from its sheet's) when the track changes, and kept shrunk to the size
+/// it was last drawn at.
+#[derive(Default)]
+pub struct OneCover(std::cell::RefCell<Option<Held>>);
+
+struct Held {
+    track: String,
+    art: Option<Bitmap>,
+    sized: Option<((i32, i32), Bitmap)>,
+}
+
+impl OneCover {
+    /// Runs `f` with the cover of `track` fitted into `size` screen
+    /// pixels; none when it has no cover.
+    pub fn with<R>(&self, track: &str, size: (i32, i32), f: impl FnOnce(Option<&Bitmap>) -> R) -> R {
+        let mut held = self.0.borrow_mut();
+        let h = match &mut *held {
+            Some(h) if h.track == track => h,
+            slot => {
+                let file = cue::split_location(track).map_or(track, |(sheet, _)| sheet);
+                let most = largest(300);
+                let art = cover_of(Path::new(file)).map(|a| fit(&a, most, most));
+                slot.insert(Held { track: track.to_string(), art, sized: None })
+            }
+        };
+        let Some(art) = &h.art else { return f(None) };
+        if h.sized.as_ref().is_none_or(|(at, _)| *at != size) {
+            h.sized = Some((size, fit(art, size.0, size.1)));
+        }
+        f(h.sized.as_ref().map(|(_, b)| b))
+    }
+
+    /// The cover may be another now: it is read again when next drawn.
+    pub fn forget(&self) {
+        self.0.replace(None);
+    }
+}
+
 fn decode_file(path: &Path) -> Option<Bitmap> {
     Bitmap::decode(&std::fs::read(path).ok()?).ok()
 }
@@ -282,8 +368,43 @@ impl AlbumArt {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// A folder with a 400 by 200 `cover.png` and the path of a track in it.
+    pub(crate) fn folder_with_cover(name: &str) -> (std::path::PathBuf, String) {
+        let dir = std::env::temp_dir().join(format!("popamp-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Bitmap::new(400, 200, 0xff11_2233).save_png(&dir.join("cover.png")).unwrap();
+        let song = dir.join("song.mp3").to_string_lossy().into_owned();
+        (dir, song)
+    }
+
+    #[test]
+    fn a_missing_cover_is_the_logo_in_grey_over_its_caption() {
+        let bg = 0x20_2020;
+        let (corner, centre) = with_no_cover(60, bg, |b| (b.get(0, 0), b.get(30, 30)));
+        assert_eq!(corner, Some(bg), "the logo's round corners show the background");
+        let c = centre.unwrap();
+        let (r, g, b) = (c >> 16 & 0xff, c >> 8 & 0xff, c & 0xff);
+        assert!(c != bg && r == g && g == b, "grey laid on it: {c:06x}");
+        let area = popamp_skin::Rect { x: 0, y: 0, w: 100, h: 120 };
+        let (logo, caption) = no_cover_parts(area, 13);
+        assert_eq!((logo.w, logo.h, logo.x), (60, 60, 20));
+        assert_eq!((caption.y, caption.y - (logo.y + logo.h)), (logo.y + 62, 2), "the caption under it");
+    }
+
+    #[test]
+    fn one_cover_is_the_picture_beside_the_track_shrunk_to_its_frame() {
+        let (dir, song) = folder_with_cover("one-cover");
+        let cover = OneCover::default();
+        let size = |w| cover.with(&song, (w, w), |a| a.map(|a| (a.w, a.h, a.px[0] & 0xff_ffff)));
+        assert_eq!(size(100), Some((100, 50, 0x11_2233)), "shrunk to fit, its shape kept");
+        assert_eq!(size(80), Some((80, 40, 0x11_2233)), "a new size fits it again");
+        assert!(cover.with("/nowhere/x.mp3", (80, 80), |a| a.is_none()), "a track without one");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     use crate::panels::tests::click_button as click;
     use crate::panels::{Panel, PanelKind};
     use crate::widgets::Key;

@@ -128,6 +128,7 @@ slow = true                    # say "CONNECTING…" while it opens
 [permissions]
 net = []                       # addresses it may reach over HTTP(S)
 # files = "read"               # that it reads files; the user picks the folders
+# beside = ["lrc"]             # panel plug-ins: files it keeps beside a track
 
 [[permissions.exec]]           # a command it may run (see Security)
 id = "resolve"                 # the plug-in asks for it by this name
@@ -249,6 +250,14 @@ version asks for more:
   Hidden files and folders (`.ssh`, `.gnupg`, `.config`, browser
   profiles), `AppData` and `Library` in the home, and the player's own
   folders stay closed whatever was chosen.
+- **`beside`** (API 1.3, panel plug-ins): `beside = ["lrc"]` lets the
+  plug-in keep a file beside a track, named after it (`Song.lrc` beside
+  `Song.flac`), through `popamp_beside_read` and `popamp_beside_write`,
+  so lyrics found once need not be searched for again. Only `lrc` may be
+  named, so a plug-in can never write over a track; only beside a local
+  file, and only beside the track it heard last, so a slow search never
+  writes beside the next one. Whether it writes at all is the plug-in's
+  setting; reading what is there needs nothing more.
 
 A plug-in's page in Preferences shows these above its own settings. What
 the user unticks or chooses is kept apart from those settings, so no

@@ -161,6 +161,7 @@ commands! {
     ArrangeTopRight = 50077,
     CloseWindow = 50078,
     ToggleShade = 50079,
+    LibraryOpenFolder = 50080,
 }
 
 #[cfg(test)]
