@@ -186,9 +186,12 @@ impl Model {
             log::warn!("no room for the window of plug-in {id}: {} are open", WINDOWS);
             return false;
         };
+        // A new one opens against the main window's right edge, in screen pixels.
         let (wx, wy) = (self.settings().wx, self.settings().wy);
+        let main_slot = crate::win_slot::WinSlot::Main;
+        let main = bind::scale(self, main_slot).px(bind::window_size(self, main_slot).0);
         let stored = self.config.plugins().player_value(id, WINDOW).and_then(parse_window);
-        let (pos, size) = stored.unwrap_or(((wx + 275, wy), fitted));
+        let (pos, size) = stored.unwrap_or(((wx + main, wy), fitted));
         // A panel that does not resize keeps its own size.
         let size = if resizes { size } else { fitted };
         if self.plugins.windows.len() <= n {

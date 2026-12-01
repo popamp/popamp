@@ -1700,6 +1700,20 @@ mod tests {
     }
 
     #[test]
+    fn a_new_window_opens_against_the_main_window_s_right_edge_at_any_size() {
+        use crate::win_slot::WinSlot;
+        let (mut m, _rx) = with_panel();
+        {
+            let s = m.settings_mut();
+            (s.dsize, s.zoom, s.wx, s.wy) = (true, 150, 100, 50);
+        }
+        let main = crate::bind::scale(&m, WinSlot::Main).px(crate::bind::window_size(&m, WinSlot::Main).0);
+        assert!(main > 275, "the main window is larger on the screen than in the skin");
+        m.toggle_plugin_window("test-panel");
+        assert_eq!(m.plugin_window(0).unwrap().pos, (100 + main, 50));
+    }
+
+    #[test]
     fn a_closed_window_opens_again_where_it_was_and_after_a_restart() {
         let (mut m, _rx) = with_panel();
         m.toggle_plugin_window("test-panel");
