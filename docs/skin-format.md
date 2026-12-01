@@ -647,6 +647,15 @@ skin.toml, line 12: unknown command `plya`; it can be one of: exit, ...
   sizes everything is smooth anyway.
 - SVG `<text>` is not drawn. Convert texts in pictures to outlines.
 - Keep each SVG's `width` and `height` equal to the area it covers.
+- Draw each control once, in a file of its own with all its states, and
+  take it from there in every window and view that shows it. The default
+  skin's `controls/` folder is the layout to follow: `transport.svg`,
+  `toggles.svg` (Shuffle, Repeat, EQ, PL), `volume.svg`, `balance.svg`,
+  `position.svg`, `eq-slider.svg` and `eq-buttons.svg`. Size the controls
+  for the bar view: a bar is usually an even number of pixels high, so a
+  control there needs an even height to sit in its middle. Lay out the
+  main window around them, a pixel or two taller if need be, rather than
+  drawing a second copy of a control for the bar.
 
 ## Converting a bitmap skin
 
