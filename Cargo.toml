@@ -73,11 +73,3 @@ codegen-units = 4
 # onto each new 0.30 release.
 [patch.crates-io]
 winit = { git = "https://github.com/popamp/winit", branch = "popamp-0.30" }
-
-# While API 1.3's files beside a track are not on the API's main yet.
-[patch."https://github.com/popamp/popamp-plugin-api"]
-popamp-plugin-api = { path = "../popamp-plugin-api" }
-
-# While the default skin's own pictures (branch clean-sheets) are not on its main yet.
-[patch."https://github.com/popamp/popamp-skin-default"]
-popamp-skin-default = { path = "../skins/popamp-skin-default" }
