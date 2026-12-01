@@ -88,7 +88,9 @@ it; a skin with it does not load in older ones at all.
 
 In a skin for Popamp 1.4.0, sheets are pictures for the parts the player
 still draws from them: the small texts without `[text]`, the play time
-without `[clock]`, and the equalizer graph's colours. In an older skin
+without `[clock]`, and an `eq-graph` that names no pictures of its own.
+A skin that has its own `[text]`, `[clock]` and graph pictures needs no
+sheets at all: its elements name their own files. In an older skin
 they are drawn with the classic layout wherever the sheet would be.
 
 Each key is a classic skin bitmap without `.bmp`; the value is an SVG
@@ -546,7 +548,7 @@ hit = "play.svg"       # only the round part is the button
 | `marquee` | The scrolling song title | `area` (the text's place inside the element; all of it when left out), `double` |
 | `clock` | The play time | `align` (`left`, `center` or `right`: where a `[clock]` font's time sits across the element; `left` when left out), `font_size` |
 | `vis` | Spectrum analyzer or oscilloscope | |
-| `eq-graph` | The equalizer curve | |
+| `eq-graph` | The equalizer curve, 113 x 19 | `ground` (the picture under the curve), `line` (a column 19 high: the curve's colour at each height, from the top), `preamp` (the line drawn where the preamp is); each one left out is taken from the `eqmain` sheet, where a classic skin has it |
 | `list` | The playlist's track list | |
 | `list-scroll` | The playlist's scroll bar | `thumb` |
 | `library` | The media library's content: views, search, artists, albums, track table and buttons, in the playlist's font and `[playlist]` colours, with a scroll bar for each list | `thumb` |

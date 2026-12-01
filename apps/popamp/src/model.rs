@@ -2399,10 +2399,21 @@ mod tests {
         let colours = |m: &Model| m.main_menu().into_iter().find(|i| i.label == "Colours").unwrap().sub;
         let sets = colours(&m);
         assert!(sets[0].checked);
-        let before = m.skin.sheet(popamp_skin::Sheet::Main).px.clone();
+        // The main window's panel, as the skin draws it.
+        let panel = |m: &Model| {
+            let main = m.skin.layout.window(popamp_skin::layout::WindowKey::Main).unwrap();
+            let mut images = main.normal.elements.iter().filter_map(|e| match &e.kind {
+                popamp_skin::layout::Kind::Image { look, .. } => look.normal,
+                _ => None,
+            });
+            let p = images.next().expect("a panel");
+            let popamp_skin::Picture::Svg(id) = p.picture else { panic!("a picture of the skin's own") };
+            m.skin.svgs.raster(id, p.src, p.src.w, p.src.h).unwrap().px.clone()
+        };
+        let before = panel(&m);
         m.on_menu(sets[1].action.clone().unwrap());
         assert!(colours(&m)[1].checked);
-        assert_ne!(m.skin.sheet(popamp_skin::Sheet::Main).px, before, "the pictures in the other set");
+        assert_ne!(panel(&m), before, "the pictures in the other set");
         assert!(matches!(m.ui.last(), Some(UiReq::SkinChanged)));
     }
 

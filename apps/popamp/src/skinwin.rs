@@ -8,7 +8,7 @@ use crate::font::Fonts;
 use crate::library::Place;
 use crate::model::Model;
 use crate::platform::Mask;
-use crate::render::{self, draw_paint, picture, sprite};
+use crate::render::{self, draw_paint, picture};
 use crate::scale::Scale;
 use crate::ui::{Input, Out};
 use crate::win_slot::WinSlot;
@@ -16,10 +16,10 @@ use popamp_audio::PlayState;
 use popamp_core::text::format_duration_ms;
 use popamp_core::Command;
 use popamp_skin::layout::{
-    Action, Align, Element, EmptyPress, Fill, Kind, Look, MenuRef, Mode, PopupItem, Slider, Text, Value, View, Wheel, WindowDef,
+    Action, Align, Element, EmptyPress, Fill, Graph, Kind, Look, MenuRef, Mode, PopupItem, Slider, Text, Value, View, Wheel, WindowDef,
 };
-use popamp_skin::sprites::{eq as e, Rect};
-use popamp_skin::{Bitmap, CursorKind, Sheet};
+use popamp_skin::sprites::Rect;
+use popamp_skin::{Bitmap, CursorKind};
 use std::time::{Duration, Instant};
 
 const MARQUEE_STEP: Duration = Duration::from_millis(180);
@@ -477,7 +477,7 @@ impl SkinWin {
                 Kind::Marquee { area, .. } => self.draw_marquee(model, fonts, b, marquee_rect(*area, r)),
                 Kind::Clock { align, font_size } => self.draw_clock(model, fonts, b, r, (*align, *font_size)),
                 Kind::Vis => model.vis.draw(b, r.x, r.y, r.w, r.h, model.settings(), &skin.viscolor),
-                Kind::EqGraph => draw_eq_graph(model, b, r),
+                Kind::EqGraph(g) => draw_eq_graph(model, b, r, g),
                 Kind::List => self.draw_list(model, &mut fonts.list, b, r, active),
                 Kind::Library { thumb } => {
                     let playing = model.playing_entry().map(|e| e.location.as_str());
@@ -857,7 +857,7 @@ pub fn image_mask(model: &Model, key: WinSlot, mode: &Mode, size: (i32, i32), dr
             let r = el.at.resolve(w, h);
             match &el.kind {
                 Kind::Image { look: Look { normal: Some(p), .. }, fill, .. } => draw_paint(&mut b, model.skin_of(key.def()), *p, r, *fill),
-                Kind::List | Kind::Library { .. } | Kind::Vis | Kind::EqGraph => b.fill(r.x, r.y, r.w, r.h, 0x808080),
+                Kind::List | Kind::Library { .. } | Kind::Vis | Kind::EqGraph(_) => b.fill(r.x, r.y, r.w, r.h, 0x808080),
                 _ => {}
             }
         }
@@ -875,15 +875,15 @@ fn place(model: &Model, r: Rect, thumb: &Look) -> Place {
 }
 
 /// Spline through the band values, coloured from the skin's colour strip.
-fn draw_eq_graph(model: &Model, b: &mut Canvas, r: Rect) {
+fn draw_eq_graph(model: &Model, b: &mut Canvas, r: Rect, g: &Graph) {
     let skin = &model.skin;
     let (gx, gy) = (r.x, r.y);
-    sprite(b, skin, Sheet::EqMain, e::GRAPH_BG, gx, gy);
+    draw_paint(b, skin, g.ground, r, Fill::Once);
     let preamp_y = gy + 1 + model.settings().preamp * 16 / 63;
-    sprite(b, skin, Sheet::EqMain, e::PREAMP_LINE, gx, preamp_y);
+    draw_paint(b, skin, g.preamp, Rect { y: preamp_y, ..r }, Fill::Once);
     let bands = model.settings().eq_bands();
     let ys: Vec<f32> = bands.iter().map(|&v| v as f32 * 18.0 / 63.0).collect();
-    let colors = skin.sheet(Sheet::EqMain);
+    let colors = skin.colors(g.line);
     let mut prev: Option<i32> = None;
     for px in 0..113 {
         // Catmull-Rom over the 10 points spread across 113 px.
@@ -900,7 +900,7 @@ fn draw_eq_graph(model: &Model, b: &mut Canvas, r: Rect) {
             None => (y, y),
         };
         for yy in lo..=hi {
-            let c = colors.get(e::GRAPH_COLORS.x, e::GRAPH_COLORS.y + yy).unwrap_or(0xffffff);
+            let c = colors.get(yy as usize).copied().unwrap_or(0xffffff);
             b.set(gx + px, gy + yy, c);
         }
         prev = Some(y);

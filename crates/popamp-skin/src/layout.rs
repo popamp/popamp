@@ -359,7 +359,7 @@ impl Element {
 
     /// Takes part in mouse handling (the rest only draw).
     pub fn interactive(&self) -> bool {
-        !matches!(self.kind, Kind::Image { .. } | Kind::Text { .. } | Kind::Clock { .. } | Kind::Vis | Kind::EqGraph)
+        !matches!(self.kind, Kind::Image { .. } | Kind::Text { .. } | Kind::Clock { .. } | Kind::Vis | Kind::EqGraph(_))
     }
 }
 
@@ -436,6 +436,25 @@ impl Paint {
     pub const fn offset(self, dx: i32, dy: i32) -> Paint {
         Paint { dx, dy, ..self }
     }
+}
+
+/// The pictures of the equalizer's curve: its ground, a column whose
+/// pixels colour the curve at each height from the top, and the line
+/// across it where the preamp is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Graph {
+    pub ground: Paint,
+    pub line: Paint,
+    pub preamp: Paint,
+}
+
+impl Graph {
+    /// Where a classic skin has them, in its `eqmain` sheet.
+    pub const CLASSIC: Graph = Graph {
+        ground: Paint::new(Sheet::EqMain, crate::sprites::eq::GRAPH_BG),
+        line: Paint::new(Sheet::EqMain, crate::sprites::eq::GRAPH_COLORS),
+        preamp: Paint::new(Sheet::EqMain, crate::sprites::eq::PREAMP_LINE),
+    };
 }
 
 /// An element's paints by state; a missing paint draws nothing.
@@ -533,7 +552,7 @@ pub enum Kind {
     },
     Vis,
     /// The equalizer curve.
-    EqGraph,
+    EqGraph(Graph),
     /// The playlist's track list.
     List,
     /// The media library: its views, search field, panes, track table

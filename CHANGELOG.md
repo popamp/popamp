@@ -16,6 +16,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **The equalizer graph in a skin's own pictures.** A skin's `eq-graph`
+  can name its `ground`, its `line` colours and its `preamp` line like any
+  other element's pictures, so a skin needs no `eqmain` sheet in the
+  classic layout for it.
 - **Skins can have windows of their own**, up to 8 besides the player's,
   each named by an id and listed in the main menu. A skin's button opens
   any of its windows by id, and a window can give one part a share of its

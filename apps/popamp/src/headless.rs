@@ -48,6 +48,8 @@ const STOPPED: &[Shot] = &[
     (WindowKey::Playlist, "playlist-shade", |s| s.pe_ws = true),
     (WindowKey::Playlist, "playlist-small", |s| s.pe_height = 116),
     (WindowKey::Playlist, "playlist-wide", |s| s.pe_width = 450),
+    (WindowKey::Library, "library", |_| {}),
+    (WindowKey::Main, "main-bar", |s| s.main_bar = true),
 ];
 
 struct Renderer {
