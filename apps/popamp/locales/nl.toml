@@ -591,6 +591,10 @@ smartPlaylists = "Slimme afspeellijsten"
 folders = "Mappen"
 # All music
 allMusic = "Alle muziek"
+# Albums
+albums = "Albums"
+# Various artists
+variousArtists = "Diverse artiesten"
 # Scanning: {done}
 scanningDone = "Scannen: {done}"
 # {n} track | {n} tracks
@@ -643,6 +647,8 @@ nTracksToPlaylist = ["BIBLIOTHEEK: {n} NUMMER NAAR DE AFSPEELLIJST", "BIBLIOTHEE
 newSmartPlaylist = "Nieuwe slimme afspeellijst"
 # A PLAYLIST IS CALLED {name} ALREADY
 playlistNameTaken = "ER IS AL EEN AFSPEELLIJST {name}"
+# LIBRARY: CANNOT OPEN THE FOLDER
+cannotOpenFolder = "BIBLIOTHEEK: KAN DE MAP NIET OPENEN"
 
   [library.column]
   # Artist
@@ -693,6 +699,8 @@ playlistNameTaken = "ER IS AL EEN AFSPEELLIJST {name}"
   rate = "Waarderen"
   # File info…
   fileInfo = "Bestandsinfo…"
+  # Open folder
+  openFolder = "Map openen"
   # Remove from “{name}”
   removeFromName = "Verwijderen uit ‘{name}’"
   # New playlist…

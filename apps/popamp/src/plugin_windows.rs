@@ -336,7 +336,14 @@ impl SkinWin {
         use panel::{draw, Look, Shown};
         let Some((id, panel, view)) = self.panel_window(model) else { return };
         let player_text = |t| bind::text(model, t);
-        let shown = Shown { panel, words: model.plugins.words.get(id), player_text: &player_text, position_ms: model.engine.position_ms() };
+        let shown = Shown {
+            panel,
+            words: model.plugins.words.get(id),
+            player_text: &player_text,
+            position_ms: model.engine.position_ms(),
+            playing: model.playing_entry().map(|e| e.location.as_str()),
+            cover: &model.now_cover,
+        };
         let look =
             Look { colors: &model.skin_of(popamp_skin::layout::WindowKey::Plugin).pl, px: model.settings().pe_fontsize.max(1) as u32 };
         draw(b, &mut fonts.list, r, &shown, &mut view.borrow_mut(), look);

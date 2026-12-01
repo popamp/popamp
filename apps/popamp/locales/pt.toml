@@ -591,6 +591,10 @@ smartPlaylists = "Playlists inteligentes"
 folders = "Pastas"
 # All music
 allMusic = "Todas as músicas"
+# Albums
+albums = "Álbuns"
+# Various artists
+variousArtists = "Vários artistas"
 # Scanning: {done}
 scanningDone = "Analisando: {done}"
 # {n} track | {n} tracks
@@ -643,6 +647,8 @@ nTracksToPlaylist = ["BIBLIOTECA: {n} FAIXA PARA A PLAYLIST", "BIBLIOTECA: {n} F
 newSmartPlaylist = "Nova playlist inteligente"
 # A PLAYLIST IS CALLED {name} ALREADY
 playlistNameTaken = "JÁ EXISTE UMA PLAYLIST CHAMADA {name}"
+# LIBRARY: CANNOT OPEN THE FOLDER
+cannotOpenFolder = "BIBLIOTECA: NÃO FOI POSSÍVEL ABRIR A PASTA"
 
   [library.column]
   # Artist
@@ -693,6 +699,8 @@ playlistNameTaken = "JÁ EXISTE UMA PLAYLIST CHAMADA {name}"
   rate = "Avaliar"
   # File info…
   fileInfo = "Informações do arquivo…"
+  # Open folder
+  openFolder = "Abrir pasta"
   # Remove from “{name}”
   removeFromName = "Remover de “{name}”"
   # New playlist…

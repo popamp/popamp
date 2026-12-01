@@ -183,6 +183,8 @@ pub struct Model {
     pub pl_dirty: u64,
     /// Goes up whenever Popamp changes a file's tags, so covers are read again.
     pub tags_generation: u64,
+    /// The cover of the track that plays, for plug-in panels.
+    pub now_cover: crate::fileinfo::OneCover,
     /// The library track File info is about; none when it is about the
     /// playlist.
     pub info_file: Option<Entry>,
@@ -304,6 +306,7 @@ impl Model {
         let mut lib = popamp_core::library::Library::load(&paths.library_file());
         lib.stats = Stats::load(&paths.stats_file());
         let mut library = crate::library::LibraryPane::new(lib);
+        library.covers = crate::albums::Covers::new(crate::albums::spawn_reader(events.clone()));
         library.smart = popamp_core::smart::load(&paths.smart_file());
         library.plain = popamp_core::plain::load(&paths.playlists_dir());
         library.columns = crate::library::Columns::parse(&config.settings.ml_columns);
@@ -352,6 +355,7 @@ impl Model {
             last_dir: None,
             pl_dirty: 0,
             tags_generation: 0,
+            now_cover: crate::fileinfo::OneCover::default(),
             info_file: None,
         };
         let skin = m.settings().skin.clone();
@@ -1153,6 +1157,7 @@ impl Model {
     /// them again, and covers are read again.
     pub fn tags_changed(&mut self, location: &str) {
         self.tags_generation += 1;
+        self.now_cover.forget();
         self.library_retag(location);
         let fmt = self.format.clone();
         let ids: Vec<u64> = self.playlist.entries().iter().filter(|e| e.location == location).map(|e| e.id).collect();
@@ -1441,6 +1446,7 @@ impl Model {
                 self.ui.push(UiReq::Panel(PanelKind::FileInfo));
             }
             C::LibraryFileInfo => self.library_file_info(),
+            C::LibraryOpenFolder => self.library_open_folder(),
             C::LibraryPlaylistNew => self.request_dialog(DialogKind::NewPlaylist),
             C::LibraryPlaylistRename => {
                 if let Some(index) = self.library.plain_index() {

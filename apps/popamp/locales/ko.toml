@@ -591,6 +591,10 @@ smartPlaylists = "스마트 재생목록"
 folders = "폴더"
 # All music
 allMusic = "모든 음악"
+# Albums
+albums = "앨범"
+# Various artists
+variousArtists = "여러 아티스트"
 # Scanning: {done}
 scanningDone = "스캔 중: {done}"
 # {n} track | {n} tracks
@@ -643,6 +647,8 @@ nTracksToPlaylist = ["라이브러리: {n}곡을 재생목록에 추가"]
 newSmartPlaylist = "새 스마트 재생목록"
 # A PLAYLIST IS CALLED {name} ALREADY
 playlistNameTaken = "재생목록 {name}이(가) 이미 있습니다"
+# LIBRARY: CANNOT OPEN THE FOLDER
+cannotOpenFolder = "라이브러리: 폴더를 열 수 없음"
 
   [library.column]
   # Artist
@@ -693,6 +699,8 @@ playlistNameTaken = "재생목록 {name}이(가) 이미 있습니다"
   rate = "평점"
   # File info…
   fileInfo = "파일 정보…"
+  # Open folder
+  openFolder = "폴더 열기"
   # Remove from “{name}”
   removeFromName = "“{name}”에서 빼기"
   # New playlist…

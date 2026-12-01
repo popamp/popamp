@@ -591,6 +591,10 @@ smartPlaylists = "Έξυπνες λίστες"
 folders = "Φάκελοι"
 # All music
 allMusic = "Όλη η μουσική"
+# Albums
+albums = "Άλμπουμ"
+# Various artists
+variousArtists = "Διάφοροι καλλιτέχνες"
 # Scanning: {done}
 scanningDone = "Σάρωση: {done}"
 # {n} track | {n} tracks
@@ -643,6 +647,8 @@ nTracksToPlaylist = ["ΒΙΒΛΙΟΘΗΚΗ: {n} ΚΟΜΜΑΤΙ ΣΤΗ ΛΙΣΤΑ
 newSmartPlaylist = "Νέα έξυπνη λίστα"
 # A PLAYLIST IS CALLED {name} ALREADY
 playlistNameTaken = "ΥΠΑΡΧΕΙ ΗΔΗ ΛΙΣΤΑ ΜΕ ΟΝΟΜΑ {name}"
+# LIBRARY: CANNOT OPEN THE FOLDER
+cannotOpenFolder = "ΒΙΒΛΙΟΘΗΚΗ: ΔΕΝ ΕΙΝΑΙ ΔΥΝΑΤΟ ΤΟ ΑΝΟΙΓΜΑ ΤΟΥ ΦΑΚΕΛΟΥ"
 
   [library.column]
   # Artist
@@ -693,6 +699,8 @@ playlistNameTaken = "ΥΠΑΡΧΕΙ ΗΔΗ ΛΙΣΤΑ ΜΕ ΟΝΟΜΑ {name}"
   rate = "Βαθμολόγηση"
   # File info…
   fileInfo = "Πληροφορίες αρχείου…"
+  # Open folder
+  openFolder = "Άνοιγμα φακέλου"
   # Remove from “{name}”
   removeFromName = "Αφαίρεση από «{name}»"
   # New playlist…

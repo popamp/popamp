@@ -22,6 +22,18 @@ All notable changes to this project are documented here. The format follows
   width, such as `"70%"`. The player keeps each window's place, size and
   state under its id. A skin can give each of its windows a hotkey; one
   the player already uses is left out, with a warning.
+- **The media library shows your albums as a grid of covers.** The
+  new Albums row under All music lists every album as its cover with
+  its title and artist under it. An album is the tracks of one folder
+  with the same album tag, so a disc image and its rip side by side stay
+  apart. A click picks an album, a double click or Enter plays it, the
+  middle button enqueues it, and its menu also opens its folder. The
+  search narrows the albums, the arrow keys move across them, and a
+  picture let go on a tile becomes the cover of all its tracks. Covers
+  are read in the background, so a large library opens at once.
+- **A plug-in's panel can show the playing track's cover**: the new
+  `cover` element is drawn by the player, so the plug-in sends nothing
+  for it and needs no permission to read files.
 - **A plug-in's panel can come without the skin's frame**: with
   `frame = false` under `[panel]` in its manifest, the panel is its whole
   window, moved, resized and closed by its own elements.

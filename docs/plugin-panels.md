@@ -311,8 +311,16 @@ refuses any other, saying which file and line:
 - `[words]` with `texts`, `flags`, `values`, `lines` and `commands`:
   names of lower-case letters, digits and dashes, each declared once;
 - elements of type `drag`, `text` (`text`, `align`), `button` (`label`,
-  `click`), `lines` (`lines`, `align`, `follow`) and `resize` (only in a
-  resizable panel), each with `rect` or `edges` and a `tip`.
+  `click`), `lines` (`lines`, `align`, `follow`), `cover` (no keys of
+  its own) and `resize` (only in a resizable panel), each with `rect` or
+  `edges` and a `tip`.
+
+**The `cover` element** shows the cover of the track that plays, as
+the player finds it (in the file's tags, else a picture in its folder),
+as large as fits in the element and in its middle. The player draws it
+and reads it once a track; the plug-in sends nothing for it and needs
+no permission to read files. Without a cover, or with nothing playing,
+the element is left empty.
 
 `text` and `click` take a word of the player's (`title`, `play`) or a
 declared one of the plug-in's. `popamp_publish` refuses a word not in

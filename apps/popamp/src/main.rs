@@ -7,6 +7,7 @@
 // First: its `tr!` macros are for the modules after it.
 #[macro_use]
 mod i18n;
+mod albums;
 mod app;
 mod arrange;
 mod bar;

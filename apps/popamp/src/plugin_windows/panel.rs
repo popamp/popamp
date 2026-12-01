@@ -91,7 +91,7 @@ pub fn press(panel: &Panel, view: &mut View, area: Rect, x: i32, y: i32) -> Pres
             view.pressed = Some(i);
             Press::Held
         }
-        Kind::Text { .. } | Kind::Lines { .. } => Press::Nothing,
+        Kind::Text { .. } | Kind::Lines { .. } | Kind::Cover => Press::Nothing,
     }
 }
 
@@ -160,6 +160,9 @@ pub struct Shown<'a> {
     pub words: Option<&'a Publish>,
     pub player_text: &'a dyn Fn(Text) -> Option<String>,
     pub position_ms: u64,
+    /// The track that plays, and its cover.
+    pub playing: Option<&'a str>,
+    pub cover: &'a crate::fileinfo::OneCover,
 }
 
 /// Draws the panel into `area` of the canvas.
@@ -187,6 +190,11 @@ pub fn draw(b: &mut Canvas, font: &mut Font, area: Rect, shown: &Shown, view: &m
             Kind::Lines { lines, align, follow } => {
                 let lines = shown.words.and_then(|w| w.lines.get(lines)).map_or(&[][..], Vec::as_slice);
                 draw_lines(b, font, r, (i, lines, *align, *follow), shown.position_ms, view, look);
+            }
+            Kind::Cover => {
+                if let Some(track) = shown.playing {
+                    shown.cover.with(track, b.screen_size(r), |art| art.map(|a| b.picture(a, r)));
+                }
             }
             Kind::Drag | Kind::Resize => {}
         }
@@ -306,7 +314,8 @@ lines = "plugin:lyrics"
         let p = panel();
         let lines = (0..count).map(|n| line("WWWWWW", Some(n as u64 * 1000))).collect();
         let words = Publish::default().text("status", "Searching").lines("lyrics", lines);
-        let shown = Shown { panel: &p, words: Some(&words), player_text: &|_| None, position_ms: ms };
+        let cover = crate::fileinfo::OneCover::default();
+        let shown = Shown { panel: &p, words: Some(&words), player_text: &|_| None, position_ms: ms, playing: None, cover: &cover };
         let mut bitmap = Bitmap::new(200, 100, 0x123456);
         let mut canvas = Canvas::new(&mut bitmap, Scale::ONE);
         draw(
@@ -326,6 +335,30 @@ lines = "plugin:lyrics"
         seen.sort_unstable();
         seen.dedup();
         seen
+    }
+
+    #[test]
+    fn a_cover_element_shows_the_cover_of_the_track_that_plays() {
+        let (dir, song) = crate::fileinfo::tests::folder_with_cover("panel-cover");
+        let p =
+            popamp_skin::panel::parse("panel.toml", "size = [200, 100]\n[[element]]\ntype = \"cover\"\nrect = [0, 0, 100, 100]\n").unwrap();
+        let cover = crate::fileinfo::OneCover::default();
+        let mut bitmap = Bitmap::new(200, 100, 0x123456);
+        for playing in [None, Some(song.as_str())] {
+            let shown = Shown { panel: &p, words: None, player_text: &|_| None, position_ms: 0, playing, cover: &cover };
+            let area = Rect { x: 0, y: 0, w: 200, h: 100 };
+            draw(
+                &mut Canvas::new(&mut bitmap, Scale::ONE),
+                &mut Font::load("sans-serif"),
+                area,
+                &shown,
+                &mut View::default(),
+                Look { colors: &COLORS, px: 10 },
+            );
+            let centre = bitmap.get(50, 50).map(|c| c & 0xff_ffff);
+            assert_eq!(centre, Some(if playing.is_some() { 0x11_2233 } else { 0 }), "{playing:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
