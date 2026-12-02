@@ -2,7 +2,8 @@
 # GPU visualizers. popamp/apt's Flatpak workflow builds each release with it
 # into https://apt.popamp.app/flatpak/ (install: popamp.flatpakref there).
 # Build:  flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.popamp.popamp.yml
-# After a Cargo.lock change: flatpak-cargo-generator Cargo.lock -o packaging/flatpak/cargo-sources.json
+# After a Cargo.lock change, cargo-sources.json is made anew: CI checks it
+# (job flatpak-sources) and hands the fresh one over as an artifact.
 id: io.github.popamp.popamp
 runtime: org.freedesktop.Platform
 runtime-version: '25.08'

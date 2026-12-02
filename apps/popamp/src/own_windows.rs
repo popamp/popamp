@@ -317,8 +317,9 @@ mod tests {
         let mut m = model();
         m.toggle_window(WindowKey::Own(0));
         let items = m.own_window_items();
+        let shown = |k: &str| if cfg!(target_os = "macos") { crate::mac_keys::label(k) } else { k.to_string() };
         assert_eq!(items.len(), 3, "a line, then the windows");
-        assert_eq!((items[1].label.as_str(), items[1].accel.as_str(), items[1].checked), ("Lyrics", "Ctrl+Alt+Y", true));
+        assert_eq!((items[1].label.as_str(), items[1].accel.as_str(), items[1].checked), ("Lyrics", shown("Ctrl+Alt+Y").as_str(), true));
         assert_eq!((items[2].label.as_str(), items[2].accel.as_str()), ("Vis", ""), "the player's key is not the skin's");
         let labels: Vec<String> = m.main_menu().into_iter().map(|i| i.label).collect();
         assert!(labels.iter().any(|l| l == "Lyrics"), "{labels:?}");
