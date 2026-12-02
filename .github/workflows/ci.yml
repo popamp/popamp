@@ -93,3 +93,32 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.96
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --workspace --all-targets --locked
+
+  # The Flatpak builds offline from cargo-sources.json, a copy of Cargo.lock
+  # in flatpak-builder's words; a stale one fails the release's Flatpak
+  # (1.4.0 did). On a mismatch the fresh file is this run's artifact.
+  flatpak-sources:
+    name: Flatpak sources match Cargo.lock
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GENERATOR: https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/9d86d336a39b9af38b86f114b6ce5820fe260f91/cargo/flatpak-cargo-generator.py
+    steps:
+      - uses: actions/checkout@v7
+      - name: Generate them
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet "aiohttp>=3.9.5,<4" "tomlkit>=0.13.3,<1"
+          curl -fsSL "$GENERATOR" -o "$RUNNER_TEMP/generator.py"
+          "$RUNNER_TEMP/venv/bin/python" "$RUNNER_TEMP/generator.py" Cargo.lock -o "$RUNNER_TEMP/cargo-sources.json"
+      - name: Compare
+        run: |
+          cmp -s packaging/flatpak/cargo-sources.json "$RUNNER_TEMP/cargo-sources.json" || {
+            echo "::error file=packaging/flatpak/cargo-sources.json::out of date with Cargo.lock: commit the cargo-sources artifact of this run in its place"
+            exit 1
+          }
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: cargo-sources
+          path: ${{ runner.temp }}/cargo-sources.json
