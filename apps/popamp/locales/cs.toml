@@ -319,6 +319,8 @@ aboutName = "O aplikaci {name}"
   scanReplayGain = "Analyzovat ReplayGain"
   # Explore item(s) folder
   exploreFolder = "Otevřít složku souboru"
+  # Rate item(s)
+  rateItems = "Ohodnotit položky"
   # Sort
   sort = "Seřadit"
   # Generate HTML playlist…

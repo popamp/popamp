@@ -2052,6 +2052,11 @@ impl LibraryPane {
     }
 }
 
+/// The ratings to pick from, best first, each giving its command.
+pub fn rate_menu(commands: &[(u8, Command); 6]) -> Vec<crate::menu::MenuItem> {
+    commands.iter().rev().map(|&(n, c)| crate::menu::MenuItem::cmd(&rate_label(n), "", c)).collect()
+}
+
 /// The commands that rate, by their stars.
 pub const RATE: [(u8, Command); 6] = [
     (0, Command::LibraryRate0),
@@ -2543,7 +2548,7 @@ impl Model {
         if !self.library.selected_paths().is_empty() {
             items.extend([
                 MenuItem::sep(),
-                MenuItem::sub(tr!("library.menu.rate"), RATE.iter().rev().map(|&(n, c)| MenuItem::cmd(&rate_label(n), "", c)).collect()),
+                MenuItem::sub(tr!("library.menu.rate"), rate_menu(&RATE)),
                 MenuItem::cmd(tr!("library.menu.fileInfo"), "", Command::LibraryFileInfo),
             ]);
             if let Some(n) = self.library.plain_index() {
@@ -2691,10 +2696,15 @@ impl Model {
     /// Rates the tracks selected in the library. The rows stay where
     /// they are, even in rating order, so the selection holds.
     pub fn library_rate(&mut self, stars: u8) {
+        self.rate(&self.library.selected_paths(), stars);
+    }
+
+    /// Gives the files at `paths` `stars`, kept with their play counts.
+    pub fn rate(&mut self, paths: &[String], stars: u8) {
         let Some(rating) = Rating::new(stars) else { return };
         let file = self.paths.stats_file();
-        for path in self.library.selected_paths() {
-            self.library.lib.stats.rate(&file, &path, rating);
+        for path in paths {
+            self.library.lib.stats.rate(&file, path, rating);
         }
         self.library.recount();
     }
