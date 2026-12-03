@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-04
+
+### Added
+
+- **Explore item(s) folder** in the playlist's item menu (Ctrl+F), as in
+  Winamp: each folder of the selected files opens once in the file
+  manager (#91).
+- **Rate item(s)** in the playlist's item menu: the selected files get
+  the same stars as in the library, which shows them (#91).
+
+### Fixed
+
+- **Crisp playlist text with classic skins** at Larger Size and on Retina
+  screens: a classic skin's window is drawn at the whole part of its
+  scale, so its text is no longer blown up blurry (#93).
+- **The Mac icon sits on Apple's icon grid** (an 824 px tile with a
+  shadow in 1024), the same size as other apps in the Dock (#92).
+
 ## [1.4.0] - 2026-12-02
 
 ### Changed
@@ -940,7 +958,8 @@ First release.
 - **Packaging:** desktop entry, `.wsz` MIME type, icons and a per-user
   install script.
 
-[Unreleased]: https://github.com/popamp/popamp/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/popamp/popamp/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/popamp/popamp/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/popamp/popamp/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/popamp/popamp/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/popamp/popamp/compare/v1.1.0...v1.2.0
