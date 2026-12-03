@@ -163,6 +163,12 @@ commands! {
     ToggleShade = 50079,
     LibraryOpenFolder = 50080,
     PlExploreFolder = 50081,
+    PlRate0 = 50082,
+    PlRate1 = 50083,
+    PlRate2 = 50084,
+    PlRate3 = 50085,
+    PlRate4 = 50086,
+    PlRate5 = 50087,
 }
 
 #[cfg(test)]

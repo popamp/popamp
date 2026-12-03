@@ -243,6 +243,16 @@ fn expand(sources: &Sources, locations: Vec<String>, cx: &Context) -> Vec<Item> 
     out
 }
 
+/// The commands that rate the playlist's selected files, by their stars.
+const PL_RATE: [(u8, Command); 6] = [
+    (0, Command::PlRate0),
+    (1, Command::PlRate1),
+    (2, Command::PlRate2),
+    (3, Command::PlRate3),
+    (4, Command::PlRate4),
+    (5, Command::PlRate5),
+];
+
 impl Model {
     pub fn new(paths: Paths, config: Config, proxy: EventLoopProxy<AppEvent>) -> Model {
         // Headless models, for tests and `--render`, stay in English.
@@ -1526,6 +1536,12 @@ impl Model {
             | C::LibraryColumnsReset => {
                 self.library_column_command(cmd);
             }
+            C::PlRate0 => self.playlist_rate(0),
+            C::PlRate1 => self.playlist_rate(1),
+            C::PlRate2 => self.playlist_rate(2),
+            C::PlRate3 => self.playlist_rate(3),
+            C::PlRate4 => self.playlist_rate(4),
+            C::PlRate5 => self.playlist_rate(5),
             C::LibraryRate0 => self.library_rate(0),
             C::LibraryRate1 => self.library_rate(1),
             C::LibraryRate2 => self.library_rate(2),
@@ -2097,6 +2113,12 @@ impl Model {
         }
     }
 
+    /// Gives the selected files `stars`; streams are not rated.
+    fn playlist_rate(&mut self, stars: u8) {
+        let files: Vec<String> = self.playlist.entries().iter().filter(|e| e.selected && !e.is_url()).map(|e| e.location.clone()).collect();
+        self.rate(&files, stars);
+    }
+
     pub fn playlist_row_menu(&self) -> Vec<MenuItem> {
         use Command as C;
         vec![
@@ -2110,6 +2132,7 @@ impl Model {
             MenuItem::cmd(tr!("menu.playlist.bookmarkItems"), "Alt+I", C::BookmarkSelected),
             MenuItem::cmd(tr!("menu.playlist.scanReplayGain"), "", C::ScanReplayGain),
             MenuItem::cmd(tr!("menu.playlist.exploreFolder"), "Ctrl+F", C::PlExploreFolder),
+            MenuItem::sub(tr!("menu.playlist.rateItems"), crate::library::rate_menu(&PL_RATE)),
             MenuItem::sep(),
             MenuItem::sub(tr!("menu.playlist.sort"), self.sort_menu()),
         ]
@@ -2684,6 +2707,22 @@ mod tests {
         m.playlist.select_only(3);
         assert!(m.explore_folders().is_empty(), "a stream has no folder");
         assert!(m.playlist_row_menu().iter().any(|i| matches!(i.action, Some(MenuAction::Cmd(Command::PlExploreFolder)))));
+    }
+
+    #[test]
+    fn selected_playlist_files_are_rated_from_the_menu() {
+        let mut m = with_songs(3);
+        m.on_expanded(vec![Item { location: "http://radio.example/stream".into(), title: None, length_ms: None }], AddMode::Append);
+        let rate = m.playlist_row_menu().into_iter().find(|i| i.label == "Rate item(s)").expect("in the item menu");
+        let labels: Vec<&str> = rate.sub.iter().map(|i| i.label.as_str()).collect();
+        assert_eq!(labels, ["★★★★★", "★★★★☆", "★★★☆☆", "★★☆☆☆", "★☆☆☆☆", "No rating"]);
+        m.playlist.select_only(1);
+        m.playlist.select_range(1, 3);
+        m.exec(Command::PlRate4);
+        let kept = popamp_core::stats::Stats::load(&m.paths.stats_file());
+        let stars = |p: &str| kept.get(p).rating.stars();
+        assert_eq!([stars("/music/1.mp3"), stars("/music/2.mp3"), stars("/music/3.mp3")], [0, 4, 4]);
+        assert_eq!(stars("http://radio.example/stream"), 0, "a stream is not rated");
     }
 
     #[test]

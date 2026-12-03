@@ -319,6 +319,8 @@ aboutName = "Over {name}"
   scanReplayGain = "ReplayGain analyseren"
   # Explore item(s) folder
   exploreFolder = "Map van bestand openen"
+  # Rate item(s)
+  rateItems = "Items beoordelen"
   # Sort
   sort = "Sorteren"
   # Generate HTML playlist…

@@ -319,6 +319,8 @@ aboutName = "Про {name}"
   scanReplayGain = "Аналіз ReplayGain"
   # Explore item(s) folder
   exploreFolder = "Відкрити теку файлу"
+  # Rate item(s)
+  rateItems = "Оцінити записи"
   # Sort
   sort = "Сортування"
   # Generate HTML playlist…

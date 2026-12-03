@@ -319,6 +319,8 @@ aboutName = "关于 {name}"
   scanReplayGain = "扫描 ReplayGain"
   # Explore item(s) folder
   exploreFolder = "打开所在文件夹"
+  # Rate item(s)
+  rateItems = "为所选评分"
   # Sort
   sort = "排序"
   # Generate HTML playlist…

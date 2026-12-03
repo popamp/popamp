@@ -319,6 +319,8 @@ aboutName = "Σχετικά με το {name}"
   scanReplayGain = "Ανάλυση ReplayGain"
   # Explore item(s) folder
   exploreFolder = "Άνοιγμα φακέλου αρχείου"
+  # Rate item(s)
+  rateItems = "Βαθμολόγηση στοιχείων"
   # Sort
   sort = "Ταξινόμηση"
   # Generate HTML playlist…

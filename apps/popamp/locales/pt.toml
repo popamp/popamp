@@ -319,6 +319,8 @@ aboutName = "Sobre o {name}"
   scanReplayGain = "Analisar ReplayGain"
   # Explore item(s) folder
   exploreFolder = "Abrir pasta do arquivo"
+  # Rate item(s)
+  rateItems = "Avaliar itens"
   # Sort
   sort = "Ordenar"
   # Generate HTML playlist…
