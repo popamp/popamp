@@ -13,6 +13,7 @@ mod arrange;
 mod bar;
 mod bind;
 mod canvas;
+mod classic;
 mod cli;
 mod dialogs;
 mod edition;
