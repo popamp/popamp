@@ -3,6 +3,8 @@
 # Counted texts have one form in Chinese: ["{n} 首"].
 
 [common]
+# CANNOT OPEN THE FOLDER
+cannotOpenFolder = "无法打开文件夹"
 # OK
 ok = "确定"
 # Cancel
@@ -315,6 +317,8 @@ aboutName = "关于 {name}"
   bookmarkItems = "加入书签"
   # Scan ReplayGain
   scanReplayGain = "扫描 ReplayGain"
+  # Explore item(s) folder
+  exploreFolder = "打开所在文件夹"
   # Sort
   sort = "排序"
   # Generate HTML playlist…

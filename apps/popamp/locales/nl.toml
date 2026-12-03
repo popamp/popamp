@@ -3,6 +3,8 @@
 # Teksten met een getal hebben twee vormen: 1 bestand, 2 bestanden.
 
 [common]
+# CANNOT OPEN THE FOLDER
+cannotOpenFolder = "KAN DE MAP NIET OPENEN"
 # OK
 ok = "OK"
 # Cancel
@@ -315,6 +317,8 @@ aboutName = "Over {name}"
   bookmarkItems = "Als bladwijzer"
   # Scan ReplayGain
   scanReplayGain = "ReplayGain analyseren"
+  # Explore item(s) folder
+  exploreFolder = "Map van bestand openen"
   # Sort
   sort = "Sorteren"
   # Generate HTML playlist…

@@ -3,6 +3,8 @@
 # Τα κείμενα με αριθμό έχουν δύο μορφές: 1 αρχείο, 2 αρχεία.
 
 [common]
+# CANNOT OPEN THE FOLDER
+cannotOpenFolder = "ΔΕΝ ΕΙΝΑΙ ΔΥΝΑΤΟ ΤΟ ΑΝΟΙΓΜΑ ΤΟΥ ΦΑΚΕΛΟΥ"
 # OK
 ok = "OK"
 # Cancel
@@ -315,6 +317,8 @@ aboutName = "Σχετικά με το {name}"
   bookmarkItems = "Προσθήκη στους σελιδοδείκτες"
   # Scan ReplayGain
   scanReplayGain = "Ανάλυση ReplayGain"
+  # Explore item(s) folder
+  exploreFolder = "Άνοιγμα φακέλου αρχείου"
   # Sort
   sort = "Ταξινόμηση"
   # Generate HTML playlist…

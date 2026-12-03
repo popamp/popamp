@@ -3,6 +3,8 @@
 # Тексти з числом мають три форми: 1 файл, 2 файли, 5 файлів.
 
 [common]
+# CANNOT OPEN THE FOLDER
+cannotOpenFolder = "НЕ ВДАЛОСЯ ВІДКРИТИ ТЕКУ"
 # OK
 ok = "OK"
 # Cancel
@@ -315,6 +317,8 @@ aboutName = "Про {name}"
   bookmarkItems = "Додати в закладки"
   # Scan ReplayGain
   scanReplayGain = "Аналіз ReplayGain"
+  # Explore item(s) folder
+  exploreFolder = "Відкрити теку файлу"
   # Sort
   sort = "Сортування"
   # Generate HTML playlist…

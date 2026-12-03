@@ -151,6 +151,7 @@ fn any_window_key(w: WinSlot, code: KeyCode, Mods { ctrl, alt, shift }: Mods) ->
         K::KeyA if alt => C::AlbumArt,
         K::KeyI if ctrl && alt => C::RemoveBookmark,
         K::KeyI if alt && w == WinSlot::Playlist => C::BookmarkSelected,
+        K::KeyF if ctrl && w == WinSlot::Playlist => C::PlExploreFolder,
         K::KeyI if alt => C::AddBookmark,
         K::KeyF if alt => return Some(Key::MainMenu),
         K::Tab if ctrl => return Some(Key::CycleFocus),

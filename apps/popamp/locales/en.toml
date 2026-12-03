@@ -2,6 +2,7 @@
 # its sections, its keys and their order. Counted texts give two forms: one, many.
 
 [common]
+cannotOpenFolder = "CANNOT OPEN THE FOLDER"
 ok = "OK"
 cancel = "Cancel"
 remove = "Remove"
@@ -168,6 +169,7 @@ aboutName = "About {name}"
   playlistEntry = "Playlist entry…"
   bookmarkItems = "Bookmark item(s)"
   scanReplayGain = "Scan ReplayGain"
+  exploreFolder = "Explore item(s) folder"
   sort = "Sort"
   generateHtmlPlaylist = "Generate HTML playlist…"
   options = "Options"

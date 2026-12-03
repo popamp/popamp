@@ -1491,6 +1491,7 @@ impl Model {
             C::AlbumArt => self.ui.push(UiReq::Panel(PanelKind::AlbumArt)),
             C::History => self.ui.push(UiReq::Panel(PanelKind::History)),
             C::ScanReplayGain => self.scan_replaygain(),
+            C::PlExploreFolder => self.explore_selected(),
             C::ToggleLibraryWindow => {
                 let v = !self.settings().ml_open;
                 self.settings_mut().ml_open = v;
@@ -2072,6 +2073,30 @@ impl Model {
         ]
     }
 
+    /// The folders of the selected files, each once, in playlist order;
+    /// streams have none.
+    pub fn explore_folders(&self) -> Vec<String> {
+        let mut folders: Vec<String> = Vec::new();
+        let picked = self.playlist.entries().iter().filter(|e| e.selected && !e.is_url());
+        for folder in picked.filter_map(|e| std::path::Path::new(&e.location).parent()) {
+            let folder = folder.to_string_lossy().into_owned();
+            if !folder.is_empty() && !folders.contains(&folder) {
+                folders.push(folder);
+            }
+        }
+        folders
+    }
+
+    /// Shows the selected files' folders in the desktop's file manager.
+    fn explore_selected(&mut self) {
+        for folder in self.explore_folders() {
+            if let Err(e) = crate::update::open_page(&folder) {
+                log::warn!("cannot open {folder}: {e}");
+                self.flash(tr!("common.cannotOpenFolder"));
+            }
+        }
+    }
+
     pub fn playlist_row_menu(&self) -> Vec<MenuItem> {
         use Command as C;
         vec![
@@ -2084,6 +2109,7 @@ impl Model {
             MenuItem::cmd(tr!("menu.playlist.playlistEntry"), "Ctrl+E", C::EditPlaylistEntry),
             MenuItem::cmd(tr!("menu.playlist.bookmarkItems"), "Alt+I", C::BookmarkSelected),
             MenuItem::cmd(tr!("menu.playlist.scanReplayGain"), "", C::ScanReplayGain),
+            MenuItem::cmd(tr!("menu.playlist.exploreFolder"), "Ctrl+F", C::PlExploreFolder),
             MenuItem::sep(),
             MenuItem::sub(tr!("menu.playlist.sort"), self.sort_menu()),
         ]
@@ -2642,6 +2668,22 @@ mod tests {
         m.on_dialog(DialogResult { kind: DialogKind::SaveHtml, values: vec![path.to_string_lossy().into_owned()] });
         let html = std::fs::read_to_string(path.with_extension("html")).unwrap();
         assert!(html.contains("<li>Song 2 <span>(?)</span></li>"));
+    }
+
+    #[test]
+    fn explore_opens_each_folder_of_the_picked_files_once() {
+        let mut m = with_songs(2);
+        let more = ["/other/a.flac", "http://radio.example/stream", "/music/sub/b.ogg"].map(|l| Item {
+            location: l.to_string(),
+            title: None,
+            length_ms: None,
+        });
+        m.on_expanded(more.into(), AddMode::Append);
+        m.playlist.select_range(0, 4);
+        assert_eq!(m.explore_folders(), ["/music", "/other", "/music/sub"]);
+        m.playlist.select_only(3);
+        assert!(m.explore_folders().is_empty(), "a stream has no folder");
+        assert!(m.playlist_row_menu().iter().any(|i| matches!(i.action, Some(MenuAction::Cmd(Command::PlExploreFolder)))));
     }
 
     #[test]

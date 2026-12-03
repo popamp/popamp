@@ -3,6 +3,8 @@
 # Teksty z liczbą mają trzy formy: 1 plik, 2 pliki, 5 plików.
 
 [common]
+# CANNOT OPEN THE FOLDER
+cannotOpenFolder = "NIE MOŻNA OTWORZYĆ FOLDERU"
 # OK
 ok = "OK"
 # Cancel
@@ -315,6 +317,8 @@ aboutName = "O programie {name}"
   bookmarkItems = "Dodaj do zakładek"
   # Scan ReplayGain
   scanReplayGain = "Analizuj ReplayGain"
+  # Explore item(s) folder
+  exploreFolder = "Otwórz folder pliku"
   # Sort
   sort = "Sortuj"
   # Generate HTML playlist…

@@ -3,6 +3,8 @@
 # I testi con un numero hanno due forme: 1 file, 2 file.
 
 [common]
+# CANNOT OPEN THE FOLDER
+cannotOpenFolder = "IMPOSSIBILE APRIRE LA CARTELLA"
 # OK
 ok = "OK"
 # Cancel
@@ -315,6 +317,8 @@ aboutName = "Informazioni su {name}"
   bookmarkItems = "Aggiungi ai segnalibri"
   # Scan ReplayGain
   scanReplayGain = "Analizza ReplayGain"
+  # Explore item(s) folder
+  exploreFolder = "Apri cartella del file"
   # Sort
   sort = "Ordina"
   # Generate HTML playlist…
