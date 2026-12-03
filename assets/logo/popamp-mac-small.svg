@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 318.136 318.136"><title>Popamp</title>
+<defs><filter id="drop" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur in="SourceAlpha" stdDeviation="3.107"/><feOffset dy="3.728"/>
+<feComponentTransfer><feFuncA type="linear" slope="0.5"/></feComponentTransfer>
+<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+<g filter="url(#drop)"><svg x="31.068" y="31.068" width="256" height="256" viewBox="0 0 256 256"><title>Popamp</title><defs>
+<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#343842"/><stop offset="1" stop-color="#1d2027"/></linearGradient>
+<radialGradient id="sun" cx="0.45" cy="0.38" r="0.7"><stop offset="0" stop-color="#fff3c4"/><stop offset="0.45" stop-color="#ffd23f"/><stop offset="1" stop-color="#f0a800"/></radialGradient>
+<filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter></defs>
+<rect width="256" height="256" rx="56" fill="url(#tile)"/>
+<circle cx="128" cy="128" r="92" fill="none" stroke="#ff3d6e" stroke-width="28.8" filter="url(#glow)" opacity="0.9"/>
+<circle cx="128" cy="128" r="92" fill="none" stroke="#ff3d6e" stroke-width="16"/>
+<circle cx="128" cy="128" r="70" fill="url(#sun)"/></svg></g>
+</svg>

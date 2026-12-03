@@ -2,8 +2,10 @@
 
 Writes popamp.svg and popamp-small.svg (a plain yellow knob for 16 and 24 px)
 next to this script, then renders png/popamp-N.png with inkscape and packs
-them into popamp.ico for Windows (the program, its shortcuts and installer)
-and popamp.icns for macOS (Popamp.app in the Dock and Finder).
+them into popamp.ico for Windows (the program, its shortcuts and installer).
+popamp-mac.svg and popamp-mac-small.svg are the same tiles on Apple's icon grid (an 824 px tile with a
+shadow in a 1024 px canvas, as every Mac app icon sits); its renders,
+png/popamp-mac-N.png, go into popamp.icns (Popamp.app in the Dock and Finder).
 
 Usage: python3 assets/logo/make-logo.py
 """
@@ -24,6 +26,11 @@ BOLT = [(487, 316), (578, 316), (515, 422), (598, 422), (462, 635), (505, 485), 
 BIG_SIZES = (32, 48, 64, 128, 256, 512, 1024)
 ICO_SIZES = (16, 24, 32, 48, 64, 128, 256)
 SMALL_SIZES = (16, 24)
+MAC_SIZES = (32, 64, 128, 256, 512, 1024)
+MAC_SMALL_SIZES = (16,)
+# Apple's grid, in px of the 1024 canvas: the tile's side, and its shadow.
+MAC_CANVAS, MAC_TILE = 1024, 824
+MAC_SHADOW_DY, MAC_SHADOW_BLUR, MAC_SHADOW_OPACITY = 12, 10, 0.5
 
 TILE = """<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#343842"/><stop offset="1" stop-color="#1d2027"/></linearGradient>"""
 HEAD = '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><title>Popamp</title><defs>\n'
@@ -94,20 +101,38 @@ def small_svg() -> str:
 """
 
 
+def mac_svg(tile: str) -> str:
+    """`tile` (a 256 px drawing) on Apple's grid: centred at MAC_TILE of MAC_CANVAS, with a drop shadow."""
+    unit = MAC_TILE / 256  # canvas px per tile unit
+    side = MAC_CANVAS / unit
+    pad = (side - 256) / 2
+    inner = tile.split(">", 1)[1].rsplit("</svg>", 1)[0]
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 {side:.3f} {side:.3f}"><title>Popamp</title>
+<defs><filter id="drop" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur in="SourceAlpha" stdDeviation="{MAC_SHADOW_BLUR / unit:.3f}"/><feOffset dy="{MAC_SHADOW_DY / unit:.3f}"/>
+<feComponentTransfer><feFuncA type="linear" slope="{MAC_SHADOW_OPACITY}"/></feComponentTransfer>
+<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+<g filter="url(#drop)"><svg x="{pad:.3f}" y="{pad:.3f}" width="256" height="256" viewBox="0 0 256 256">{inner}</svg></g>
+</svg>
+"""
+
+
 def main() -> None:
     here = Path(__file__).resolve().parent
-    jobs = [("popamp.svg", big_svg(), BIG_SIZES), ("popamp-small.svg", small_svg(), SMALL_SIZES)]
+    big, small = big_svg(), small_svg()
+    jobs = [("popamp.svg", big, BIG_SIZES), ("popamp-small.svg", small, SMALL_SIZES),
+            ("popamp-mac.svg", mac_svg(big), MAC_SIZES), ("popamp-mac-small.svg", mac_svg(small), MAC_SMALL_SIZES)]
     (here / "png").mkdir(exist_ok=True)
     for name, svg, sizes in jobs:
         (here / name).write_text(svg)
+        stem = name.removesuffix(".svg").replace("-small", "")
         for n in sizes:
-            subprocess.run(["inkscape", str(here / name), "-w", str(n), "-h", str(n), "-o", str(here / "png" / f"popamp-{n}.png")],
+            subprocess.run(["inkscape", str(here / name), "-w", str(n), "-h", str(n), "-o", str(here / "png" / f"{stem}-{n}.png")],
                            check=True, capture_output=True)
-    png = lambda n: (here / "png" / f"popamp-{n}.png").read_bytes()
+    png = lambda n, stem="popamp": (here / "png" / f"{stem}-{n}.png").read_bytes()
     write_ico(here / "popamp.ico", [(n, png(n)) for n in ICO_SIZES])
     # macOS's icon slots: each type stands for one size (the @2x ones twice).
     slots = [("icp4", 16), ("icp5", 32), ("ic11", 32), ("ic12", 64), ("ic07", 128), ("ic13", 256), ("ic08", 256), ("ic14", 512), ("ic09", 512), ("ic10", 1024)]
-    write_icns(here / "popamp.icns", [(kind, png(n)) for kind, n in slots])
+    write_icns(here / "popamp.icns", [(kind, png(n, "popamp-mac")) for kind, n in slots])
 
 
 def write_ico(path: Path, images: list[tuple[int, bytes]]) -> None:
