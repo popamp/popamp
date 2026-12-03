@@ -3,6 +3,8 @@
 # Texte mit einer Zahl haben zwei Formen: 1 Datei, 2 Dateien.
 
 [common]
+# CANNOT OPEN THE FOLDER
+cannotOpenFolder = "ORDNER KANN NICHT GEÖFFNET WERDEN"
 # OK
 ok = "OK"
 # Cancel
@@ -315,6 +317,8 @@ aboutName = "Über {name}"
   bookmarkItems = "Als Lesezeichen"
   # Scan ReplayGain
   scanReplayGain = "ReplayGain analysieren"
+  # Explore item(s) folder
+  exploreFolder = "Ordner der Einträge öffnen"
   # Sort
   sort = "Sortieren"
   # Generate HTML playlist…

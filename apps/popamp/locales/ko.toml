@@ -3,6 +3,8 @@
 # Counted texts have one form in Korean: ["{n}곡"].
 
 [common]
+# CANNOT OPEN THE FOLDER
+cannotOpenFolder = "폴더를 열 수 없음"
 # OK
 ok = "확인"
 # Cancel
@@ -315,6 +317,8 @@ aboutName = "{name} 정보"
   bookmarkItems = "북마크에 추가"
   # Scan ReplayGain
   scanReplayGain = "ReplayGain 스캔"
+  # Explore item(s) folder
+  exploreFolder = "파일 폴더 열기"
   # Sort
   sort = "정렬"
   # Generate HTML playlist…

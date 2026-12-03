@@ -3,6 +3,8 @@
 # Для текстов с числом даны три формы: 1 файл, 2 файла, 5 файлов.
 
 [common]
+# CANNOT OPEN THE FOLDER
+cannotOpenFolder = "НЕ УДАЛОСЬ ОТКРЫТЬ ПАПКУ"
 # OK
 ok = "OK"
 # Cancel
@@ -315,6 +317,8 @@ aboutName = "О программе {name}"
   bookmarkItems = "Добавить в закладки"
   # Scan ReplayGain
   scanReplayGain = "Сканировать ReplayGain"
+  # Explore item(s) folder
+  exploreFolder = "Открыть папку файла"
   # Sort
   sort = "Сортировка"
   # Generate HTML playlist…

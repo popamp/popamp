@@ -3,6 +3,8 @@
 # Texty s číslem mají tři tvary: 1 soubor, 2 soubory, 5 souborů.
 
 [common]
+# CANNOT OPEN THE FOLDER
+cannotOpenFolder = "SLOŽKU NELZE OTEVŘÍT"
 # OK
 ok = "OK"
 # Cancel
@@ -315,6 +317,8 @@ aboutName = "O aplikaci {name}"
   bookmarkItems = "Přidat do záložek"
   # Scan ReplayGain
   scanReplayGain = "Analyzovat ReplayGain"
+  # Explore item(s) folder
+  exploreFolder = "Otevřít složku souboru"
   # Sort
   sort = "Seřadit"
   # Generate HTML playlist…

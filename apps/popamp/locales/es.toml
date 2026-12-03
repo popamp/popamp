@@ -3,6 +3,8 @@
 # Los textos con un número tienen dos formas: 1 archivo, 2 archivos.
 
 [common]
+# CANNOT OPEN THE FOLDER
+cannotOpenFolder = "NO SE PUEDE ABRIR LA CARPETA"
 # OK
 ok = "Aceptar"
 # Cancel
@@ -315,6 +317,8 @@ aboutName = "Acerca de {name}"
   bookmarkItems = "Añadir a marcadores"
   # Scan ReplayGain
   scanReplayGain = "Analizar ReplayGain"
+  # Explore item(s) folder
+  exploreFolder = "Abrir carpeta del archivo"
   # Sort
   sort = "Ordenar"
   # Generate HTML playlist…

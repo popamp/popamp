@@ -3,6 +3,8 @@
 # Textos com um número têm duas formas: 0 ou 1 arquivo, 2 arquivos.
 
 [common]
+# CANNOT OPEN THE FOLDER
+cannotOpenFolder = "NÃO FOI POSSÍVEL ABRIR A PASTA"
 # OK
 ok = "OK"
 # Cancel
@@ -315,6 +317,8 @@ aboutName = "Sobre o {name}"
   bookmarkItems = "Adicionar aos favoritos"
   # Scan ReplayGain
   scanReplayGain = "Analisar ReplayGain"
+  # Explore item(s) folder
+  exploreFolder = "Abrir pasta do arquivo"
   # Sort
   sort = "Ordenar"
   # Generate HTML playlist…
