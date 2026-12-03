@@ -934,8 +934,8 @@ impl App {
         let scale = layout.on_screen(if platform::DESKTOP_IN_POINTS { w.window.scale_factor() } else { 1.0 });
         let (lw, lh) = w.size;
         let skin = self.model.skin_of(k.def());
-        // Vector skins are drawn at screen size, classic ones at x1 and scaled.
-        let drawn = if skin.vector { scale } else { Scale::ONE };
+        // Vector skins are drawn at screen size, classic ones at their own.
+        let drawn = if skin.vector { scale } else { crate::classic::drawn(scale) };
         let fonts = match std::ptr::eq(skin, &self.model.skin) {
             true => &mut self.fonts,
             false => self.builtin_fonts.get_or_insert_with(|| Fonts::for_skin(skin)),
