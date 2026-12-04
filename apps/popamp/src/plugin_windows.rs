@@ -281,6 +281,14 @@ impl Model {
         true
     }
 
+    /// Holds plug-in window `n` to the size and place the screen allows,
+    /// whether its panel resizes or not: a panel larger than that scrolls.
+    pub fn hold_plugin_window(&mut self, n: usize, to: crate::screen_fit::Placed) {
+        let Some(w) = self.plugins.windows.get_mut(n).and_then(Option::as_mut) else { return };
+        w.size = to.size;
+        self.set_plugin_window_pos(n, to.pos);
+    }
+
     /// Runs a plug-in window's menu item.
     pub fn plugin_menu(&mut self, item: PluginMenu) {
         self.toggle_plugin_window(&item.0);
@@ -333,7 +341,7 @@ impl SkinWin {
     }
 
     pub(crate) fn draw_content(&self, model: &Model, fonts: &mut Fonts, b: &mut Canvas, r: Rect) {
-        use panel::{draw, Look, Shown};
+        use panel::{show, Look, Shown};
         let Some((id, panel, view)) = self.panel_window(model) else { return };
         let player_text = |t| bind::text(model, t);
         let shown = Shown {
@@ -347,7 +355,7 @@ impl SkinWin {
         };
         let look =
             Look { colors: &model.skin_of(popamp_skin::layout::WindowKey::Plugin).pl, px: model.settings().pe_fontsize.max(1) as u32 };
-        draw(b, &mut fonts.list, r, &shown, &mut view.borrow_mut(), look);
+        show(b, &mut fonts.list, r, &shown, &mut view.borrow_mut(), look);
     }
 
     pub(crate) fn content_down(&mut self, model: &mut Model, r: Rect, ev: &Input, pressed: (View, usize)) -> Out {
@@ -360,7 +368,9 @@ impl SkinWin {
             return Out::None;
         }
         let Some((_, panel, view)) = self.panel_window(model) else { return Out::None };
-        match press(panel, &mut view.borrow_mut(), r, ev.x, ev.y) {
+        let mut view = view.borrow_mut();
+        let at = panel::laid(panel, &view, r);
+        match press(panel, &mut view, at, ev.x, ev.y) {
             Press::Nothing => Out::None,
             Press::Move => Out::BeginMove,
             Press::Resize => Out::BeginResize,
@@ -375,7 +385,10 @@ impl SkinWin {
     pub(crate) fn content_up(&mut self, model: &mut Model, r: Rect, ev: &Input) {
         use popamp_skin::panel::Bound;
         let Some((id, shown, view)) = self.panel_window(model) else { return };
-        let click = panel::release(shown, &mut view.borrow_mut(), r, ev.x, ev.y);
+        let mut view = view.borrow_mut();
+        let at = panel::laid(shown, &view, r);
+        let click = panel::release(shown, &mut view, at, ev.x, ev.y);
+        drop(view);
         let id = id.to_string();
         match click {
             Some(Bound::Player(c)) => run(self.key, model, c),
@@ -384,10 +397,19 @@ impl SkinWin {
         }
     }
 
-    /// Lines under the wheel scroll; false when the wheel is not over them.
-    pub(crate) fn content_wheel(&mut self, model: &Model, at: (i32, i32), steps: i32) -> bool {
+    /// Lines under the wheel scroll, else a panel larger than the window;
+    /// false when nothing there scrolls.
+    pub(crate) fn content_wheel(&mut self, model: &Model, at: (i32, i32), steps: i32, across: bool) -> bool {
         let (Some((_, shown, view)), Some(r)) = (self.panel_window(model), self.content_rect(model)) else { return false };
-        panel::wheel(shown, &mut view.borrow_mut(), r, at, steps)
+        let mut view = view.borrow_mut();
+        let all = panel::laid(shown, &view, r);
+        panel::wheel(shown, &mut view, all, at, steps, across) || panel::scroll(shown, &mut view, r, steps)
+    }
+
+    /// The mouse moved to `x` holding a lines element's bar across.
+    pub(crate) fn content_move(&mut self, model: &Model, x: i32) -> bool {
+        let Some((_, shown, view)) = self.panel_window(model) else { return false };
+        panel::slide(shown, &mut view.borrow_mut(), x)
     }
 }
 

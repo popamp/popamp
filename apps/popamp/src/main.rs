@@ -48,6 +48,7 @@ mod plugins;
 mod render;
 mod scale;
 mod scan;
+mod screen_fit;
 mod shortcuts;
 mod skinwin;
 mod smart_edit;

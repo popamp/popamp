@@ -12,6 +12,7 @@ use crate::panels::{Panel, PanelKind};
 use crate::pen::Pen;
 use crate::platform::{self, Mask, Platform, Surface, Win, WinId, WindowRole};
 use crate::scale::Scale;
+use crate::screen_fit;
 use crate::shortcuts::{self, Click};
 use crate::skinwin::SkinWin;
 use crate::ui::{Input, Out};
@@ -650,6 +651,7 @@ impl App {
     /// when windows change size; `anchor` stays where it is.
     fn apply_layout(&mut self, anchor: WinSlot) {
         self.update_library_area();
+        let held = self.fit_plugin_windows();
         let maxed = crate::bind::maximized_area(&self.model, WinSlot::Library);
         let old = self.docking_rects(maxed.is_some());
         log::debug!(target: "moves", "layout {anchor:?}: windows at {old:?}");
@@ -676,6 +678,11 @@ impl App {
                 plan = self.plan(&old, anchor, bar);
             }
             inside(self, &mut plan, true);
+        }
+        if !self.platform.on_wayland() {
+            for (k, pos) in held {
+                plan.pos[k.index()] = pos;
+            }
         }
         let Plan { sizes, pos: mut new_pos } = plan;
         log::debug!(target: "moves", "layout {anchor:?}: to {new_pos:?}, sizes {sizes:?}");
@@ -865,6 +872,26 @@ impl App {
             _ => (s.ml_width, s.ml_height) = fitted,
         }
         true
+    }
+
+    /// Keeps each open plug-in window no bigger than the usable area of
+    /// the monitor its corner is on; gives the new places of those cut.
+    fn fit_plugin_windows(&mut self) -> Vec<(WinSlot, (i32, i32))> {
+        let mut held = Vec::new();
+        for k in WinSlot::every().filter(|k| k.is_plugin()) {
+            let Some(n) = k.plugin_index() else { continue };
+            let Some(size) = self.model.plugin_window_size(n) else { continue };
+            let pos = self.win(k).map_or_else(|| self.saved_pos(k), |w| w.pos);
+            let (Some(def), Some(area)) = (self.model.slot_def(k), self.usable_area_at(WinSlot::Main, pos)) else { continue };
+            let want = screen_fit::Placed { size, pos };
+            let got = screen_fit::fit((def.normal.width, def.normal.height), want, area, self.scale(k));
+            if got != want {
+                log::debug!(target: "moves", "plug-in window {n} held to the screen: {want:?} to {got:?}");
+                self.model.hold_plugin_window(n, got);
+                held.push((k, got.pos));
+            }
+        }
+        held
     }
 
     /// The usable area of the monitor that `pos`, the top-left corner of
@@ -1927,7 +1954,7 @@ impl App {
         }
         if steps != 0 {
             let input = self.input(k, false, false);
-            self.skins[k.index()].wheel(&mut self.model, input.x, input.y, steps);
+            self.skins[k.index()].wheel(&mut self.model, (input.x, input.y), steps, input.shift);
             self.render(k);
             self.render(WinSlot::Main);
         }

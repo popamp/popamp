@@ -56,14 +56,26 @@ pub fn draw_paint(b: &mut Canvas, skin: &Skin, p: Paint, r: Rect, fill: Fill) {
 /// picture of letters, or else `name` written in the skin's title font
 /// (the playlist's when it has none), with its back tiled under it.
 pub fn title(b: &mut Canvas, skin: &Skin, fonts: &mut Fonts, area: Rect, name: Option<&str>, t: &Title, active: bool) {
-    let pick = |l: &Look| l.pick(false, false, active);
-    let width = |l: &Look| pick(l).map_or(0, |p| p.src.w);
-    let (letters, name) = if t.named { (pick(&t.letters), name) } else { (None, None) };
+    let (letters, name) = if t.named { (t.letters.pick(false, false, active), name) } else { (None, None) };
     let inner = match (letters, name) {
         (Some(p), _) => p.src.w,
         (None, Some(name)) => title_width(b, skin, fonts, name),
         (None, None) => 0,
     };
+    let middle = bar(b, skin, area, t, inner, active);
+    match (letters, name) {
+        (Some(p), _) => draw_paint(b, skin, p, middle, Fill::Once),
+        (None, Some(name)) => write_title(b, skin, fonts, middle, name, active),
+        (None, None) => {}
+    }
+}
+
+/// A title bar's pieces across `area`, its title `inner` wide, without
+/// the title; gives where the title goes. A see-through window's shape
+/// takes its bar from here.
+pub fn bar(b: &mut Canvas, skin: &Skin, area: Rect, t: &Title, inner: i32, active: bool) -> Rect {
+    let pick = |l: &Look| l.pick(false, false, active);
+    let width = |l: &Look| pick(l).map_or(0, |p| p.src.w);
     let end = |corner: &Look, field: &Look, reach: i32| BarEnd { corner: width(corner), reach, field: pick(field).is_some() };
     let ends = [end(&t.left, &t.left_buttons, t.reach[0]), end(&t.right, &t.right_buttons, t.reach[1])];
     let title = t.named.then(|| [width(&t.title_left), inner, width(&t.title_right)]);
@@ -84,11 +96,7 @@ pub fn title(b: &mut Canvas, skin: &Skin, fonts: &mut Fonts, area: Rect, name: O
             draw_paint(b, skin, p, r, fill);
         }
     }
-    match (letters, name) {
-        (Some(p), _) => draw_paint(b, skin, p, spans[4], Fill::Once),
-        (None, Some(name)) => write_title(b, skin, fonts, spans[4], name, active),
-        (None, None) => {}
-    }
+    spans[4]
 }
 
 /// One end of a title bar: its corner's width, how far from the end the
