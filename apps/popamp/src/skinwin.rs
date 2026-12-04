@@ -1098,6 +1098,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "plugins")] // a build without plug-ins has no plug-in windows
     fn a_see_through_plugin_window_shows_its_content() {
         let mut m = Model::for_tests();
         let dot = br##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><circle cx="10" cy="10" r="10"/></svg>"##;
