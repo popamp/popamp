@@ -3061,7 +3061,7 @@ dependencies = [
 
 [[package]]
 name = "popamp"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "crossbeam-channel",
  "env_logger",
@@ -3108,7 +3108,7 @@ dependencies = [
 
 [[package]]
 name = "popamp-audio"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "crossbeam-channel",
  "ebur128",
@@ -3134,7 +3134,7 @@ dependencies = [
 
 [[package]]
 name = "popamp-core"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "chardetng",
  "encoding_rs",
@@ -3154,7 +3154,7 @@ dependencies = [
 
 [[package]]
 name = "popamp-plugins"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "base64 0.22.1",
  "extism",
@@ -3173,7 +3173,7 @@ dependencies = [
 
 [[package]]
 name = "popamp-skin"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "fontdue",
  "image",
