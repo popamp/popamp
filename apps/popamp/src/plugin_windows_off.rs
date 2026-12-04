@@ -49,6 +49,8 @@ impl Model {
         false
     }
 
+    pub fn hold_plugin_window(&mut self, _: usize, _: crate::screen_fit::Placed) {}
+
     pub fn close_plugin_window(&mut self, _: usize) {}
 
     pub fn scene_window(&self) -> Option<(usize, &str)> {
@@ -66,7 +68,11 @@ impl SkinWin {
 
     pub(crate) fn content_up(&mut self, _: &mut Model, _: Rect, _: &Input) {}
 
-    pub(crate) fn content_wheel(&mut self, _: &Model, _: (i32, i32), _: i32) -> bool {
+    pub(crate) fn content_wheel(&mut self, _: &Model, _: (i32, i32), _: i32, _: bool) -> bool {
+        false
+    }
+
+    pub(crate) fn content_move(&mut self, _: &Model, _: i32) -> bool {
         false
     }
 

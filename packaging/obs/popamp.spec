@@ -18,7 +18,7 @@
 
 Name:           %{pkgname}
 # publish.sh sets it from Cargo.toml.
-Version:        1.4.1
+Version:        1.4.2
 Release:        0
 %if "%{flavor}" == "plus"
 Summary:        Winamp-style skinnable audio player, with plug-ins

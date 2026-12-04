@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-04
+
+### Fixed
+
+- **Title bars of see-through skins**: Popamp Modern and Popamp Steel
+  showed no title bar on the main window, the equalizer and the playlist;
+  the window's shape left the shared title bar out.
+- **Plug-in windows stay on the screen**: a plug-in window, a panel such
+  as Lyrics or a visualizer, is never larger than the screen it is on;
+  one larger goes down in its steps and moves inside. A panel that still
+  does not fit scrolls, with thin scroll bars.
+- **Long lyrics lines**: a line wider than the panel shows a thin bar
+  under the lines; Shift with the wheel, or the bar, moves it across.
+- **See-through plug-in windows** show their panel: needed by Popamp
+  Modern 3.0.1 and Popamp Steel 3.0.2, whose plug-in windows have round
+  corners.
+
 ## [1.4.1] - 2026-12-04
 
 ### Added
@@ -958,7 +975,8 @@ First release.
 - **Packaging:** desktop entry, `.wsz` MIME type, icons and a per-user
   install script.
 
-[Unreleased]: https://github.com/popamp/popamp/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/popamp/popamp/compare/v1.4.2...HEAD
+[1.4.2]: https://github.com/popamp/popamp/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/popamp/popamp/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/popamp/popamp/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/popamp/popamp/compare/v1.2.0...v1.3.0

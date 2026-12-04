@@ -26,6 +26,37 @@ pub struct View {
     by_hand: Vec<bool>,
     /// The button held down, by element index.
     pub pressed: Option<usize>,
+    /// How far a panel larger than its window is scrolled, in skin pixels.
+    shift: (i32, i32),
+    /// How far each lines element is moved across, by its index; none
+    /// where the user has not moved it, which shows it as aligned.
+    across: Vec<Option<i32>>,
+    /// The bar under each lines element whose widest line is too wide, as
+    /// last drawn.
+    bars: Vec<Option<Across>>,
+    /// The lines element whose bar the mouse holds.
+    sliding: Option<usize>,
+}
+
+/// A lines element's bar across: its track, how wide its text is, and
+/// how far the text can move.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Across {
+    track: Rect,
+    whole: i32,
+    room: i32,
+}
+
+impl Across {
+    fn thumb_w(self) -> i32 {
+        (self.track.w * self.track.w / self.whole.max(1)).clamp(4, self.track.w)
+    }
+
+    /// How far the text is moved when the thumb's middle is at `x`.
+    fn at(self, x: i32) -> i32 {
+        let free = (self.track.w - self.thumb_w()).max(1);
+        (x - self.track.x - self.thumb_w() / 2).clamp(0, free) * self.room / free
+    }
 }
 
 /// How the panel looks: the skin's playlist colours and the text size.
@@ -91,13 +122,22 @@ pub fn press(panel: &Panel, view: &mut View, area: Rect, x: i32, y: i32) -> Pres
             view.pressed = Some(i);
             Press::Held
         }
-        Kind::Text { .. } | Kind::Lines { .. } | Kind::Cover | Kind::Busy => Press::Nothing,
+        Kind::Lines { .. } => match view.bar(i).filter(|b| y >= b.track.y) {
+            Some(bar) => {
+                view.sliding = Some(i);
+                view.move_across(i, bar.at(x), bar);
+                Press::Held
+            }
+            None => Press::Nothing,
+        },
+        Kind::Text { .. } | Kind::Cover | Kind::Busy => Press::Nothing,
     }
 }
 
 /// The mouse was let go at `(x, y)`: what the button held runs, when it
 /// is let go over it.
 pub fn release(panel: &Panel, view: &mut View, area: Rect, x: i32, y: i32) -> Option<Bound<Command>> {
+    view.sliding = None;
     let held = view.pressed.take()?;
     match &panel.elements[held].kind {
         Kind::Button { click, .. } if hit(panel, area, x, y) == Some(held) => Some(click.clone()),
@@ -107,14 +147,99 @@ pub fn release(panel: &Panel, view: &mut View, area: Rect, x: i32, y: i32) -> Op
 
 /// The wheel turned `steps` at `(x, y)`: lines under it scroll three a
 /// step. False when nothing there scrolls.
-pub fn wheel(panel: &Panel, view: &mut View, area: Rect, (x, y): (i32, i32), steps: i32) -> bool {
+pub fn wheel(panel: &Panel, view: &mut View, area: Rect, (x, y): (i32, i32), steps: i32, across: bool) -> bool {
     let Some(i) = hit(panel, area, x, y).filter(|&i| matches!(panel.elements[i].kind, Kind::Lines { .. })) else { return false };
+    if across {
+        let Some(bar) = view.bar(i) else { return false };
+        let now = view.across.get(i).copied().flatten().unwrap_or(bar.room / 2);
+        view.move_across(i, now - steps * SCROLL_STEP, bar);
+        return true;
+    }
     let top = view.top.get(i).copied().unwrap_or(0);
     view.scroll(i, -steps * 3, top);
     true
 }
 
+/// The mouse, held on a lines element's bar across, moved to `x`: the
+/// text follows it. False when no bar is held.
+pub fn slide(panel: &Panel, view: &mut View, x: i32) -> bool {
+    let Some((i, bar)) = view.sliding.and_then(|i| Some((i, view.bar(i)?))) else { return false };
+    let _ = panel;
+    view.move_across(i, bar.at(x), bar);
+    true
+}
+
+/// Where the panel lies for a window whose content is `r`: on `r`, or,
+/// when the panel at its least is larger, that large and moved by how far
+/// it is scrolled.
+pub fn laid(panel: &Panel, view: &View, r: Rect) -> Rect {
+    let (w, h) = (r.w.max(panel.size.0), r.h.max(panel.size.1));
+    let (x, y) = (view.shift.0.clamp(0, w - r.w), view.shift.1.clamp(0, h - r.h));
+    Rect { x: r.x - x, y: r.y - y, w, h }
+}
+
+/// How far the wheel scrolls a panel a step, in skin pixels.
+const SCROLL_STEP: i32 = 16;
+
+/// The wheel turned `steps` over a panel larger than its window's content
+/// `r`: it scrolls down and up, or across when it is only too wide. False
+/// when the panel fits.
+pub fn scroll(panel: &Panel, view: &mut View, r: Rect, steps: i32) -> bool {
+    let all = laid(panel, view, r);
+    let now = (r.x - all.x, r.y - all.y);
+    let by = -steps * SCROLL_STEP;
+    match (all.w - r.w, all.h - r.h) {
+        (_, over) if over > 0 => view.shift = (now.0, (now.1 + by).clamp(0, over)),
+        (over, _) if over > 0 => view.shift = ((now.0 + by).clamp(0, over), now.1),
+        _ => return false,
+    }
+    true
+}
+
+/// Draws the panel in the window's content `r`: on it, or, when it is
+/// larger, the part scrolled into sight, with a bar along each side it
+/// scrolls on.
+pub fn show(b: &mut Canvas, font: &mut Font, r: Rect, shown: &Shown, view: &mut View, look: Look) {
+    let all = laid(shown.panel, view, r);
+    if all == r {
+        return draw(b, font, r, shown, view, look);
+    }
+    // Drawn whole out of sight, then the part in the window copied in.
+    let s = b.scale;
+    let mut whole = popamp_skin::Bitmap::new(s.px(all.w), s.px(all.h), look.colors.normal_bg);
+    draw(&mut Canvas::new(&mut whole, s), font, Rect { x: 0, y: 0, w: all.w, h: all.h }, shown, view, look);
+    // Its bars were drawn out of sight: the mouse finds them in the window.
+    for bar in view.bars.iter_mut().flatten() {
+        (bar.track.x, bar.track.y) = (bar.track.x + all.x, bar.track.y + all.y);
+    }
+    let (x0, y0) = (s.px(r.x), s.px(r.y));
+    let (w, h) = (s.px(r.x + r.w) - x0, s.px(r.y + r.h) - y0);
+    b.bitmap.blit(&whole, s.px(r.x - all.x), s.px(r.y - all.y), w, h, x0, y0);
+    let thumb = |seen: i32, whole: i32, at: i32| {
+        let len = (seen * seen / whole).max(4);
+        (len, (seen - len) * at / (whole - seen).max(1))
+    };
+    if all.h > r.h {
+        let (len, at) = thumb(r.h, all.h, r.y - all.y);
+        b.fill(r.x + r.w - BAR_W, r.y + at, BAR_W, len, look.colors.selected_bg);
+    }
+    if all.w > r.w {
+        let (len, at) = thumb(r.w, all.w, r.x - all.x);
+        b.fill(r.x + at, r.y + r.h - BAR_W, len, BAR_W, look.colors.selected_bg);
+    }
+}
+
 impl View {
+    /// The bar under lines element `i`, when its text is too wide.
+    fn bar(&self, i: usize) -> Option<Across> {
+        self.bars.get(i).copied().flatten()
+    }
+
+    fn move_across(&mut self, i: usize, to: i32, bar: Across) {
+        self.across.resize(self.across.len().max(i + 1), None);
+        self.across[i] = Some(to.clamp(0, bar.room));
+    }
+
     /// The first line in sight of `lines` element `i`, which shows `count`
     /// lines `rows` at a time with line `lit` lit.
     fn first(&self, i: usize, count: usize, rows: usize, lit: Option<usize>, follow: bool) -> usize {
@@ -141,6 +266,7 @@ impl View {
     pub fn new_track(&mut self) {
         self.by_hand.iter_mut().for_each(|h| *h = false);
         self.top.iter_mut().for_each(|t| *t = 0);
+        self.across.iter_mut().for_each(|a| *a = None);
     }
 
     /// Lines element `i` follows again once its lit line is in sight.
@@ -248,21 +374,39 @@ fn draw_lines(
     view: &mut View,
     look: Look,
 ) {
-    let rows = (r.h / look.row_h()).max(1) as usize;
+    let widest = lines.iter().map(|l| b.text_width(font, &l.text, look.px)).max().unwrap_or(0) + 4;
+    let fits = |h: i32| {
+        let rows = (h / look.row_h()).max(1) as usize;
+        let text_w = if lines.len() > rows { r.w - BAR_W - 1 } else { r.w };
+        (rows, text_w)
+    };
+    // A text too wide takes a bar under it, so fewer rows show.
+    let wide = widest > fits(r.h).1;
+    let (rows, text_w) = fits(if wide { r.h - BAR_W - 1 } else { r.h });
+    let bar =
+        wide.then_some(Across { track: Rect { x: r.x, y: r.y + r.h - BAR_W, w: text_w, h: BAR_W }, whole: widest, room: widest - text_w });
+    let whole = if wide { widest } else { text_w };
+    let start = match (bar, align) {
+        (None, _) => 0,
+        (Some(bar), _) if view.across.get(i).copied().flatten().is_some() => view.across[i].unwrap_or(0).clamp(0, bar.room),
+        (Some(_), Align::Left) => 0,
+        (Some(bar), Align::Center) => bar.room / 2,
+        (Some(bar), Align::Right) => bar.room,
+    };
     let lit = lit(lines, ms);
     let held = view.first(i, lines.len(), rows, None, false);
     view.caught_up(i, lit.map(|l| l.0), held, rows);
     let top = view.first(i, lines.len(), rows, lit.map(|l| l.0), follow);
     let scrolls = lines.len() > rows;
-    let text_w = if scrolls { r.w - BAR_W - 1 } else { r.w };
     for (row, (n, line)) in lines.iter().enumerate().skip(top).take(rows).enumerate() {
         let at = Rect { x: r.x, y: r.y + row as i32 * look.row_h(), w: text_w, h: look.row_h() };
         let width = b.text_width(font, &line.text, look.px);
-        let x = match align {
-            Align::Left => at.x + 2,
-            Align::Center => at.x + (at.w - width) / 2,
-            Align::Right => at.x + at.w - width - 2,
-        };
+        let x = at.x - start
+            + match align {
+                Align::Left => 2,
+                Align::Center => (whole - width) / 2,
+                Align::Right => whole - width - 2,
+            };
         // The sung part in the current colour, the rest in the normal one.
         let sung = match lit {
             Some((l, chars)) if l == n => {
@@ -275,14 +419,20 @@ fn draw_lines(
         b.text_line(font, x, Rect { x: at.x + sung, w: at.w - sung, ..at }, &line.text, look.px, look.colors.normal);
     }
     if scrolls {
-        let (bar_x, track) = (r.x + r.w - BAR_W, r.h);
+        let (bar_x, track) = (r.x + r.w - BAR_W, rows as i32 * look.row_h());
         let thumb_h = (track * rows as i32 / lines.len() as i32).max(4);
         let thumb_y = (track - thumb_h) * top as i32 / lines.len().saturating_sub(rows).max(1) as i32;
         b.fill(bar_x, r.y + thumb_y, BAR_W, thumb_h, look.colors.selected_bg);
     }
+    if let Some(bar) = bar {
+        let at = (bar.track.w - bar.thumb_w()) * start / bar.room.max(1);
+        b.fill(bar.track.x + at, bar.track.y, bar.thumb_w(), BAR_W, look.colors.selected_bg);
+    }
     view.top.resize(view.top.len().max(i + 1), 0);
     view.by_hand.resize(view.top.len(), false);
     view.top[i] = top;
+    view.bars.resize(view.bars.len().max(i + 1), None);
+    view.bars[i] = bar;
 }
 
 #[cfg(test)]
@@ -464,8 +614,8 @@ lines = "plugin:lyrics"
         press(&p, &mut view, area, 170, 5);
         assert_eq!(release(&p, &mut view, area, 50, 50), None, "let go elsewhere");
         assert_eq!(press(&p, &mut view, area, 50, 5), Press::Nothing, "a text");
-        assert!(wheel(&p, &mut view, area, (50, 50), -2) && view.by_hand[2] && view.top[2] == 6);
-        assert!(!wheel(&p, &mut view, area, (50, 5), 1));
+        assert!(wheel(&p, &mut view, area, (50, 50), -2, false) && view.by_hand[2] && view.top[2] == 6);
+        assert!(!wheel(&p, &mut view, area, (50, 5), 1, false));
     }
 
     #[test]
@@ -475,5 +625,122 @@ lines = "plugin:lyrics"
         assert_eq!(hit(&p, area, 175, 25), Some(1));
         assert_eq!(hit(&p, area, 50, 80), Some(2));
         assert_eq!(hit(&p, area, 5, 25), None, "outside the content");
+    }
+
+    #[test]
+    fn a_panel_too_big_for_its_window_lies_at_its_least_and_scrolls_to_its_ends() {
+        let p = panel();
+        let mut view = View::default();
+        let fits = Rect { x: 5, y: 5, w: 300, h: 150 };
+        assert_eq!(laid(&p, &view, fits), fits, "a window larger than the panel's least holds it");
+        assert!(!scroll(&p, &mut view, fits, -1), "nothing to scroll");
+        let short = Rect { x: 5, y: 5, w: 200, h: 60 };
+        assert_eq!(laid(&p, &view, short), Rect { x: 5, y: 5, w: 200, h: 100 });
+        assert!(scroll(&p, &mut view, short, -1));
+        assert_eq!(laid(&p, &view, short).y, 5 - 16, "a step down");
+        for _ in 0..9 {
+            scroll(&p, &mut view, short, -1);
+        }
+        assert_eq!(laid(&p, &view, short).y, 5 - 40, "its bottom on the window's");
+        scroll(&p, &mut view, short, 9);
+        assert_eq!(laid(&p, &view, short).y, 5, "back at its top");
+        let narrow = Rect { x: 0, y: 0, w: 100, h: 100 };
+        scroll(&p, &mut view, narrow, -9);
+        assert_eq!(laid(&p, &view, narrow), Rect { x: -100, y: 0, w: 200, h: 100 }, "only too wide: across");
+    }
+
+    #[test]
+    fn the_mouse_finds_what_is_scrolled_under_it() {
+        let p = panel();
+        let mut view = View::default();
+        let narrow = Rect { x: 0, y: 0, w: 100, h: 100 };
+        scroll(&p, &mut view, narrow, -9);
+        let at = laid(&p, &view, narrow);
+        assert!(matches!(press(&p, &mut view, at, 65, 5), Press::Held), "the button at 160 is at 60 now");
+        assert_eq!(release(&p, &mut view, at, 65, 5), Some(Bound::Plugin("reload".into())));
+    }
+
+    #[test]
+    fn a_scrolled_panel_stays_inside_its_window_with_its_bars() {
+        let p = panel();
+        let words = Publish::default().text("status", "Searching");
+        let cover = crate::fileinfo::OneCover::default();
+        let shown =
+            Shown { panel: &p, words: Some(&words), player_text: &|_| None, position_ms: 0, playing: None, cover: &cover, busy: None };
+        let mut bitmap = Bitmap::new(200, 100, 0x123456);
+        let r = Rect { x: 10, y: 10, w: 120, h: 60 };
+        let look = Look { colors: &COLORS, px: 10 };
+        show(&mut Canvas::new(&mut bitmap, Scale::ONE), &mut Font::load("sans-serif"), r, &shown, &mut View::default(), look);
+        assert_eq!(bitmap.get(5, 5), Some(0x123456), "above and left of it");
+        assert_eq!(bitmap.get(150, 80), Some(0x123456), "past its other corner");
+        assert_eq!(bitmap.get(60, 40), Some(0), "the panel's ground inside");
+        assert_eq!(colours(&bitmap, 10, 40, 128..130), vec![0, 0x0000ff], "the bar it scrolls down by");
+        assert_eq!(colours(&bitmap, 68, 2, 10..60), vec![0x0000ff], "the bar it scrolls across by");
+    }
+
+    /// The panel drawn with one plain line, `text`.
+    fn one_line(text: &str, view: &mut View) -> Bitmap {
+        let p = panel();
+        let words = Publish::default().lines("lyrics", vec![line(text, None)]);
+        let cover = crate::fileinfo::OneCover::default();
+        let shown =
+            Shown { panel: &p, words: Some(&words), player_text: &|_| None, position_ms: 0, playing: None, cover: &cover, busy: None };
+        let mut bitmap = Bitmap::new(200, 100, 0x123456);
+        let look = Look { colors: &COLORS, px: 10 };
+        let area = Rect { x: 0, y: 0, w: 200, h: 100 };
+        draw(&mut Canvas::new(&mut bitmap, Scale::ONE), &mut Font::load("sans-serif"), area, &shown, view, look);
+        bitmap
+    }
+
+    #[test]
+    fn a_line_too_wide_shows_as_before_with_a_bar_under_it_only_then() {
+        let mut view = View::default();
+        let short = one_line("short", &mut view);
+        assert!(!colours(&short, 96, 4, 0..200).contains(&0x0000ff), "no bar when it fits");
+        let long = one_line(&"W".repeat(40), &mut view);
+        assert!(colours(&long, 96, 4, 0..200).contains(&0x0000ff), "the bar along the bottom");
+        let near = |x: std::ops::Range<i32>| colours(&long, 14, 12, x).iter().any(|&c| c & 0x00ff00 != 0);
+        assert!(near(0..10) && near(190..200), "centred as before, cut at both ends");
+    }
+
+    #[test]
+    fn shift_and_the_wheel_or_the_bar_move_a_wide_line_across() {
+        let (p, area) = (panel(), Rect { x: 0, y: 0, w: 200, h: 100 });
+        let mut view = View::default();
+        let wide = "W".repeat(40);
+        let before = one_line(&wide, &mut view);
+        assert!(wheel(&p, &mut view, area, (100, 50), -1, true), "shift and the wheel");
+        assert_ne!(before.px, one_line(&wide, &mut view).px, "moved");
+        for _ in 0..50 {
+            wheel(&p, &mut view, area, (100, 50), 9, true);
+        }
+        let start = one_line(&wide, &mut view);
+        assert!(!colours(&start, 14, 12, 0..2).contains(&0x00ff00), "its start in sight, after the margin");
+        assert!(matches!(press(&p, &mut view, area, 5, 98), Press::Held), "the bar");
+        assert!(slide(&p, &mut view, 400));
+        assert_eq!(release(&p, &mut view, area, 400, 98), None);
+        let end = one_line(&wide, &mut view);
+        assert!(!colours(&end, 14, 12, 198..200).contains(&0x00ff00), "its end in sight");
+        assert!(!slide(&p, &mut view, 0), "let go");
+    }
+
+    #[test]
+    fn the_bar_of_a_panel_scrolled_in_its_window_is_where_it_shows() {
+        let p = panel();
+        let words = Publish::default().lines("lyrics", vec![line(&"W".repeat(40), None)]);
+        let cover = crate::fileinfo::OneCover::default();
+        let shown =
+            Shown { panel: &p, words: Some(&words), player_text: &|_| None, position_ms: 0, playing: None, cover: &cover, busy: None };
+        let mut view = View::default();
+        let r = Rect { x: 10, y: 10, w: 200, h: 60 };
+        for _ in 0..9 {
+            scroll(&p, &mut view, r, -1);
+        }
+        let mut bitmap = Bitmap::new(220, 80, 0x123456);
+        let look = Look { colors: &COLORS, px: 10 };
+        show(&mut Canvas::new(&mut bitmap, Scale::ONE), &mut Font::load("sans-serif"), r, &shown, &mut view, look);
+        assert!(colours(&bitmap, 66, 4, 10..210).contains(&0x0000ff), "the bar at the window's bottom");
+        let at = laid(&p, &view, r);
+        assert!(matches!(press(&p, &mut view, at, 15, 67), Press::Held), "and the mouse finds it there");
     }
 }

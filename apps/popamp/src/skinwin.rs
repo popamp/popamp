@@ -738,6 +738,7 @@ impl SkinWin {
             Kind::List => return self.drag_rows(model, y),
             Kind::Library { thumb } => return model.library.drag(place(model, r, &thumb), x, y),
             Kind::ListScroll { thumb } => self.scroll_to(model, r, &thumb, y),
+            Kind::Content => return self.content_move(model, x),
             _ => return false,
         }
         true
@@ -801,8 +802,10 @@ impl SkinWin {
         }
     }
 
-    pub fn wheel(&mut self, model: &mut Model, x: i32, y: i32, steps: i32) {
-        if self.content_wheel(model, (x, y), steps) {
+    /// The wheel turned `steps` at `(x, y)`; with `across` (Shift held) a
+    /// panel's lines move sideways.
+    pub fn wheel(&mut self, model: &mut Model, (x, y): (i32, i32), steps: i32, across: bool) {
+        if self.content_wheel(model, (x, y), steps, across) {
             return;
         }
         if let Some((Element { kind: Kind::Slider(s), .. }, _)) = self.hit(model, x, y).and_then(|i| self.element(model, i)) {
@@ -857,7 +860,9 @@ pub fn image_mask(model: &Model, key: WinSlot, mode: &Mode, size: (i32, i32), dr
             let r = el.at.resolve(w, h);
             match &el.kind {
                 Kind::Image { look: Look { normal: Some(p), .. }, fill, .. } => draw_paint(&mut b, model.skin_of(key.def()), *p, r, *fill),
-                Kind::List | Kind::Library { .. } | Kind::Vis | Kind::EqGraph(_) => b.fill(r.x, r.y, r.w, r.h, 0x808080),
+                Kind::List | Kind::Library { .. } | Kind::Vis | Kind::EqGraph(_) | Kind::Content => b.fill(r.x, r.y, r.w, r.h, 0x808080),
+                // The title's width only moves the back and the fills along the bar.
+                Kind::Title(t) => _ = render::bar(&mut b, model.skin_of(key.def()), r, t, 0, true),
                 _ => {}
             }
         }
@@ -1093,6 +1098,42 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "plugins")] // a build without plug-ins has no plug-in windows
+    fn a_see_through_plugin_window_shows_its_content() {
+        let mut m = Model::for_tests();
+        let dot = br##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><circle cx="10" cy="10" r="10"/></svg>"##;
+        let toml = "[meta]\nname = \"Round\"\nformat_version = 1\nmin_popamp = \"1.4.0\"\n[[window]]\nid = \"main\"\n[window.normal]\nsize = [10, 10]\n[[window]]\nid = \"plugin\"\nplacement = \"docked\"\n[window.normal]\nsize = [40, 20]\n\
+            see_through = true\n[[window.normal.element]]\ntype = \"image\"\nrect = [0, 0, 20, 20]\nnormal = \"dot.svg\"\n\
+            [[window.normal.element]]\ntype = \"content\"\nrect = [20, 0, 20, 20]\n";
+        let files = [("skin.toml".to_string(), toml.as_bytes().to_vec()), ("dot.svg".to_string(), dot.to_vec())].into();
+        m.skin = popamp_skin::vector::load(&files, None).unwrap();
+        let mode = &m.skin.layout.window(WindowKey::Plugin).unwrap().normal;
+        let mask = image_mask(&m, WinSlot::plugin(0), mode, (40, 20), Scale::ONE, Scale::ONE);
+        let on = |x: i32, y: i32| mask.on[(y * mask.w + x) as usize];
+        assert!(!on(0, 0), "the round picture's corner");
+        assert!(on(21, 0) && on(39, 19), "the panel or the scene, all of it");
+    }
+
+    #[test]
+    fn a_see_through_window_shows_its_shared_title_bar() {
+        let mut m = Model::for_tests();
+        let block = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>"##;
+        let piece = "{ normal = { file = \"block.svg\", area = [0, 0, 10, 10] } }";
+        let toml = format!(
+            "[meta]\nname = \"Barred\"\nformat_version = 1\n[bars.top]\nheight = 10\nleft = {piece}\nleft_fill = {piece}\nright_fill = {piece}\nright = {piece}\n\
+            [[window]]\nkey = \"main\"\n[window.normal]\nsize = [40, 30]\nsee_through = true\ntitle_bar = \"top\"\n\
+            [[window.normal.element]]\ntype = \"image\"\nrect = [0, 10, 40, 20]\nnormal = \"block.svg\"\nfill = \"tile\"\n"
+        );
+        let files = [("skin.toml".to_string(), toml.into_bytes()), ("block.svg".to_string(), block.to_vec())].into();
+        m.skin = popamp_skin::vector::load(&files, None).unwrap();
+        let mode = &m.skin.layout.window(WindowKey::Main).unwrap().normal;
+        let mask = image_mask(&m, WinSlot::Main, mode, (40, 30), Scale::ONE, Scale::ONE);
+        let on = |x: i32, y: i32| mask.on[(y * mask.w + x) as usize];
+        assert!(on(1, 1) && on(20, 5) && on(38, 8), "the bar across the top");
+        assert!(on(20, 20), "the body under it");
+    }
+
+    #[test]
     fn clicks_run_the_button_command_on_release() {
         let mut m = Model::for_tests();
         let mut w = SkinWin::new(WinSlot::Main);
@@ -1131,7 +1172,7 @@ mod tests {
         let mut m = Model::for_tests();
         m.set_volume(100);
         let mut w = SkinWin::new(WinSlot::Main);
-        w.wheel(&mut m, 50, 50, 2);
+        w.wheel(&mut m, (50, 50), 2, false);
         assert_eq!(m.settings().volume, 116);
     }
 
@@ -1159,7 +1200,7 @@ mod tests {
         w.mouse_up(&mut m, &input(84, 100));
         w.mouse_down(&mut m, &Input { double: true, ..input(84, 60) });
         assert_eq!(m.settings().eq_bands()[0], 31, "double click resets");
-        w.wheel(&mut m, 84, 60, 1);
+        w.wheel(&mut m, (84, 60), 1, false);
         assert_eq!(m.settings().eq_bands()[0], 29, "wheel up raises the band");
         // Empty space moves the window.
         assert!(matches!(w.mouse_down(&mut m, &input(5, 105)), Out::BeginMove));
@@ -1228,11 +1269,11 @@ mod tests {
     #[test]
     fn wheel_keys_and_scroll_bar_scroll_the_list() {
         let (mut m, mut w) = playlist(20);
-        w.wheel(&mut m, 50, 50, -2);
+        w.wheel(&mut m, (50, 50), -2, false);
         assert_eq!(w.scroll(&m), 6);
-        w.wheel(&mut m, 50, 50, -10);
+        w.wheel(&mut m, (50, 50), -10, false);
         assert_eq!(w.scroll(&m), 16, "stops at the last page");
-        w.wheel(&mut m, 50, 50, 10);
+        w.wheel(&mut m, (50, 50), 10, false);
         assert_eq!(w.scroll(&m), 0);
         w.key_nav(&mut m, Nav::End, false);
         assert_eq!((m.playlist.cursor, w.scroll(&m)), (19, 16));
