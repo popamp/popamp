@@ -1034,9 +1034,12 @@ impl App {
         }
     }
 
-    /// Draws the plug-in windows on screen again.
+    /// Draws the plug-in windows again, all but the visualizer's: its
+    /// frame does not move with the music, and a new one each tick goes to
+    /// the GPU as a new picture, which makes its scene stutter.
     fn render_plugin_windows(&mut self) {
-        for k in WinSlot::every().filter(|k| k.is_plugin()) {
+        let visualizer = self.visualizer.slot();
+        for k in WinSlot::every().filter(|&k| k.is_plugin() && Some(k) != visualizer) {
             if self.win(k).is_some_and(|w| w.visible) {
                 self.render(k);
             }
