@@ -567,14 +567,29 @@ impl Model {
     }
 
     pub fn save_session(&mut self) {
-        self.settings_mut().plpos = self.playlist.current().unwrap_or(0) as i32;
-        (self.config.settings.ml_tree, self.config.settings.ml_view) = self.library.tree_state();
+        self.note_places();
         if let Err(e) = self.save_playlist_file(&self.paths.playlist_file()) {
             log::warn!("cannot save playlist: {e}");
         }
         if let Err(e) = self.config.save() {
             log::warn!("cannot save settings to {}: {e}", self.config.path().display());
         }
+    }
+
+    /// Writes changed settings once they keep still; see
+    /// [`popamp_core::config::Config::save_when_settled`].
+    pub fn save_settled_settings(&mut self) {
+        self.note_places();
+        if let Err(e) = self.config.save_when_settled() {
+            log::warn!("cannot save settings to {}: {e}", self.config.path().display());
+        }
+    }
+
+    /// Puts the playlist's current track and the library's tree in the
+    /// settings.
+    fn note_places(&mut self) {
+        self.settings_mut().plpos = self.playlist.current().unwrap_or(0) as i32;
+        (self.config.settings.ml_tree, self.config.settings.ml_view) = self.library.tree_state();
     }
 
     // --- playback -----------------------------------------------------------

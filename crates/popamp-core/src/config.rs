@@ -563,10 +563,17 @@ pub struct Config {
     ini: Ini,
     path: PathBuf,
     plugins: PluginStore,
+    /// True when there was no file: the player's first start.
+    new: bool,
+    /// The settings as last written, and as [`Config::save_when_settled`]
+    /// last saw them.
+    saved: Settings,
+    seen: Settings,
 }
 
 impl Config {
     pub fn load(path: PathBuf) -> Self {
+        let new = matches!(std::fs::metadata(&path), Err(e) if e.kind() == io::ErrorKind::NotFound);
         let mut ini = match std::fs::read(&path) {
             Ok(bytes) => Ini::parse_bytes(&bytes),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ini::new(),
@@ -578,7 +585,13 @@ impl Config {
         move_youtube_settings(&mut ini);
         let mut plugins = PluginStore::load(path.with_file_name("plugin-settings"));
         plugins.adopt(&mut ini);
-        Self { settings: Settings::from_ini(&ini), ini, path, plugins }
+        let settings = Settings::from_ini(&ini);
+        Self { saved: settings.clone(), seen: settings.clone(), settings, ini, path, plugins, new }
+    }
+
+    /// True when the player starts for the first time here.
+    pub fn is_new(&self) -> bool {
+        self.new
     }
 
     pub fn path(&self) -> &Path {
@@ -631,9 +644,25 @@ impl Config {
 
     /// Writes atomically (temp file + rename), the plug-ins' folders too.
     pub fn save(&mut self) -> io::Result<()> {
+        self.saved = self.settings.clone();
         let plugins = self.plugins.save();
         self.settings.write_ini(&mut self.ini);
         write_atomic(&self.path, self.ini.to_string_pretty().as_bytes()).and(plugins)
+    }
+
+    /// Called now and then: writes settings that have changed and then
+    /// kept still since the last call, so that a volume being dragged is
+    /// written once. A shutdown or a crash, which never reach the save at
+    /// quitting, keeps them.
+    pub fn save_when_settled(&mut self) -> io::Result<()> {
+        if self.settings == self.saved {
+            return Ok(());
+        }
+        if self.settings != self.seen {
+            self.seen = self.settings.clone();
+            return Ok(());
+        }
+        self.save()
     }
 }
 
@@ -657,7 +686,12 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("tmp~");
-    std::fs::write(&tmp, data)?;
+    // On disk before the rename: else a power cut can keep the rename and
+    // lose the bytes, and the file comes back as zeros (seen on Windows).
+    let mut file = std::fs::File::create(&tmp)?;
+    io::Write::write_all(&mut file, data)?;
+    file.sync_all()?;
+    drop(file);
     std::fs::rename(&tmp, path)
 }
 
@@ -771,6 +805,35 @@ mod tests {
         assert_eq!(ini.get("Popamp", "future_key"), Some("7"));
         assert_eq!(ini.get("Other", "x"), Some("1"));
         assert_eq!(ini.get("Popamp", "repeat"), Some("1"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn settings_are_written_once_they_stop_changing() {
+        let (dir, path) = temp_ini("settle", "[Popamp]\nvolume=50\n");
+        let mut cfg = Config::load(path.clone());
+        let on_disk = || Settings::from_ini(&Ini::parse(&std::fs::read_to_string(&path).unwrap())).volume;
+        cfg.save_when_settled().unwrap();
+        assert_eq!(on_disk(), 50, "nothing changed");
+        cfg.settings.volume = 80;
+        cfg.save_when_settled().unwrap();
+        assert_eq!(on_disk(), 50, "still moving: not yet");
+        cfg.settings.volume = 100;
+        cfg.save_when_settled().unwrap();
+        assert_eq!(on_disk(), 50, "moved again");
+        cfg.save_when_settled().unwrap();
+        assert_eq!(on_disk(), 100, "the same as a moment ago: written");
+        std::fs::write(&path, "[Popamp]\nvolume=7\n").unwrap();
+        cfg.save_when_settled().unwrap();
+        assert_eq!(on_disk(), 7, "written already: not again");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_config_with_no_file_is_new() {
+        let (dir, path) = temp_ini("new", "[Popamp]\nvolume=50\n");
+        assert!(!Config::load(path.clone()).is_new());
+        assert!(Config::load(dir.join("none.ini")).is_new());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

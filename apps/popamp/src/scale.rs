@@ -150,9 +150,29 @@ fn blend(p: &[u32; 4], w: &[u32; 4]) -> u32 {
     channel(16) | channel(8) | channel(0)
 }
 
+/// The zoom the player starts at, the first time, on a screen whose
+/// desktop counts `factor` pixels to each of its units (1.5 at 150%
+/// scaling in Windows): the largest offered that is not larger. None
+/// for a screen not scaled up.
+pub fn first_zoom(factor: f64) -> Option<i32> {
+    let pct = (factor * 100.0).round() as i32;
+    popamp_core::config::ZOOMS.into_iter().rev().find(|&z| z > 100 && z <= pct)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_first_start_takes_the_screens_scaling() {
+        assert_eq!(first_zoom(1.0), None, "pixel for pixel: as the skin is");
+        assert_eq!(first_zoom(1.25), Some(125));
+        assert_eq!(first_zoom(1.5), Some(150));
+        assert_eq!(first_zoom(1.6), Some(150), "the zoom just under it");
+        assert_eq!(first_zoom(2.0), Some(200));
+        assert_eq!(first_zoom(4.0), Some(300), "the largest there is");
+        assert_eq!(first_zoom(0.75), None);
+    }
 
     fn settings(dsize: bool, zoom: i32, mode: Scaling) -> Settings {
         Settings { dsize, zoom, wsz_scaling: mode, ..Default::default() }

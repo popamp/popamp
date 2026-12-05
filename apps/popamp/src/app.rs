@@ -324,8 +324,22 @@ impl App {
         changed
     }
 
+    /// At the first start, where the desktop counts in pixels, the
+    /// windows grow by the main screen's scaling: on a laptop at 150%
+    /// they would otherwise come up tiny. A desktop in points scales them
+    /// itself.
+    fn zoom_to_screen(&mut self, el: &ActiveEventLoop) {
+        if platform::DESKTOP_IN_POINTS || !self.model.config.is_new() {
+            return;
+        }
+        let Some(zoom) = el.primary_monitor().and_then(|m| crate::scale::first_zoom(m.scale_factor())) else { return };
+        let s = self.model.settings_mut();
+        (s.dsize, s.zoom) = (true, zoom);
+    }
+
     fn create_windows(&mut self, el: &ActiveEventLoop) {
         self.platform.start(el);
+        self.zoom_to_screen(el);
         self.model.no_bar = !self.platform.can_bar();
         self.model.bar_width_given = self.platform.on_wayland();
         let monitors = Self::monitors(el);
@@ -2357,10 +2371,12 @@ impl App {
     }
 
     /// Twice a second: a changed skin, the bar's screen area, the clocks
-    /// of the playlist and the library, and the library's timed scan.
+    /// of the playlist and the library, the library's timed scan and
+    /// changed settings.
     fn slow_tick(&mut self, state: PlayState, settings: &popamp_core::config::Settings, library_drawn: bool) {
         self.model.reload_skin_if_changed();
         self.model.library_rescan_if_due(Instant::now());
+        self.model.save_settled_settings();
         if bar::edge(&self.model).is_some() && self.update_bar_area() {
             self.apply_layout(WinSlot::Main);
         }
