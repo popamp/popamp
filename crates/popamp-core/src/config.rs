@@ -9,6 +9,7 @@ pub use crate::plugin_store::PluginConfig;
 use crate::plugin_store::PluginStore;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 pub const SECTION: &str = "Popamp";
 pub const DEFAULT_TITLE_FORMAT: &str = "[%artist% - ]$if2(%title%,$filepart(%filename%))";
@@ -557,6 +558,23 @@ fn share_dirs(var: Option<std::ffi::OsString>) -> Vec<PathBuf> {
     dirs
 }
 
+/// How long a slider or a window keeps still before it is written.
+impl Settings {
+    /// These settings with `other`'s sliders and window places: what a
+    /// mouse drags, many changes a second.
+    fn with_sliders_of(&self, other: &Settings) -> Settings {
+        let mut s = self.clone();
+        (s.volume, s.balance, s.preamp) = (other.volume, other.balance, other.preamp);
+        s.eq_data.clone_from(&other.eq_data);
+        (s.wx, s.wy, s.eq_wx, s.eq_wy, s.pe_wx, s.pe_wy, s.ml_wx, s.ml_wy) =
+            (other.wx, other.wy, other.eq_wx, other.eq_wy, other.pe_wx, other.pe_wy, other.ml_wx, other.ml_wy);
+        (s.pe_width, s.pe_height, s.ml_width, s.ml_height, s.ml_left) = (other.pe_width, other.pe_height, other.ml_width, other.ml_height, other.ml_left);
+        s
+    }
+}
+
+pub const SLIDER_REST: Duration = Duration::from_secs(3);
+
 /// Settings plus the parsed file they came from, so unknown keys survive a save.
 pub struct Config {
     pub settings: Settings,
@@ -565,10 +583,11 @@ pub struct Config {
     plugins: PluginStore,
     /// True when there was no file: the player's first start.
     new: bool,
-    /// The settings as last written, and as [`Config::save_when_settled`]
-    /// last saw them.
+    /// The settings as last written, and as [`Config::save_when_due`] last
+    /// saw them, with when they last changed.
     saved: Settings,
     seen: Settings,
+    changed: Instant,
 }
 
 impl Config {
@@ -586,7 +605,7 @@ impl Config {
         let mut plugins = PluginStore::load(path.with_file_name("plugin-settings"));
         plugins.adopt(&mut ini);
         let settings = Settings::from_ini(&ini);
-        Self { saved: settings.clone(), seen: settings.clone(), settings, ini, path, plugins, new }
+        Self { saved: settings.clone(), seen: settings.clone(), changed: Instant::now(), settings, ini, path, plugins, new }
     }
 
     /// True when the player starts for the first time here.
@@ -650,16 +669,19 @@ impl Config {
         write_atomic(&self.path, self.ini.to_string_pretty().as_bytes()).and(plugins)
     }
 
-    /// Called now and then: writes settings that have changed and then
-    /// kept still since the last call, so that a volume being dragged is
-    /// written once. A shutdown or a crash, which never reach the save at
-    /// quitting, keeps them.
-    pub fn save_when_settled(&mut self) -> io::Result<()> {
+    /// Called now and then: writes changed settings at once, except while
+    /// only sliders and window places have moved: those once they have
+    /// kept still for [`SLIDER_REST`], so that a dragged volume is written
+    /// once, not at each step. A shutdown or a crash, which never reach the
+    /// save at quitting, keeps them.
+    pub fn save_when_due(&mut self, now: Instant) -> io::Result<()> {
         if self.settings == self.saved {
             return Ok(());
         }
         if self.settings != self.seen {
-            self.seen = self.settings.clone();
+            (self.seen, self.changed) = (self.settings.clone(), now);
+        }
+        if self.settings.with_sliders_of(&self.saved) == self.saved && now.duration_since(self.changed) < SLIDER_REST {
             return Ok(());
         }
         self.save()
@@ -809,23 +831,31 @@ mod tests {
     }
 
     #[test]
-    fn settings_are_written_once_they_stop_changing() {
-        let (dir, path) = temp_ini("settle", "[Popamp]\nvolume=50\n");
+    fn a_setting_is_written_at_once_a_slider_once_it_rests() {
+        let (dir, path) = temp_ini("due", "[Popamp]\nvolume=50\n");
         let mut cfg = Config::load(path.clone());
-        let on_disk = || Settings::from_ini(&Ini::parse(&std::fs::read_to_string(&path).unwrap())).volume;
-        cfg.save_when_settled().unwrap();
-        assert_eq!(on_disk(), 50, "nothing changed");
+        let on_disk = || Settings::from_ini(&Ini::parse(&std::fs::read_to_string(&path).unwrap()));
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        cfg.settings.zoom = 150;
+        cfg.save_when_due(at(0)).unwrap();
+        assert_eq!(on_disk().zoom, 150, "a size: at once");
         cfg.settings.volume = 80;
-        cfg.save_when_settled().unwrap();
-        assert_eq!(on_disk(), 50, "still moving: not yet");
+        cfg.save_when_due(at(500)).unwrap();
         cfg.settings.volume = 100;
-        cfg.save_when_settled().unwrap();
-        assert_eq!(on_disk(), 50, "moved again");
-        cfg.save_when_settled().unwrap();
-        assert_eq!(on_disk(), 100, "the same as a moment ago: written");
+        cfg.save_when_due(at(2000)).unwrap();
+        cfg.save_when_due(at(4500)).unwrap();
+        assert_eq!(on_disk().volume, 50, "the volume moved 2.5 s ago: not yet");
+        cfg.save_when_due(at(5000)).unwrap();
+        assert_eq!(on_disk().volume, 100, "3 s at rest: written");
+        cfg.settings.wx = 300;
+        cfg.save_when_due(at(5500)).unwrap();
+        cfg.settings.repeat = true;
+        cfg.save_when_due(at(6000)).unwrap();
+        assert_eq!((on_disk().wx, on_disk().repeat), (300, true), "a setting takes a moving window along");
         std::fs::write(&path, "[Popamp]\nvolume=7\n").unwrap();
-        cfg.save_when_settled().unwrap();
-        assert_eq!(on_disk(), 7, "written already: not again");
+        cfg.save_when_due(at(9000)).unwrap();
+        assert_eq!(on_disk().volume, 7, "written already: not again");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

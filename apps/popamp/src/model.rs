@@ -576,11 +576,11 @@ impl Model {
         }
     }
 
-    /// Writes changed settings once they keep still; see
-    /// [`popamp_core::config::Config::save_when_settled`].
-    pub fn save_settled_settings(&mut self) {
+    /// Writes changed settings, sliders once they keep still; see
+    /// [`popamp_core::config::Config::save_when_due`].
+    pub fn save_due_settings(&mut self) {
         self.note_places();
-        if let Err(e) = self.config.save_when_settled() {
+        if let Err(e) = self.config.save_when_due(std::time::Instant::now()) {
             log::warn!("cannot save settings to {}: {e}", self.config.path().display());
         }
     }

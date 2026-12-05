@@ -2379,7 +2379,7 @@ impl App {
     fn slow_tick(&mut self, state: PlayState, settings: &popamp_core::config::Settings, library_drawn: bool) {
         self.model.reload_skin_if_changed();
         self.model.library_rescan_if_due(Instant::now());
-        self.model.save_settled_settings();
+        self.model.save_due_settings();
         if bar::edge(&self.model).is_some() && self.update_bar_area() {
             self.apply_layout(WinSlot::Main);
         }
