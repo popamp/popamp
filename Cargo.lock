@@ -3194,7 +3194,7 @@ source = "git+https://github.com/popamp/popamp-skin-default?branch=main#21282c98
 [[package]]
 name = "popamp-visual"
 version = "0.7.0"
-source = "git+https://github.com/popamp/popamp-visual?branch=main#94a1cb3f8b222d61a40995c315c69d25e6b65405"
+source = "git+https://github.com/popamp/popamp-visual?branch=main#63920aef19e77fd95862661b6461ef73524ac0d4"
 dependencies = [
  "log",
  "parking_lot",

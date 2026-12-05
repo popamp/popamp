@@ -2219,6 +2219,9 @@ impl App {
                     if WinSlot::every().any(remade) {
                         self.remake_changed_windows(el);
                     }
+                    // Plug-ins loaded again (settings saved) come with one:
+                    // an open visualizer asks its plug-in for the new scene.
+                    self.follow_visualizer();
                     if !self.compositor_maximizes() {
                         self.covered = false;
                     }

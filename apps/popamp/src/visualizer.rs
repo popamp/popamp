@@ -88,8 +88,9 @@ impl Visualizer {
         let wanted = model.scene_window().map(|(n, id)| (WinSlot::plugin(n), id.to_string()));
         let target = wanted.and_then(|(k, id)| window_of(k).map(|w| (k, id, w)));
         let same = |d: &Drawing, (k, id, w): &(WinSlot, String, Arc<Window>)| d.slot == *k && d.id == *id && d.window.id() == w.id();
-        if let (Some(d), Some(t)) = (&self.0, &target) {
+        if let (Some(d), Some(t)) = (&mut self.0, &target) {
             if same(d, t) {
+                d.keep_up(model);
                 return;
             }
         }
@@ -190,6 +191,8 @@ struct Drawing {
     slot: WinSlot,
     /// The visual plug-in's id.
     id: String,
+    /// The plug-in as loaded when its scene was asked for.
+    plugin: Arc<Plugin>,
     window: Arc<Window>,
     control: Arc<Control>,
     full: Arc<AtomicBool>,
@@ -199,12 +202,11 @@ struct Drawing {
 
 impl Drawing {
     fn start(slot: WinSlot, window: Arc<Window>, plugin: &Arc<Plugin>, shared: Arc<Shared>, events: Events) -> Result<Drawing, String> {
-        let visual = plugin.visual()?;
+        let feed = Player::of(plugin, shared.clone())?;
         let control = Control::new(pixels(window.inner_size()));
         let id = plugin.manifest().id.clone();
         let full = Arc::new(AtomicBool::new(false));
-        keep_screen_on_while_watched(&control, &full, shared.clone());
-        let feed = Box::new(Player { visual, shared, sound: Sound::new() });
+        keep_screen_on_while_watched(&control, &full, shared);
         let (for_thread, control_there, id_there) = (Arc::new(Handles::of(&window)?), control.clone(), id.clone());
         std::thread::Builder::new()
             .name("popamp-visualizer".into())
@@ -214,7 +216,18 @@ impl Drawing {
                 }
             })
             .map_err(|e| e.to_string())?;
-        Ok(Drawing { slot, id, window, control, full, clicked: None })
+        Ok(Drawing { slot, id, window, plugin: plugin.clone(), control, full, clicked: None })
+    }
+
+    /// The plug-in loaded again, as it is when its settings are saved:
+    /// its scene is asked for anew and drawn in the same window.
+    fn keep_up(&mut self, model: &Model) {
+        let Some(plugin) = model.visual_plugin(&self.id).filter(|p| !Arc::ptr_eq(p, &self.plugin)) else { return };
+        match Player::of(&plugin, model.engine.shared().clone()) {
+            Ok(feed) => self.control.replace(feed),
+            Err(why) => log::warn!("visualizer {}: {why}", self.id),
+        }
+        self.plugin = plugin;
     }
 
     /// The thread is told to stop and not waited for: a stuck GPU must not stop the player.
@@ -351,6 +364,12 @@ struct Player {
     visual: Visual,
     shared: Arc<Shared>,
     sound: Sound,
+}
+
+impl Player {
+    fn of(plugin: &Arc<Plugin>, shared: Arc<Shared>) -> Result<Box<Player>, String> {
+        Ok(Box::new(Player { visual: plugin.visual()?, shared, sound: Sound::new() }))
+    }
 }
 
 impl Feed for Player {
