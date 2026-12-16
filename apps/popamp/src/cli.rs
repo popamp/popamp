@@ -183,6 +183,9 @@ fn absolutize(f: String) -> String {
     if popamp_core::playlist::is_url(&f) {
         return f;
     }
+    if let Some(path) = popamp_core::text::file_url_to_path(&f) {
+        return path;
+    }
     let p = PathBuf::from(&f);
     if p.is_absolute() {
         f
@@ -250,6 +253,19 @@ mod tests {
         assert_eq!(o.remotes, [Remote::Open(vec![FILE.into(), "http://x/y".into()])]);
         let o = p(&["/ADD", FILE]);
         assert!(matches!(&o.remotes[0], Remote::Add(v) if v.len() == 1));
+    }
+
+    /// GNOME's file managers start `popamp %U` with `file://` URLs, a
+    /// space as `%20` (#103).
+    #[test]
+    fn file_urls_open_as_paths() {
+        let (url, path) = if cfg!(windows) {
+            ("file:///C:/My%20Music/a%20b.mp3", r"C:\My Music\a b.mp3")
+        } else {
+            ("file:///home/me/My%20Music/a%20b.mp3", "/home/me/My Music/a b.mp3")
+        };
+        let o = p(&[url]);
+        assert_eq!(o.remotes, [Remote::Open(vec![path.into()])]);
     }
 
     #[test]
