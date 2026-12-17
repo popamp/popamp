@@ -147,6 +147,10 @@ pub struct Model {
     pub queue: Vec<u64>,
     /// When the last remote Open came, for [`Model::open_mode`].
     last_open: Option<Instant>,
+    /// While the files of a remote Open are being expanded: the files
+    /// added after it, which wait so that its replacing the playlist
+    /// cannot wipe them.
+    opening: Option<Vec<String>>,
     pub engine: Engine,
     pub format: Arc<Format>,
     pub skin: Skin,
@@ -345,6 +349,7 @@ impl Model {
             lib_queue: Playlist::new(),
             queue: Vec::new(),
             last_open: None,
+            opening: None,
             source: Source::Playlist,
             engine,
             format,
@@ -503,6 +508,11 @@ impl Model {
     }
 
     pub fn on_expanded(&mut self, items: Vec<Item>, mode: AddMode) {
+        if mode == AddMode::ReplaceAndPlay {
+            if let Some(waiting) = self.opening.take().filter(|w| !w.is_empty()) {
+                self.add(waiting, AddMode::Append);
+            }
+        }
         let entries: Vec<Entry> = items.into_iter().map(Item::into_entry).collect();
         if entries.is_empty() {
             self.flash(tr!("player.nothingToAdd"));
@@ -2296,15 +2306,27 @@ impl Model {
         }
     }
 
+    /// Appends the files, after the files of a remote Open that are still
+    /// being expanded, if any.
+    fn append_after_opening(&mut self, files: Vec<String>) {
+        match &mut self.opening {
+            Some(waiting) => waiting.extend(files),
+            None => self.add(files, AddMode::Append),
+        }
+    }
+
     pub fn on_remote(&mut self, remotes: Vec<Remote>) -> String {
         let mut reply = "ok".to_string();
         for r in remotes {
             match r {
-                Remote::Open(files) => {
-                    let mode = self.open_mode(Instant::now());
-                    self.add(files, mode);
-                }
-                Remote::Add(files) => self.add(files, AddMode::Append),
+                Remote::Open(files) => match self.open_mode(Instant::now()) {
+                    AddMode::ReplaceAndPlay => {
+                        self.opening = Some(Vec::new());
+                        self.add(files, AddMode::ReplaceAndPlay);
+                    }
+                    _ => self.append_after_opening(files),
+                },
+                Remote::Add(files) => self.append_after_opening(files),
                 Remote::Cmd(c) => self.exec(c),
                 Remote::SetVolumePercent(p) => self.set_volume((p as i32 * 255 + 50) / 100),
                 Remote::VolumeStep(d) => self.set_volume(self.settings().volume + d * 255 / 100),
@@ -3004,6 +3026,36 @@ mod tests {
         assert_eq!(m.open_mode(t + Duration::from_millis(500)), AddMode::Append);
         assert_eq!(m.open_mode(t + Duration::from_millis(2300)), AddMode::Append, "each one keeps the burst going");
         assert_eq!(m.open_mode(t + Duration::from_millis(5000)), AddMode::ReplaceAndPlay, "a later open is a new one");
+    }
+
+    /// Each open is expanded on its own thread; the first one, which
+    /// replaces the playlist, may come back last and must not wipe the
+    /// files that came with it.
+    #[test]
+    fn opens_that_come_together_survive_the_first_coming_back_last() {
+        let mut m = Model::for_tests();
+        let (tx, rx) = std::sync::mpsc::channel();
+        m.events = Events::Test(tx);
+        m.on_remote(vec![Remote::Open(vec!["/music/a.mp3".into()])]);
+        m.on_remote(vec![Remote::Open(vec!["/music/b.mp3".into()])]);
+        let mut expanded = Vec::new();
+        while let Ok(ev) = rx.recv_timeout(Duration::from_millis(500)) {
+            if let AppEvent::Expanded { items, mode } = ev {
+                expanded.push((items, mode));
+            }
+        }
+        // The appends first, then the replace: the worst order.
+        expanded.sort_by_key(|(_, mode)| *mode == AddMode::ReplaceAndPlay);
+        for (items, mode) in expanded {
+            m.on_expanded(items, mode);
+        }
+        while let Ok(ev) = rx.recv_timeout(Duration::from_millis(500)) {
+            if let AppEvent::Expanded { items, mode } = ev {
+                m.on_expanded(items, mode);
+            }
+        }
+        let locations: Vec<&str> = m.playlist.entries().iter().map(|e| e.location.as_str()).collect();
+        assert_eq!(locations, ["/music/a.mp3", "/music/b.mp3"]);
     }
 
     #[test]

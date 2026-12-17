@@ -120,6 +120,24 @@ jobs:
           cargo build --release --locked -p popamp --features plus
           sh packaging/build-windows.sh target/release/popamp.exe dist
           ls -lh dist
+      # The installer puts Popamp in Explorer's menu, and its uninstaller
+      # takes it out again.
+      - name: Check the Explorer menu
+        run: |
+          export MSYS_NO_PATHCONV=1
+          setup=$(ls dist/Popamp-*-setup.exe | grep -v Plus)
+          app=$(cygpath -w "$RUNNER_TEMP/popamp-app")
+          "$setup" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/DIR=$app"
+          play='HKCU\Software\Classes\SystemFileAssociations\.flac\shell\Popamp.Play'
+          reg query "$play" /v MultiSelectModel | grep -q Player
+          reg query "$play\command" /ve | grep -q 'popamp.exe" "%1"'
+          reg query 'HKCU\Software\Classes\SystemFileAssociations\.cue\shell\Popamp.Add' /v MUIVerb | grep -q 'Add to Popamp playlist'
+          reg query 'HKCU\Software\Classes\Directory\shell\Popamp.Add\command' /ve | grep -q '/ADD "%1"'
+          "$RUNNER_TEMP/popamp-app/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES
+          # The uninstaller hands over to a copy of itself and returns at once.
+          for _ in $(seq 60); do reg query "$play" >/dev/null 2>&1 || exit 0; sleep 1; done
+          echo "::error::the uninstaller left $play"
+          exit 1
       - uses: actions/upload-artifact@v7
         with:
           name: windows-x86_64

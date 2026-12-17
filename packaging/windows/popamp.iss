@@ -1,4 +1,4 @@
-; Popamp's Windows installer, built by packaging/build-windows.sh with
+﻿; Popamp's Windows installer, built by packaging/build-windows.sh with
 ; Inno Setup 6. It gets: Version, Title ("Popamp" or "Popamp Plus"),
 ; Source (the folder with popamp.exe and its papers), OutputName, OutputDir.
 ; Both builds share one AppId, so installing one replaces the other.
@@ -46,6 +46,42 @@ Name: "cs"; MessagesFile: "compiler:Languages\Czech.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "explorermenu"; Description: "{cm:ExplorerMenu}"
+
+[CustomMessages]
+en.ExplorerMenu=Add Popamp to the Explorer context menu
+en.PlayInPopamp=Play in Popamp
+en.AddToPopamp=Add to Popamp playlist
+ru.ExplorerMenu=Добавить Popamp в контекстное меню Проводника
+ru.PlayInPopamp=Играть в Popamp
+ru.AddToPopamp=Добавить в плейлист Popamp
+uk.ExplorerMenu=Додати Popamp до контекстного меню Провідника
+uk.PlayInPopamp=Грати в Popamp
+uk.AddToPopamp=Додати до плейлиста Popamp
+de.ExplorerMenu=Popamp zum Kontextmenü des Explorers hinzufügen
+de.PlayInPopamp=In Popamp abspielen
+de.AddToPopamp=Zur Popamp-Wiedergabeliste hinzufügen
+fr.ExplorerMenu=Ajouter Popamp au menu contextuel de l'Explorateur
+fr.PlayInPopamp=Lire dans Popamp
+fr.AddToPopamp=Ajouter à la liste de lecture Popamp
+es.ExplorerMenu=Añadir Popamp al menú contextual del Explorador
+es.PlayInPopamp=Reproducir en Popamp
+es.AddToPopamp=Añadir a la lista de Popamp
+ptbr.ExplorerMenu=Adicionar o Popamp ao menu de contexto do Explorador
+ptbr.PlayInPopamp=Reproduzir no Popamp
+ptbr.AddToPopamp=Adicionar à playlist do Popamp
+pl.ExplorerMenu=Dodaj Popamp do menu kontekstowego Eksploratora
+pl.PlayInPopamp=Odtwórz w Popamp
+pl.AddToPopamp=Dodaj do playlisty Popamp
+it.ExplorerMenu=Aggiungi Popamp al menu contestuale di Esplora file
+it.PlayInPopamp=Riproduci in Popamp
+it.AddToPopamp=Aggiungi alla playlist di Popamp
+nl.ExplorerMenu=Popamp toevoegen aan het snelmenu van Verkenner
+nl.PlayInPopamp=Afspelen in Popamp
+nl.AddToPopamp=Toevoegen aan Popamp-afspeellijst
+cs.ExplorerMenu=Přidat Popamp do místní nabídky Průzkumníka
+cs.PlayInPopamp=Přehrát v Popamp
+cs.AddToPopamp=Přidat do playlistu Popamp
 
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
@@ -227,6 +263,37 @@ Root: HKA; Subkey: "Software\Popamp\Capabilities\FileAssociations"; ValueType: s
 Root: HKA; Subkey: "Software\Popamp\Capabilities\FileAssociations"; ValueType: string; ValueName: ".cue"; ValueData: "Popamp.Audio"
 Root: HKA; Subkey: "Software\Popamp\Capabilities\FileAssociations"; ValueType: string; ValueName: ".wsz"; ValueData: "Popamp.Skin"
 Root: HKA; Subkey: "Software\Popamp\Capabilities\FileAssociations"; ValueType: string; ValueName: ".psz"; ValueData: "Popamp.Skin"
+
+; "Play in Popamp" and "Add to Popamp playlist" in Explorer's menu for
+; audio files, playlists and folders, as Winamp had them (#101); on
+; Windows 11 under "Show more options". Explorer starts one popamp per
+; picked file; MultiSelectModel=Player lets it do that for more than 15,
+; and the running player takes them all into one playlist.
+#define Exts "mp3 mp2 mp1 aac m4a m4b alac flac ogg oga wav wave aif aiff aifc caf mka opus mid midi kar rmi mod xm s3m it mptm stm 669 mtm med okt far ult amf dsm psm umx dmf mdl ptm gdm imf j2b m3u m3u8 pls xspf cue"
+#define Rest Exts + " "
+#define Ext ""
+#define I 0
+#sub ExplorerVerbs
+  #define Ext Copy(Rest, 1, Pos(" ", Rest) - 1)
+  #define Rest Copy(Rest, Pos(" ", Rest) + 1, Len(Rest))
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext}\shell\Popamp.Play"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:PlayInPopamp}"; Flags: uninsdeletekey; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext}\shell\Popamp.Play"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\popamp.exe,0"; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext}\shell\Popamp.Play"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext}\shell\Popamp.Play\command"; ValueType: string; ValueName: ""; ValueData: """{app}\popamp.exe"" ""%1"""; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext}\shell\Popamp.Add"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:AddToPopamp}"; Flags: uninsdeletekey; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext}\shell\Popamp.Add"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\popamp.exe,0"; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext}\shell\Popamp.Add"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext}\shell\Popamp.Add\command"; ValueType: string; ValueName: ""; ValueData: """{app}\popamp.exe"" /ADD ""%1"""; Tasks: explorermenu
+#endsub
+#for {I = 0; Len(Rest) > 0; I++} ExplorerVerbs
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Popamp.Play"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:PlayInPopamp}"; Flags: uninsdeletekey; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Popamp.Play"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\popamp.exe,0"; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Popamp.Play"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Popamp.Play\command"; ValueType: string; ValueName: ""; ValueData: """{app}\popamp.exe"" ""%1"""; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Popamp.Add"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:AddToPopamp}"; Flags: uninsdeletekey; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Popamp.Add"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\popamp.exe,0"; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Popamp.Add"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\Directory\shell\Popamp.Add\command"; ValueType: string; ValueName: ""; ValueData: """{app}\popamp.exe"" /ADD ""%1"""; Tasks: explorermenu
 
 [Run]
 Filename: "{app}\popamp.exe"; Description: "{cm:LaunchProgram,{#Title}}"; Flags: nowait postinstall skipifsilent
