@@ -101,29 +101,35 @@ fn main() {
     let class = opts.instance_class.clone().unwrap_or_else(|| "default".into());
     let socket = ipc::socket_path(&class);
 
-    // Forward to a running instance unless /NEW.
-    if !opts.new_instance {
+    // Forward to the instance unless /NEW; else become it.
+    let own_socket = if opts.new_instance && opts.instance_class.is_none() {
+        ipc::socket_path(&format!("new-{}", std::process::id()))
+    } else {
+        socket.clone()
+    };
+    let place = if opts.new_instance {
+        claim_or_warn(&own_socket)
+    } else {
         let mut remotes = opts.remotes.clone();
         if opts.kill {
             remotes = vec![Remote::Quit];
         }
         let forwarded = if remotes.is_empty() { vec![Remote::Show] } else { remotes };
-        match ipc::send(&socket, &forwarded) {
-            Ok(reply) => {
+        let only_asks = opts.kill || forwarded.iter().all(|r| matches!(r, Remote::Quit | Remote::Status));
+        match forward_or_claim(&socket, &forwarded) {
+            Forwarded::Done(reply) => {
                 if forwarded.contains(&Remote::Status) {
                     println!("{reply}");
                 }
                 return;
             }
-            Err(e) => {
-                log::debug!("no instance at {}: {e}", socket.display());
-                if opts.kill || forwarded.iter().all(|r| matches!(r, Remote::Quit | Remote::Status)) {
-                    eprintln!("popamp: no running instance");
-                    std::process::exit(1);
-                }
+            Forwarded::NoInstance(_) if only_asks => {
+                eprintln!("popamp: no running instance");
+                std::process::exit(1);
             }
+            Forwarded::NoInstance(place) => place,
         }
-    }
+    };
 
     if let Err(e) = popamp_audio::output::available() {
         log::error!("{e} — audio output will not work");
@@ -152,15 +158,13 @@ fn main() {
     model.load_session();
 
     let server_proxy = proxy.clone();
-    let socket_for_server = if opts.new_instance && opts.instance_class.is_none() {
-        ipc::socket_path(&format!("new-{}", std::process::id()))
-    } else {
-        socket.clone()
-    };
-    if let Err(e) = ipc::serve(socket_for_server.clone(), move |req| {
-        let _ = server_proxy.send_event(AppEvent::Remote(req));
-    }) {
-        log::warn!("cannot create control socket {}: {e}", socket_for_server.display());
+    let serving = place.is_some();
+    if let Some(place) = place {
+        if let Err(e) = ipc::serve(place, move |req| {
+            let _ = server_proxy.send_event(AppEvent::Remote(req));
+        }) {
+            log::warn!("cannot serve the control socket: {e}");
+        }
     }
 
     let reply = model.on_remote(opts.remotes.clone());
@@ -175,5 +179,57 @@ fn main() {
     if let Err(e) = event_loop.run_app(&mut app) {
         log::error!("event loop: {e}");
     }
-    let _ = std::fs::remove_file(&socket_for_server);
+    if serving {
+        let _ = std::fs::remove_file(&own_socket);
+    }
+}
+
+/// What became of commands for the instance.
+enum Forwarded {
+    /// It took them; its reply.
+    Done(String),
+    /// There is none: this process is to be it, at the place given (or
+    /// none, when it could not be taken).
+    NoInstance(Option<ipc::Claim>),
+}
+
+/// Sends `remotes` to the instance at `socket`. While another process
+/// holds the place but does not answer yet, it is starting: many
+/// processes started together (a file manager opens one per file) wait
+/// for it rather than each becoming an instance (#101, #104).
+fn forward_or_claim(socket: &std::path::Path, remotes: &[Remote]) -> Forwarded {
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+        match ipc::send(socket, remotes) {
+            Ok(reply) => return Forwarded::Done(reply),
+            Err(e) => log::debug!("no instance at {}: {e}", socket.display()),
+        }
+        match ipc::claim(socket) {
+            Ok(Some(place)) => return Forwarded::NoInstance(Some(place)),
+            Ok(None) if std::time::Instant::now() < give_up => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Ok(None) => {
+                log::warn!("the instance at {} does not answer; starting another", socket.display());
+                return Forwarded::NoInstance(None);
+            }
+            Err(e) => {
+                log::warn!("cannot take {}: {e}", socket.display());
+                return Forwarded::NoInstance(None);
+            }
+        }
+    }
+}
+
+/// The place at `path` for an instance of its own (/NEW).
+fn claim_or_warn(path: &std::path::Path) -> Option<ipc::Claim> {
+    match ipc::claim(path) {
+        Ok(Some(place)) => Some(place),
+        Ok(None) => {
+            log::warn!("another instance has {}", path.display());
+            None
+        }
+        Err(e) => {
+            log::warn!("cannot take {}: {e}", path.display());
+            None
+        }
+    }
 }

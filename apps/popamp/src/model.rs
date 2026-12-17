@@ -122,6 +122,9 @@ pub struct Status {
     pub stream_name: Option<String>,
 }
 
+/// How close together remote Opens are one batch of files.
+const OPEN_BURST: Duration = Duration::from_secs(2);
+
 /// The list the player plays from: its playlist, or the library's own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -142,6 +145,8 @@ pub struct Model {
     /// first, whichever list plays; the playlist then goes on after the
     /// last of them. An id gone from the playlist is passed over.
     pub queue: Vec<u64>,
+    /// When the last remote Open came, for [`Model::open_mode`].
+    last_open: Option<Instant>,
     pub engine: Engine,
     pub format: Arc<Format>,
     pub skin: Skin,
@@ -339,6 +344,7 @@ impl Model {
             playlist: Playlist::new(),
             lib_queue: Playlist::new(),
             queue: Vec::new(),
+            last_open: None,
             source: Source::Playlist,
             engine,
             format,
@@ -2276,11 +2282,28 @@ impl Model {
 
     // --- remote control --------------------------------------------------------
 
+    /// How a remote Open at `now` adds its files: it replaces the playlist
+    /// and plays, unless it comes within [`OPEN_BURST`] of the one before.
+    /// A file manager starts one popamp per picked file, so they come
+    /// one by one; all go into the playlist the first one made (#101).
+    pub fn open_mode(&mut self, now: Instant) -> AddMode {
+        let together = self.last_open.is_some_and(|t| now.saturating_duration_since(t) < OPEN_BURST);
+        self.last_open = Some(now);
+        if together {
+            AddMode::Append
+        } else {
+            AddMode::ReplaceAndPlay
+        }
+    }
+
     pub fn on_remote(&mut self, remotes: Vec<Remote>) -> String {
         let mut reply = "ok".to_string();
         for r in remotes {
             match r {
-                Remote::Open(files) => self.add(files, AddMode::ReplaceAndPlay),
+                Remote::Open(files) => {
+                    let mode = self.open_mode(Instant::now());
+                    self.add(files, mode);
+                }
                 Remote::Add(files) => self.add(files, AddMode::Append),
                 Remote::Cmd(c) => self.exec(c),
                 Remote::SetVolumePercent(p) => self.set_volume((p as i32 * 255 + 50) / 100),
@@ -2969,6 +2992,18 @@ mod tests {
         m.playlist.select_only(3);
         m.exec(Command::PlQueueToggle);
         assert_eq!((m.queue.len(), m.queue_mark(3)), (2, String::new()), "Queue again takes it off");
+    }
+
+    /// A file manager starts one popamp per file; the instance gets their
+    /// opens one after another and keeps them all (#101).
+    #[test]
+    fn opens_that_come_together_add_to_the_first() {
+        let mut m = Model::for_tests();
+        let t = std::time::Instant::now();
+        assert_eq!(m.open_mode(t), AddMode::ReplaceAndPlay);
+        assert_eq!(m.open_mode(t + Duration::from_millis(500)), AddMode::Append);
+        assert_eq!(m.open_mode(t + Duration::from_millis(2300)), AddMode::Append, "each one keeps the burst going");
+        assert_eq!(m.open_mode(t + Duration::from_millis(5000)), AddMode::ReplaceAndPlay, "a later open is a new one");
     }
 
     #[test]
