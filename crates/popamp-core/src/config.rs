@@ -568,7 +568,8 @@ impl Settings {
         s.eq_data.clone_from(&other.eq_data);
         (s.wx, s.wy, s.eq_wx, s.eq_wy, s.pe_wx, s.pe_wy, s.ml_wx, s.ml_wy) =
             (other.wx, other.wy, other.eq_wx, other.eq_wy, other.pe_wx, other.pe_wy, other.ml_wx, other.ml_wy);
-        (s.pe_width, s.pe_height, s.ml_width, s.ml_height, s.ml_left) = (other.pe_width, other.pe_height, other.ml_width, other.ml_height, other.ml_left);
+        (s.pe_width, s.pe_height, s.ml_width, s.ml_height, s.ml_left) =
+            (other.pe_width, other.pe_height, other.ml_width, other.ml_height, other.ml_left);
         s
     }
 }

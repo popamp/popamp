@@ -1,7 +1,7 @@
 //! Playlist files: M3U / M3U8, PLS and XSPF.
 
 use crate::playlist::{is_url, Entry};
-use crate::text::{decode_lossy, path_to_file_url, percent_decode, xml_escape, xml_unescape};
+use crate::text::{decode_lossy, file_url_to_path, path_to_file_url, xml_escape, xml_unescape};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -56,15 +56,8 @@ fn resolve(base: Option<&Path>, raw: &str) -> String {
     if is_url(raw) {
         return raw.to_string();
     }
-    if let Some(rest) = raw.strip_prefix("file://") {
-        // file:///abs/path or file://localhost/abs/path
-        let rest = percent_decode(rest.strip_prefix("localhost").unwrap_or(rest));
-        // file:///C:/x is C:\x on Windows.
-        let rest = match rest.as_bytes() {
-            [b'/', drive, b':', ..] if cfg!(windows) && drive.is_ascii_alphabetic() => &rest[1..],
-            _ => &rest,
-        };
-        return native(rest);
+    if let Some(path) = file_url_to_path(raw) {
+        return path;
     }
     let path = native(raw);
     let p = Path::new(&path);

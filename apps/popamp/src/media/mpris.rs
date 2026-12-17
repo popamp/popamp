@@ -131,10 +131,7 @@ impl Player {
         }
     }
     fn open_uri(&self, uri: String) {
-        let loc = match uri.strip_prefix("file://") {
-            Some(p) => popamp_core::text::percent_decode(p),
-            None => uri,
-        };
+        let loc = popamp_core::text::file_url_to_path(&uri).unwrap_or(uri);
         self.ctx.send(vec![Remote::Open(vec![loc])]);
     }
 

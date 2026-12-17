@@ -95,6 +95,19 @@ pub fn percent_decode(s: &str) -> String {
     decode_lossy(&out)
 }
 
+/// The path a `file://` URL names, in this system's spelling: `%XX`
+/// decoded, `file:///C:/x` as `C:\x` on Windows. `None` for anything else.
+pub fn file_url_to_path(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("file://")?;
+    // file:///abs/path or file://localhost/abs/path
+    let rest = percent_decode(rest.strip_prefix("localhost").unwrap_or(rest));
+    let rest = match rest.as_bytes() {
+        [b'/', drive, b':', ..] if cfg!(windows) && drive.is_ascii_alphabetic() => &rest[1..],
+        _ => &rest,
+    };
+    Some(rest.replace(['\\', '/'], std::path::MAIN_SEPARATOR_STR))
+}
+
 /// Encodes a filesystem path as a `file://` URL.
 pub fn path_to_file_url(path: &str) -> String {
     let mut out = String::from("file://");
