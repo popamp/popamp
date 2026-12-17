@@ -271,21 +271,18 @@ Root: HKA; Subkey: "Software\Popamp\Capabilities\FileAssociations"; ValueType: s
 ; and the running player takes them all into one playlist.
 #define Exts "mp3 mp2 mp1 aac m4a m4b alac flac ogg oga wav wave aif aiff aifc caf mka opus mid midi kar rmi mod xm s3m it mptm stm 669 mtm med okt far ult amf dsm psm umx dmf mdl ptm gdm imf j2b m3u m3u8 pls xspf cue"
 #define Rest Exts + " "
-#define Ext ""
-#define I 0
+#define Ext(str S) Copy(S, 1, Pos(" ", S) - 1)
 #sub ExplorerVerbs
-  #define Ext Copy(Rest, 1, Pos(" ", Rest) - 1)
-  #define Rest Copy(Rest, Pos(" ", Rest) + 1, Len(Rest))
-Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext}\shell\Popamp.Play"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:PlayInPopamp}"; Flags: uninsdeletekey; Tasks: explorermenu
-Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext}\shell\Popamp.Play"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\popamp.exe,0"; Tasks: explorermenu
-Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext}\shell\Popamp.Play"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: explorermenu
-Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext}\shell\Popamp.Play\command"; ValueType: string; ValueName: ""; ValueData: """{app}\popamp.exe"" ""%1"""; Tasks: explorermenu
-Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext}\shell\Popamp.Add"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:AddToPopamp}"; Flags: uninsdeletekey; Tasks: explorermenu
-Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext}\shell\Popamp.Add"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\popamp.exe,0"; Tasks: explorermenu
-Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext}\shell\Popamp.Add"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: explorermenu
-Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext}\shell\Popamp.Add\command"; ValueType: string; ValueName: ""; ValueData: """{app}\popamp.exe"" /ADD ""%1"""; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext(Rest)}\shell\Popamp.Play"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:PlayInPopamp}"; Flags: uninsdeletekey; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext(Rest)}\shell\Popamp.Play"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\popamp.exe,0"; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext(Rest)}\shell\Popamp.Play"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext(Rest)}\shell\Popamp.Play\command"; ValueType: string; ValueName: ""; ValueData: """{app}\popamp.exe"" ""%1"""; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext(Rest)}\shell\Popamp.Add"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:AddToPopamp}"; Flags: uninsdeletekey; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext(Rest)}\shell\Popamp.Add"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\popamp.exe,0"; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext(Rest)}\shell\Popamp.Add"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: explorermenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.{#Ext(Rest)}\shell\Popamp.Add\command"; ValueType: string; ValueName: ""; ValueData: """{app}\popamp.exe"" /ADD ""%1"""; Tasks: explorermenu
 #endsub
-#for {I = 0; Len(Rest) > 0; I++} ExplorerVerbs
+#for {0; Len(Rest) > 0; Rest = Copy(Rest, Pos(" ", Rest) + 1, Len(Rest))} ExplorerVerbs
 Root: HKA; Subkey: "Software\Classes\Directory\shell\Popamp.Play"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{cm:PlayInPopamp}"; Flags: uninsdeletekey; Tasks: explorermenu
 Root: HKA; Subkey: "Software\Classes\Directory\shell\Popamp.Play"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\popamp.exe,0"; Tasks: explorermenu
 Root: HKA; Subkey: "Software\Classes\Directory\shell\Popamp.Play"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: explorermenu
