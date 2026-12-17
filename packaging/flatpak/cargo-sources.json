@@ -20,8 +20,8 @@
     {
         "type": "git",
         "url": "https://github.com/popamp/popamp-visual",
-        "commit": "94a1cb3f8b222d61a40995c315c69d25e6b65405",
-        "dest": "flatpak-cargo/git/popamp-visual-94a1cb3"
+        "commit": "63920aef19e77fd95862661b6461ef73524ac0d4",
+        "dest": "flatpak-cargo/git/popamp-visual-63920ae"
     },
     {
         "type": "archive",
@@ -4162,7 +4162,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git/popamp-visual-94a1cb3/.\" \"cargo/vendor/popamp-visual\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/popamp-visual-63920ae/.\" \"cargo/vendor/popamp-visual\""
         ]
     },
     {

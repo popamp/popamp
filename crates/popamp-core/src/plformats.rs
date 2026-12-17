@@ -1,7 +1,7 @@
 //! Playlist files: M3U / M3U8, PLS and XSPF.
 
 use crate::playlist::{is_url, Entry};
-use crate::text::{decode_lossy, path_to_file_url, file_url_to_path, xml_escape, xml_unescape};
+use crate::text::{decode_lossy, file_url_to_path, path_to_file_url, xml_escape, xml_unescape};
 use std::io;
 use std::path::{Path, PathBuf};
 

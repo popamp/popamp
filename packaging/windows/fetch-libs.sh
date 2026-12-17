@@ -4,8 +4,9 @@
 # official build), the GeneralUser GS SoundFont for MIDI, and their
 # licenses under <dir>/licenses. Linux takes these from the system.
 # Usage: packaging/windows/fetch-libs.sh <dir>
-# Needs: Git Bash on Windows, curl, unzip, sha256sum and vcpkg
-# (VCPKG_INSTALLATION_ROOT, as GitHub's Windows runners set it).
+# Needs: Git Bash on Windows, curl, sha256sum and vcpkg
+# (VCPKG_INSTALLATION_ROOT, as GitHub's Windows runners set it). Zips open
+# with Windows' own tar: Git Bash on the runners no longer has unzip.
 set -eu
 
 dir=${1:?usage: fetch-libs.sh <dir>}
@@ -29,7 +30,8 @@ fetch() { # <url> <sha256> <file>
 
 fetch "https://lib.openmpt.org/files/libopenmpt/dev/libopenmpt-$openmpt_version+release.dev.windows.vs2022.zip" \
     "$openmpt_sha256" "$tmp/openmpt.zip"
-unzip -q "$tmp/openmpt.zip" -d "$tmp/openmpt"
+mkdir -p "$tmp/openmpt"
+"$SYSTEMROOT/System32/tar.exe" -xf "$tmp/openmpt.zip" -C "$tmp/openmpt"
 cp "$tmp/openmpt/bin/amd64/"*.dll "$dir/"
 mkdir -p "$dir/licenses/libopenmpt"
 cp "$tmp/openmpt/LICENSE.txt" "$tmp/openmpt/Licenses/"* "$dir/licenses/libopenmpt/"
