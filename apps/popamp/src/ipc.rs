@@ -49,22 +49,41 @@ mod transport {
         Ok(s)
     }
 
-    /// Binds the socket (replacing a stale one); yields each client.
-    pub fn listen(path: &Path) -> std::io::Result<impl Iterator<Item = UnixStream> + Send + 'static> {
+    /// The place of the one instance: a lock on a file beside the socket,
+    /// held for the process's life, and the socket, bound at once so that
+    /// clients wait in its queue while the player starts.
+    pub struct Claim {
+        _lock: std::fs::File,
+        listener: UnixListener,
+    }
+
+    /// Takes the place, or `None` when another process holds it.
+    pub fn claim(path: &Path) -> std::io::Result<Option<Claim>> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        if path.exists() {
-            // Only reached when nothing answered on it: stale.
-            let _ = std::fs::remove_file(path);
+        let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path.with_extension("lock"))?;
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
+            Err(std::fs::TryLockError::Error(e)) => return Err(e),
         }
+        // Whoever bound a socket there is gone: the lock was free.
+        let _ = std::fs::remove_file(path);
         let listener = UnixListener::bind(path)?;
-        Ok(std::iter::from_fn(move || loop {
+        Ok(Some(Claim { _lock: lock, listener }))
+    }
+
+    /// Yields each client of the claimed socket.
+    pub fn listen(claim: Claim) -> impl Iterator<Item = UnixStream> + Send + 'static {
+        let Claim { _lock, listener } = claim;
+        std::iter::from_fn(move || loop {
+            let _held = &_lock;
             if let Ok((s, _)) = listener.accept() {
                 let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
                 return Some(s);
             }
-        }))
+        })
     }
 
     /// Nothing to wait for: the reply stays readable after a close.
@@ -77,7 +96,7 @@ mod transport {
     use std::fs::File;
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::io::{AsRawHandle, FromRawHandle};
-    use windows_sys::Win32::Foundation::{ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
     use windows_sys::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
@@ -122,11 +141,28 @@ mod transport {
         }
     }
 
-    /// Takes the pipe's name; yields each client.
-    pub fn listen(path: &Path) -> std::io::Result<impl Iterator<Item = File> + Send + 'static> {
+    /// The place of the one instance: the pipe's first end, made at once
+    /// so that clients wait on it while the player starts.
+    pub struct Claim {
+        name: Vec<u16>,
+        first: File,
+    }
+
+    /// Takes the pipe's name, or `None` when another process has it.
+    pub fn claim(path: &Path) -> std::io::Result<Option<Claim>> {
         let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-        let mut next = Some(create(&name, true)?);
-        Ok(std::iter::from_fn(move || loop {
+        match create(&name, true) {
+            Ok(first) => Ok(Some(Claim { name, first })),
+            Err(e) if e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Yields each client of the claimed pipe.
+    pub fn listen(claim: Claim) -> impl Iterator<Item = File> + Send + 'static {
+        let Claim { name, first } = claim;
+        let mut next = Some(first);
+        std::iter::from_fn(move || loop {
             let pipe = match next.take().map_or_else(|| create(&name, false), Ok) {
                 Ok(p) => p,
                 Err(e) => {
@@ -140,7 +176,7 @@ mod transport {
             if ok || std::io::Error::last_os_error().raw_os_error() == Some(ERROR_PIPE_CONNECTED as i32) {
                 return Some(pipe);
             }
-        }))
+        })
     }
 
     /// Waits until the client has read the reply: closing the server's end
@@ -219,8 +255,17 @@ pub fn decode(line: &str) -> Option<Remote> {
     })
 }
 
-/// Sends commands to a running instance. Returns its reply, or `Err` if
-/// none is running.
+pub use transport::Claim;
+
+/// Takes the place of the one instance at `path`, or `None` when another
+/// process has it (running, or still starting).
+pub fn claim(path: &Path) -> std::io::Result<Option<Claim>> {
+    transport::claim(path)
+}
+
+/// Sends commands to the instance. Returns its reply, or `Err` if none
+/// took them. Commands sent are delivered, even when the reply is late:
+/// they are not to be sent again.
 pub fn send(path: &Path, remotes: &[Remote]) -> std::io::Result<String> {
     let s = transport::connect(path)?;
     let mut msg = String::new();
@@ -231,7 +276,9 @@ pub fn send(path: &Path, remotes: &[Remote]) -> std::io::Result<String> {
     msg.push('\n');
     (&s).write_all(msg.as_bytes())?;
     let mut reply = String::new();
-    BufReader::new(&s).read_line(&mut reply)?;
+    if let Err(e) = BufReader::new(&s).read_line(&mut reply) {
+        log::debug!("no reply from the instance: {e}");
+    }
     Ok(reply.trim_end().to_string())
 }
 
@@ -241,9 +288,9 @@ pub struct Request {
     pub reply: crossbeam_channel::Sender<String>,
 }
 
-/// Listens on `path` and serves on a thread.
-pub fn serve(path: PathBuf, deliver: impl Fn(Request) + Send + 'static) -> std::io::Result<()> {
-    let clients = transport::listen(&path)?;
+/// Serves the claimed place's clients on a thread.
+pub fn serve(claim: Claim, deliver: impl Fn(Request) + Send + 'static) -> std::io::Result<()> {
+    let clients = transport::listen(claim);
     std::thread::Builder::new().name("popamp-ipc".into()).spawn(move || {
         for client in clients {
             answer(&client, &deliver);
@@ -321,10 +368,39 @@ mod tests {
         assert_eq!(decode(&encode(&Remote::Open(vec!["line\nbreak".into()]))), Some(Remote::Open(vec!["line\nbreak".into()])));
     }
 
+    /// Only one process can be the instance; the place frees with it (#104).
+    #[test]
+    fn one_claim_at_a_time() {
+        let path = socket_path(&format!("test-claim-{}", std::process::id()));
+        let first = claim(&path).unwrap();
+        assert!(first.is_some());
+        assert!(claim(&path).unwrap().is_none(), "taken while the first holds it");
+        drop(first);
+        assert!(claim(&path).unwrap().is_some(), "free again once it is gone");
+    }
+
+    /// A client that comes while the instance is still starting is served
+    /// once it serves (#101: many files opened at once).
+    #[test]
+    fn a_client_waits_for_a_starting_instance() {
+        let path = socket_path(&format!("test-early-{}", std::process::id()));
+        let place = claim(&path).unwrap().unwrap();
+        let client = {
+            let path = path.clone();
+            std::thread::spawn(move || send(&path, &[Remote::Cmd(Command::Play)]))
+        };
+        std::thread::sleep(Duration::from_millis(300));
+        serve(place, |req| {
+            let _ = req.reply.send(format!("got {}", req.remotes.len()));
+        })
+        .unwrap();
+        assert_eq!(client.join().unwrap().unwrap(), "got 1");
+    }
+
     #[test]
     fn socket_round_trip() {
         let path = socket_path(&format!("test-{}", std::process::id()));
-        serve(path.clone(), |req| {
+        serve(claim(&path).unwrap().unwrap(), |req| {
             let _ = req.reply.send(format!("got {}", req.remotes.len()));
         })
         .unwrap();
