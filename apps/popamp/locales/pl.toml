@@ -305,6 +305,10 @@ aboutName = "O programie {name}"
   [menu.playlist]
   # Play item
   playItem = "Odtwórz pozycję"
+  # Queue item(s)
+  queueItems = "Do kolejki"
+  # Play next
+  playNext = "Odtwórz jako następny"
   # Remove item(s)
   removeItems = "Usuń pozycje"
   # Crop item(s)
@@ -649,6 +653,8 @@ folderIsThereAlready = "BIBLIOTEKA: TEN FOLDER JUŻ JEST"
 foldersAreThereAlready = "BIBLIOTEKA: TE FOLDERY JUŻ SĄ"
 # LIBRARY: {n} TRACK TO THE PLAYLIST | LIBRARY: {n} TRACKS TO THE PLAYLIST
 nTracksToPlaylist = ["BIBLIOTEKA: {n} UTWÓR NA PLAYLISTĘ", "BIBLIOTEKA: {n} UTWORY NA PLAYLISTĘ", "BIBLIOTEKA: {n} UTWORÓW NA PLAYLISTĘ"]
+# LIBRARY: {n} TRACK PLAYS NEXT | LIBRARY: {n} TRACKS PLAY NEXT
+nTracksPlayNext = ["BIBLIOTEKA: {n} UTWÓR ZAGRA JAKO NASTĘPNY", "BIBLIOTEKA: {n} UTWORY ZAGRAJĄ JAKO NASTĘPNE", "BIBLIOTEKA: {n} UTWORÓW ZAGRA JAKO NASTĘPNE"]
 # New smart playlist
 newSmartPlaylist = "Nowa inteligentna playlista"
 # A PLAYLIST IS CALLED {name} ALREADY
@@ -699,8 +705,10 @@ cannotOpenFolder = "BIBLIOTEKA: NIE MOŻNA OTWORZYĆ FOLDERU"
   resetColumns = "Przywróć kolumny"
   # Play
   play = "Odtwórz"
-  # Enqueue
-  enqueue = "Dodaj do kolejki"
+  # Add to playlist
+  enqueue = "Dodaj do playlisty"
+  # Play next
+  playNext = "Odtwórz jako następny"
   # Rate
   rate = "Oceń"
   # File info…

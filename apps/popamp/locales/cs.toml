@@ -305,6 +305,10 @@ aboutName = "O aplikaci {name}"
   [menu.playlist]
   # Play item
   playItem = "Přehrát položku"
+  # Queue item(s)
+  queueItems = "Do fronty"
+  # Play next
+  playNext = "Přehrát jako další"
   # Remove item(s)
   removeItems = "Odebrat položky"
   # Crop item(s)
@@ -649,6 +653,8 @@ folderIsThereAlready = "KNIHOVNA: SLOŽKA UŽ TAM JE"
 foldersAreThereAlready = "KNIHOVNA: SLOŽKY UŽ TAM JSOU"
 # LIBRARY: {n} TRACK TO THE PLAYLIST | LIBRARY: {n} TRACKS TO THE PLAYLIST
 nTracksToPlaylist = ["KNIHOVNA: {n} SKLADBA DO PLAYLISTU", "KNIHOVNA: {n} SKLADBY DO PLAYLISTU", "KNIHOVNA: {n} SKLADEB DO PLAYLISTU"]
+# LIBRARY: {n} TRACK PLAYS NEXT | LIBRARY: {n} TRACKS PLAY NEXT
+nTracksPlayNext = ["KNIHOVNA: {n} SKLADBA HRAJE JAKO DALŠÍ", "KNIHOVNA: {n} SKLADBY HRAJÍ JAKO DALŠÍ", "KNIHOVNA: {n} SKLADEB HRAJE JAKO DALŠÍ"]
 # New smart playlist
 newSmartPlaylist = "Nový chytrý playlist"
 # A PLAYLIST IS CALLED {name} ALREADY
@@ -699,8 +705,10 @@ cannotOpenFolder = "KNIHOVNA: SLOŽKU NELZE OTEVŘÍT"
   resetColumns = "Obnovit sloupce"
   # Play
   play = "Přehrát"
-  # Enqueue
-  enqueue = "Zařadit do fronty"
+  # Add to playlist
+  enqueue = "Přidat do playlistu"
+  # Play next
+  playNext = "Přehrát jako další"
   # Rate
   rate = "Ohodnotit"
   # File info…

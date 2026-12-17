@@ -305,6 +305,10 @@ aboutName = "Over {name}"
   [menu.playlist]
   # Play item
   playItem = "Item afspelen"
+  # Queue item(s)
+  queueItems = "In wachtrij"
+  # Play next
+  playNext = "Hierna afspelen"
   # Remove item(s)
   removeItems = "Items verwijderen"
   # Crop item(s)
@@ -649,6 +653,8 @@ folderIsThereAlready = "BIBLIOTHEEK: DE MAP IS ER AL"
 foldersAreThereAlready = "BIBLIOTHEEK: DE MAPPEN ZIJN ER AL"
 # LIBRARY: {n} TRACK TO THE PLAYLIST | LIBRARY: {n} TRACKS TO THE PLAYLIST
 nTracksToPlaylist = ["BIBLIOTHEEK: {n} NUMMER NAAR DE AFSPEELLIJST", "BIBLIOTHEEK: {n} NUMMERS NAAR DE AFSPEELLIJST"]
+# LIBRARY: {n} TRACK PLAYS NEXT | LIBRARY: {n} TRACKS PLAY NEXT
+nTracksPlayNext = ["BIBLIOTHEEK: {n} NUMMER SPEELT HIERNA", "BIBLIOTHEEK: {n} NUMMERS SPELEN HIERNA"]
 # New smart playlist
 newSmartPlaylist = "Nieuwe slimme afspeellijst"
 # A PLAYLIST IS CALLED {name} ALREADY
@@ -699,8 +705,10 @@ cannotOpenFolder = "BIBLIOTHEEK: KAN DE MAP NIET OPENEN"
   resetColumns = "Kolommen herstellen"
   # Play
   play = "Afspelen"
-  # Enqueue
-  enqueue = "In de wachtrij"
+  # Add to playlist
+  enqueue = "Aan afspeellijst toevoegen"
+  # Play next
+  playNext = "Hierna afspelen"
   # Rate
   rate = "Waarderen"
   # File info…

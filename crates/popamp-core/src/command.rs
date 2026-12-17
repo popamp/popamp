@@ -169,6 +169,9 @@ commands! {
     PlRate3 = 50085,
     PlRate4 = 50086,
     PlRate5 = 50087,
+    PlQueueToggle = 50088,
+    PlPlayNext = 50089,
+    LibraryPlayNext = 50090,
 }
 
 #[cfg(test)]

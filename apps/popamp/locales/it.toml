@@ -305,6 +305,10 @@ aboutName = "Informazioni su {name}"
   [menu.playlist]
   # Play item
   playItem = "Riproduci elemento"
+  # Queue item(s)
+  queueItems = "Metti in coda"
+  # Play next
+  playNext = "Riproduci dopo"
   # Remove item(s)
   removeItems = "Rimuovi elementi"
   # Crop item(s)
@@ -649,6 +653,8 @@ folderIsThereAlready = "LIBRERIA: LA CARTELLA C’È GIÀ"
 foldersAreThereAlready = "LIBRERIA: LE CARTELLE CI SONO GIÀ"
 # LIBRARY: {n} TRACK TO THE PLAYLIST | LIBRARY: {n} TRACKS TO THE PLAYLIST
 nTracksToPlaylist = ["LIBRERIA: {n} BRANO NELLA PLAYLIST", "LIBRERIA: {n} BRANI NELLA PLAYLIST"]
+# LIBRARY: {n} TRACK PLAYS NEXT | LIBRARY: {n} TRACKS PLAY NEXT
+nTracksPlayNext = ["LIBRERIA: {n} BRANO SUONERÀ DOPO", "LIBRERIA: {n} BRANI SUONERANNO DOPO"]
 # New smart playlist
 newSmartPlaylist = "Nuova playlist intelligente"
 # A PLAYLIST IS CALLED {name} ALREADY
@@ -699,8 +705,10 @@ cannotOpenFolder = "LIBRERIA: IMPOSSIBILE APRIRE LA CARTELLA"
   resetColumns = "Ripristina colonne"
   # Play
   play = "Riproduci"
-  # Enqueue
-  enqueue = "Accoda"
+  # Add to playlist
+  enqueue = "Aggiungi alla playlist"
+  # Play next
+  playNext = "Riproduci dopo"
   # Rate
   rate = "Vota"
   # File info…

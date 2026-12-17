@@ -305,6 +305,10 @@ aboutName = "{name} 정보"
   [menu.playlist]
   # Play item
   playItem = "재생"
+  # Queue item(s)
+  queueItems = "대기열에 추가"
+  # Play next
+  playNext = "다음에 재생"
   # Remove item(s)
   removeItems = "선택 항목 빼기"
   # Crop item(s)
@@ -649,6 +653,8 @@ folderIsThereAlready = "라이브러리: 이미 있는 폴더입니다"
 foldersAreThereAlready = "라이브러리: 이미 있는 폴더입니다"
 # LIBRARY: {n} TRACK TO THE PLAYLIST | LIBRARY: {n} TRACKS TO THE PLAYLIST
 nTracksToPlaylist = ["라이브러리: {n}곡을 재생목록에 추가"]
+# LIBRARY: {n} TRACK PLAYS NEXT | LIBRARY: {n} TRACKS PLAY NEXT
+nTracksPlayNext = ["라이브러리: {n}곡을 다음에 재생"]
 # New smart playlist
 newSmartPlaylist = "새 스마트 재생목록"
 # A PLAYLIST IS CALLED {name} ALREADY
@@ -699,8 +705,10 @@ cannotOpenFolder = "라이브러리: 폴더를 열 수 없음"
   resetColumns = "열 초기화"
   # Play
   play = "재생"
-  # Enqueue
-  enqueue = "대기열에 추가"
+  # Add to playlist
+  enqueue = "재생목록에 추가"
+  # Play next
+  playNext = "다음에 재생"
   # Rate
   rate = "평점"
   # File info…

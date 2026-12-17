@@ -163,6 +163,8 @@ aboutName = "About {name}"
 
   [menu.playlist]
   playItem = "Play item"
+  queueItems = "Queue item(s)"
+  playNext = "Play next"
   removeItems = "Remove item(s)"
   cropItems = "Crop item(s)"
   viewFileInfo = "View file info…"
@@ -343,6 +345,7 @@ coverWrittenSomeFailed = ["LIBRARY: COVER WRITTEN TO {n} FILE, {failed} FAILED",
 folderIsThereAlready = "LIBRARY: THE FOLDER IS THERE ALREADY"
 foldersAreThereAlready = "LIBRARY: THE FOLDERS ARE THERE ALREADY"
 nTracksToPlaylist = ["LIBRARY: {n} TRACK TO THE PLAYLIST", "LIBRARY: {n} TRACKS TO THE PLAYLIST"]
+nTracksPlayNext = ["LIBRARY: {n} TRACK PLAYS NEXT", "LIBRARY: {n} TRACKS PLAY NEXT"]
 newSmartPlaylist = "New smart playlist"
 playlistNameTaken = "A PLAYLIST IS CALLED {name} ALREADY"
 cannotOpenFolder = "LIBRARY: CANNOT OPEN THE FOLDER"
@@ -370,7 +373,8 @@ cannotOpenFolder = "LIBRARY: CANNOT OPEN THE FOLDER"
   [library.menu]
   resetColumns = "Reset columns"
   play = "Play"
-  enqueue = "Enqueue"
+  enqueue = "Add to playlist"
+  playNext = "Play next"
   rate = "Rate"
   fileInfo = "File info…"
   openFolder = "Open folder"
