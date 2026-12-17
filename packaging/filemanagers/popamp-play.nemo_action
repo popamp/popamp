@@ -1,0 +1,20 @@
+# Nemo's menu for audio files, playlists and folders (#102).
+[Nemo Action]
+Name=Play in Popamp
+Name[ru]=Играть в Popamp
+Name[ko]=Popamp에서 재생
+Name[zh_CN]=在 Popamp 中播放
+Name[cs]=Přehrát v Popamp
+Name[de]=In Popamp abspielen
+Name[el]=Αναπαραγωγή στο Popamp
+Name[es]=Reproducir en Popamp
+Name[fr]=Lire dans Popamp
+Name[it]=Riproduci in Popamp
+Name[nl]=Afspelen in Popamp
+Name[pl]=Odtwórz w Popamp
+Name[pt_BR]=Reproduzir no Popamp
+Name[uk]=Грати в Popamp
+Icon-Name=popamp
+Exec=popamp %F
+Selection=notnone
+Mimetypes=audio/mpeg;audio/mp3;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/vorbis;audio/x-opus+ogg;audio/opus;audio/mp4;audio/x-m4a;audio/aac;audio/wav;audio/x-wav;audio/x-aiff;audio/x-matroska;audio/midi;audio/x-midi;audio/x-mod;audio/x-xm;audio/x-s3m;audio/x-it;audio/x-stm;audio/x-mpegurl;audio/mpegurl;application/vnd.apple.mpegurl;audio/x-scpls;application/xspf+xml;application/x-cue;inode/directory;

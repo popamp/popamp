@@ -1,0 +1,24 @@
+# Caja's (with caja-actions) and PCManFM's menu for audio files,
+# playlists and folders (#102).
+[Desktop Entry]
+Type=Action
+Name=Add to Popamp playlist
+Name[ru]=Добавить в плейлист Popamp
+Name[ko]=Popamp 재생 목록에 추가
+Name[zh_CN]=添加到 Popamp 播放列表
+Name[cs]=Přidat do playlistu Popamp
+Name[de]=Zur Popamp-Wiedergabeliste hinzufügen
+Name[el]=Προσθήκη στη λίστα αναπαραγωγής του Popamp
+Name[es]=Añadir a la lista de Popamp
+Name[fr]=Ajouter à la liste de lecture Popamp
+Name[it]=Aggiungi alla playlist di Popamp
+Name[nl]=Toevoegen aan Popamp-afspeellijst
+Name[pl]=Dodaj do playlisty Popamp
+Name[pt_BR]=Adicionar à playlist do Popamp
+Name[uk]=Додати до плейлиста Popamp
+Icon=popamp
+Profiles=files;
+
+[X-Action-Profile files]
+MimeTypes=audio/mpeg;audio/mp3;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/vorbis;audio/x-opus+ogg;audio/opus;audio/mp4;audio/x-m4a;audio/aac;audio/wav;audio/x-wav;audio/x-aiff;audio/x-matroska;audio/midi;audio/x-midi;audio/x-mod;audio/x-xm;audio/x-s3m;audio/x-it;audio/x-stm;audio/x-mpegurl;audio/mpegurl;application/vnd.apple.mpegurl;audio/x-scpls;application/xspf+xml;application/x-cue;inode/directory;
+Exec=popamp /ADD %F
