@@ -14,11 +14,13 @@
 | Tags and cover / album art | `Alt+3` (File info) / `Alt+A` |
 | Larger size (2x unless another size is chosen under Size) / shade | `Ctrl+D` / `Ctrl+W` (or double-click the title bar) |
 | Media library | `Alt+L`, or the main menu |
+| Play queue (playlist window) | `Q` queues the selection or takes it off, `Shift+Q` plays it next |
 
 In the media library window, typing searches (`Esc` clears it), `Tab` /
 `Shift+Tab` go between the artists, the albums and the tracks, the arrows,
 `PgUp`/`PgDn` and `Home`/`End` move in that list (`Shift` takes a range of
-tracks), `Enter` plays and `Shift+Enter` adds to the playlist, `Ctrl+A`
+tracks), `Enter` plays and `Shift+Enter` adds to the playlist (the track menu's
+Play next adds and queues them), `Ctrl+A`
 selects all the tracks. A double click on a track, an artist or an album
 plays it.
 

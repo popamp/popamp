@@ -305,6 +305,10 @@ aboutName = "Про {name}"
   [menu.playlist]
   # Play item
   playItem = "Відтворити"
+  # Queue item(s)
+  queueItems = "У чергу"
+  # Play next
+  playNext = "Грати наступним"
   # Remove item(s)
   removeItems = "Вилучити записи"
   # Crop item(s)
@@ -649,6 +653,8 @@ folderIsThereAlready = "МЕДІАТЕКА: ЦЯ ТЕКА ВЖЕ Є"
 foldersAreThereAlready = "МЕДІАТЕКА: ЦІ ТЕКИ ВЖЕ Є"
 # LIBRARY: {n} TRACK TO THE PLAYLIST | LIBRARY: {n} TRACKS TO THE PLAYLIST
 nTracksToPlaylist = ["МЕДІАТЕКА: {n} ТРЕК У ПЛЕЙЛИСТ", "МЕДІАТЕКА: {n} ТРЕКИ У ПЛЕЙЛИСТ", "МЕДІАТЕКА: {n} ТРЕКІВ У ПЛЕЙЛИСТ"]
+# LIBRARY: {n} TRACK PLAYS NEXT | LIBRARY: {n} TRACKS PLAY NEXT
+nTracksPlayNext = ["МЕДІАТЕКА: {n} ТРЕК ГРАЄ НАСТУПНИМ", "МЕДІАТЕКА: {n} ТРЕКИ ГРАЮТЬ НАСТУПНИМИ", "МЕДІАТЕКА: {n} ТРЕКІВ ГРАЮТЬ НАСТУПНИМИ"]
 # New smart playlist
 newSmartPlaylist = "Новий розумний плейлист"
 # A PLAYLIST IS CALLED {name} ALREADY
@@ -699,8 +705,10 @@ cannotOpenFolder = "МЕДІАТЕКА: НЕ ВДАЛОСЯ ВІДКРИТИ Т�
   resetColumns = "Скинути стовпці"
   # Play
   play = "Відтворити"
-  # Enqueue
-  enqueue = "У чергу"
+  # Add to playlist
+  enqueue = "Додати до плейлиста"
+  # Play next
+  playNext = "Грати наступним"
   # Rate
   rate = "Оцінити"
   # File info…

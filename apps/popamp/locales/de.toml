@@ -305,6 +305,10 @@ aboutName = "Über {name}"
   [menu.playlist]
   # Play item
   playItem = "Eintrag abspielen"
+  # Queue item(s)
+  queueItems = "Einreihen"
+  # Play next
+  playNext = "Als Nächstes spielen"
   # Remove item(s)
   removeItems = "Einträge entfernen"
   # Crop item(s)
@@ -649,6 +653,8 @@ folderIsThereAlready = "BIBLIOTHEK: DER ORDNER IST SCHON DA"
 foldersAreThereAlready = "BIBLIOTHEK: DIE ORDNER SIND SCHON DA"
 # LIBRARY: {n} TRACK TO THE PLAYLIST | LIBRARY: {n} TRACKS TO THE PLAYLIST
 nTracksToPlaylist = ["BIBLIOTHEK: {n} TITEL IN DIE WIEDERGABELISTE", "BIBLIOTHEK: {n} TITEL IN DIE WIEDERGABELISTE"]
+# LIBRARY: {n} TRACK PLAYS NEXT | LIBRARY: {n} TRACKS PLAY NEXT
+nTracksPlayNext = ["BIBLIOTHEK: {n} TITEL ALS NÄCHSTES", "BIBLIOTHEK: {n} TITEL ALS NÄCHSTES"]
 # New smart playlist
 newSmartPlaylist = "Neue intelligente Liste"
 # A PLAYLIST IS CALLED {name} ALREADY
@@ -699,8 +705,10 @@ cannotOpenFolder = "MEDIATHEK: ORDNER KANN NICHT GEÖFFNET WERDEN"
   resetColumns = "Spalten zurücksetzen"
   # Play
   play = "Abspielen"
-  # Enqueue
-  enqueue = "Einreihen"
+  # Add to playlist
+  enqueue = "Zur Wiedergabeliste hinzufügen"
+  # Play next
+  playNext = "Als Nächstes spielen"
   # Rate
   rate = "Bewerten"
   # File info…

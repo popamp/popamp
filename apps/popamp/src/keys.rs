@@ -158,6 +158,8 @@ fn any_window_key(w: WinSlot, code: KeyCode, Mods { ctrl, alt, shift }: Mods) ->
         K::ArrowLeft if ctrl && shift => C::ArrangeTopLeft,
         K::ArrowRight if ctrl && shift => C::ArrangeTopRight,
         _ if ctrl || alt => return None,
+        K::KeyQ if shift && w == WinSlot::Playlist => C::PlPlayNext,
+        K::KeyQ if w == WinSlot::Playlist => C::PlQueueToggle,
         K::KeyZ | K::Numpad4 => C::Previous,
         K::KeyX | K::Numpad5 => C::Play,
         K::KeyC => C::Pause,
@@ -188,6 +190,7 @@ mod tests {
     use KeyCode as K;
 
     const NONE: Mods = Mods { ctrl: false, alt: false, shift: false };
+    const SHIFT: Mods = Mods { ctrl: false, alt: false, shift: true };
     const CTRL: Mods = Mods { ctrl: true, alt: false, shift: false };
     const ALT: Mods = Mods { ctrl: false, alt: true, shift: false };
     const CTRL_ALT: Mods = Mods { ctrl: true, alt: true, shift: false };
@@ -205,6 +208,13 @@ mod tests {
         assert_eq!(player_key(WinSlot::own(0), K::KeyX, NONE), Some(Key::Run(Command::Play)), "a skin's own window too");
         assert_eq!(player_key(WinSlot::Main, K::KeyF, ALT), Some(Key::MainMenu));
         assert_eq!(player_key(WinSlot::Main, K::KeyX, CTRL), None, "Ctrl with a plain key is nothing");
+    }
+
+    #[test]
+    fn q_in_the_playlist_queues_and_shift_q_plays_next() {
+        assert_eq!(player_key(WinSlot::Playlist, K::KeyQ, NONE), Some(Key::Run(Command::PlQueueToggle)));
+        assert_eq!(player_key(WinSlot::Playlist, K::KeyQ, SHIFT), Some(Key::Run(Command::PlPlayNext)));
+        assert_eq!(player_key(WinSlot::Main, K::KeyQ, NONE), None, "only the playlist has a selection to queue");
     }
 
     #[test]

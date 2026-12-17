@@ -305,6 +305,10 @@ aboutName = "À propos de {name}"
   [menu.playlist]
   # Play item
   playItem = "Lire l’élément"
+  # Queue item(s)
+  queueItems = "Mettre en file d’attente"
+  # Play next
+  playNext = "Lire ensuite"
   # Remove item(s)
   removeItems = "Retirer les éléments"
   # Crop item(s)
@@ -649,6 +653,8 @@ folderIsThereAlready = "MÉDIATHÈQUE : LE DOSSIER Y EST DÉJÀ"
 foldersAreThereAlready = "MÉDIATHÈQUE : LES DOSSIERS Y SONT DÉJÀ"
 # LIBRARY: {n} TRACK TO THE PLAYLIST | LIBRARY: {n} TRACKS TO THE PLAYLIST
 nTracksToPlaylist = ["MÉDIATHÈQUE : {n} MORCEAU DANS LA LISTE", "MÉDIATHÈQUE : {n} MORCEAUX DANS LA LISTE"]
+# LIBRARY: {n} TRACK PLAYS NEXT | LIBRARY: {n} TRACKS PLAY NEXT
+nTracksPlayNext = ["MÉDIATHÈQUE : {n} MORCEAU JOUÉ ENSUITE", "MÉDIATHÈQUE : {n} MORCEAUX JOUÉS ENSUITE"]
 # New smart playlist
 newSmartPlaylist = "Nouvelle liste intelligente"
 # A PLAYLIST IS CALLED {name} ALREADY
@@ -699,8 +705,10 @@ cannotOpenFolder = "MÉDIATHÈQUE : IMPOSSIBLE D’OUVRIR LE DOSSIER"
   resetColumns = "Rétablir les colonnes"
   # Play
   play = "Lire"
-  # Enqueue
-  enqueue = "Mettre en file"
+  # Add to playlist
+  enqueue = "Ajouter à la liste"
+  # Play next
+  playNext = "Lire ensuite"
   # Rate
   rate = "Noter"
   # File info…

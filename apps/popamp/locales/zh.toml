@@ -305,6 +305,10 @@ aboutName = "关于 {name}"
   [menu.playlist]
   # Play item
   playItem = "播放"
+  # Queue item(s)
+  queueItems = "加入队列"
+  # Play next
+  playNext = "下一首播放"
   # Remove item(s)
   removeItems = "移除所选"
   # Crop item(s)
@@ -649,6 +653,8 @@ folderIsThereAlready = "媒体库：该文件夹已存在"
 foldersAreThereAlready = "媒体库：这些文件夹已存在"
 # LIBRARY: {n} TRACK TO THE PLAYLIST | LIBRARY: {n} TRACKS TO THE PLAYLIST
 nTracksToPlaylist = ["媒体库：{n} 首已加入播放列表"]
+# LIBRARY: {n} TRACK PLAYS NEXT | LIBRARY: {n} TRACKS PLAY NEXT
+nTracksPlayNext = ["媒体库：{n} 首将接着播放"]
 # New smart playlist
 newSmartPlaylist = "新建智能播放列表"
 # A PLAYLIST IS CALLED {name} ALREADY
@@ -699,8 +705,10 @@ cannotOpenFolder = "媒体库：无法打开文件夹"
   resetColumns = "重置列"
   # Play
   play = "播放"
-  # Enqueue
-  enqueue = "加入队列"
+  # Add to playlist
+  enqueue = "添加到播放列表"
+  # Play next
+  playNext = "下一首播放"
   # Rate
   rate = "评分"
   # File info…

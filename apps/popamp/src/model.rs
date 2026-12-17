@@ -88,6 +88,8 @@ pub enum AddMode {
     ReplaceAndPlay,
     Append,
     Insert(usize),
+    /// Append, and play them next: they go to the front of the queue.
+    PlayNext,
 }
 
 /// Things only the windowing layer can do.
@@ -136,6 +138,10 @@ pub struct Model {
     pub lib_queue: Playlist,
     /// Which of the two the player plays from.
     pub source: Source,
+    /// The play queue: ids of playlist entries that play next, first one
+    /// first, whichever list plays; the playlist then goes on after the
+    /// last of them. An id gone from the playlist is passed over.
+    pub queue: Vec<u64>,
     pub engine: Engine,
     pub format: Arc<Format>,
     pub skin: Skin,
@@ -332,6 +338,7 @@ impl Model {
             config,
             playlist: Playlist::new(),
             lib_queue: Playlist::new(),
+            queue: Vec::new(),
             source: Source::Playlist,
             engine,
             format,
@@ -508,6 +515,11 @@ impl Model {
                 self.playlist.extend(entries);
             }
             AddMode::Append => self.playlist.extend(entries),
+            AddMode::PlayNext => {
+                let ids: Vec<u64> = entries.iter().map(|e| e.id).collect();
+                self.playlist.extend(entries);
+                self.queue_first(&ids);
+            }
             AddMode::Insert(at) => self.playlist.insert(at, entries),
         }
         self.pl_dirty += 1;
@@ -637,6 +649,7 @@ impl Model {
         let Some(e) = self.list(source).entry(idx) else { return };
         let (id, loc) = (e.id, e.location.clone());
         self.source = source;
+        self.queue.retain(|&q| q != id);
         let list = self.list_mut(source);
         list.set_current(Some(idx));
         list.cursor = idx;
@@ -656,11 +669,13 @@ impl Model {
         if self.state() == PlayState::Stopped {
             return;
         }
-        let next = if adv && !self.stop_after_current {
+        let next = if !adv || self.stop_after_current {
+            None
+        } else if let Some(i) = self.queued() {
+            self.playlist.entry(i).map(|e| (e.id, e.location.clone()))
+        } else {
             let list = self.list_mut(self.source);
             list.next_index(shuffle, repeat).and_then(|i| list.entry(i)).map(|e| (e.id, e.location.clone()))
-        } else {
-            None
         };
         self.engine.send(EngineCmd::SetNext(next));
     }
@@ -690,6 +705,9 @@ impl Model {
     pub fn next(&mut self) {
         let s = self.settings();
         let (shuffle, repeat) = (s.shuffle, s.repeat);
+        if let Some(i) = self.queued() {
+            return self.go_to_in(Source::Playlist, i);
+        }
         // Manual "next" always wraps, like the original.
         if let Some(i) = self.list_mut(self.source).next_index(shuffle, true).or(if repeat { Some(0) } else { None }) {
             self.go_to(i);
@@ -706,14 +724,76 @@ impl Model {
 
     /// Plays `i` if something is playing, otherwise just selects it.
     fn go_to(&mut self, i: usize) {
+        self.go_to_in(self.source, i);
+    }
+
+    /// Plays entry `i` of `source` if something is playing, otherwise just
+    /// selects it there.
+    fn go_to_in(&mut self, source: Source, i: usize) {
         if self.state() == PlayState::Stopped {
-            let list = self.list_mut(self.source);
+            self.source = source;
+            let list = self.list_mut(source);
             list.set_current(Some(i));
             list.cursor = i;
             self.pl_dirty += 1;
         } else {
-            self.play_in(self.source, i);
+            self.play_in(source, i);
         }
+    }
+
+    /// Queues the playlist entries `ids` at the end, or takes those
+    /// queued already off.
+    pub fn queue_toggle(&mut self, ids: &[u64]) {
+        for &id in ids {
+            match self.queue.iter().position(|&q| q == id) {
+                Some(at) => {
+                    self.queue.remove(at);
+                }
+                None => self.queue.push(id),
+            }
+        }
+        self.queue_changed();
+    }
+
+    /// Puts the playlist entries `ids` at the front of the queue, in order.
+    pub fn queue_first(&mut self, ids: &[u64]) {
+        self.queue.retain(|q| !ids.contains(q));
+        self.queue.splice(0..0, ids.iter().copied());
+        self.queue_changed();
+    }
+
+    /// Where entry `id` stands in the queue, 1 for the next to play.
+    pub fn queue_position(&self, id: u64) -> Option<usize> {
+        self.queue.iter().position(|&q| q == id).map(|at| at + 1)
+    }
+
+    /// What playlist row `i` shows before its time: its place in the
+    /// queue as "[2] ", or nothing.
+    pub fn queue_mark(&self, i: usize) -> String {
+        let place = self.playlist.entry(i).and_then(|e| self.queue_position(e.id));
+        place.map(|n| format!("[{n}] ")).unwrap_or_default()
+    }
+
+    /// The ids of the playlist's selected entries, top to bottom.
+    fn selected_ids(&self) -> Vec<u64> {
+        self.playlist.selected_indices().into_iter().filter_map(|i| self.playlist.entry(i)).map(|e| e.id).collect()
+    }
+
+    fn queue_changed(&mut self) {
+        self.pl_dirty += 1;
+        self.update_next();
+    }
+
+    /// The playlist index of the next queued track, passing over (and
+    /// dropping) those gone from the playlist.
+    fn queued(&mut self) -> Option<usize> {
+        while let Some(&id) = self.queue.first() {
+            if let Some(i) = self.playlist.index_of_id(id) {
+                return Some(i);
+            }
+            self.queue.remove(0);
+        }
+        None
     }
 
     pub fn seek_relative(&mut self, delta_ms: i64) {
@@ -755,6 +835,11 @@ impl Model {
         match ev {
             EngineEvent::Started { id, info, meta, stream } => self.track_started(id, info, meta, stream.and_then(|s| s.name)),
             EngineEvent::TrackChanged { id, info, meta } => {
+                // A queued track is in the playlist, whichever list played.
+                if self.list(self.source).index_of_id(id).is_none() && self.playlist.index_of_id(id).is_some() {
+                    self.source = Source::Playlist;
+                }
+                self.queue.retain(|&q| q != id);
                 let list = self.list_mut(self.source);
                 if let Some(i) = list.index_of_id(id) {
                     list.set_current(Some(i));
@@ -786,6 +871,10 @@ impl Model {
                 let len = self.list(source).len();
                 if self.settings().pladv && self.error_skips < len && len > 1 {
                     self.error_skips += 1;
+                    if let Some(n) = self.queued() {
+                        self.play_in(Source::Playlist, n);
+                        return;
+                    }
                     let list = self.list_mut(source);
                     if let Some(i) = list.index_of_id(id) {
                         list.set_current(Some(i));
@@ -1524,6 +1613,15 @@ impl Model {
             }
             C::LibraryPlay => self.library_play(),
             C::LibraryEnqueue => self.library_add(AddMode::Append),
+            C::LibraryPlayNext => self.library_add(AddMode::PlayNext),
+            C::PlQueueToggle => {
+                let ids = self.selected_ids();
+                self.queue_toggle(&ids);
+            }
+            C::PlPlayNext => {
+                let ids = self.selected_ids();
+                self.queue_first(&ids);
+            }
             C::LibraryAudition => self.library_audition(),
             C::LibraryAddFolder => self.request_dialog(DialogKind::LibraryFolder),
             C::ArrangeTopLeft | C::ArrangeTopRight => {
@@ -2138,6 +2236,8 @@ impl Model {
         use Command as C;
         vec![
             MenuItem::action(tr!("menu.playlist.playItem"), "Enter", MenuAction::PlaySelected),
+            MenuItem::cmd(tr!("menu.playlist.queueItems"), "Q", C::PlQueueToggle),
+            MenuItem::cmd(tr!("menu.playlist.playNext"), "Shift+Q", C::PlPlayNext),
             MenuItem::sep(),
             MenuItem::cmd(tr!("menu.playlist.removeItems"), "Del", C::PlRemoveSelected),
             MenuItem::cmd(tr!("menu.playlist.cropItems"), "Ctrl+Del", C::PlCropSelected),
@@ -2759,5 +2859,128 @@ mod tests {
         assert_eq!(m.start_dir(), Some(PathBuf::from("/music")), "beside a picked folder");
         m.add(vec!["http://radio/".into(), "/music/Album B/1.flac".into()], AddMode::Append);
         assert_eq!(m.start_dir(), Some(PathBuf::from("/music/Album B")), "with a picked file");
+    }
+
+    // --- the play queue (#108) ---------------------------------------------
+
+    /// What plays (or would play) now.
+    fn at(m: &Model) -> Option<&str> {
+        m.playing_entry().map(|e| e.location.as_str())
+    }
+
+    fn id_of(m: &Model, i: usize) -> u64 {
+        m.playlist.entry(i).unwrap().id
+    }
+
+    /// The engine says it plays, so Next plays rather than only picks.
+    fn sounding(m: &Model) {
+        let info = popamp_audio::StreamInfo {
+            sample_rate: 44_100,
+            channels: 2,
+            length_ms: Some(1000),
+            bitrate_kbps: None,
+            codec: "mp3".into(),
+            seekable: true,
+        };
+        m.engine.simulate(PlayState::Playing, 0, &info);
+    }
+
+    #[test]
+    fn queued_tracks_play_next_then_the_playlist_goes_on_after_the_last() {
+        let mut m = with_songs(5);
+        m.play_index(0);
+        sounding(&m);
+        let (four, two) = (id_of(&m, 3), id_of(&m, 1));
+        m.queue_toggle(&[four]);
+        m.queue_toggle(&[two]);
+        assert_eq!(m.queue_position(four), Some(1));
+        m.next();
+        assert_eq!(at(&m), Some("/music/4.mp3"));
+        m.next();
+        assert_eq!(at(&m), Some("/music/2.mp3"));
+        assert!(m.queue.is_empty(), "played tracks leave the queue");
+        m.next();
+        assert_eq!(at(&m), Some("/music/3.mp3"), "the playlist goes on after the last queued track");
+    }
+
+    #[test]
+    fn play_next_goes_before_the_queue_and_a_second_toggle_dequeues() {
+        let mut m = with_songs(4);
+        m.play_index(0);
+        sounding(&m);
+        let (two, three, four) = (id_of(&m, 1), id_of(&m, 2), id_of(&m, 3));
+        m.queue_toggle(&[four, two]);
+        m.queue_toggle(&[two]);
+        assert_eq!(m.queue_position(two), None, "toggled off");
+        m.queue_first(&[three]);
+        assert_eq!(m.queue, [three, four]);
+        m.next();
+        assert_eq!(at(&m), Some("/music/3.mp3"));
+    }
+
+    #[test]
+    fn after_the_library_the_queue_plays_then_the_playlist() {
+        let mut m = with_songs(2);
+        m.lib_queue.extend(["/lib/a.mp3", "/lib/b.mp3"].map(Entry::new));
+        m.play_in(Source::Library, 0);
+        sounding(&m);
+        let item = Item { location: "/lib/z.mp3".into(), title: None, length_ms: None };
+        m.on_expanded(vec![item], AddMode::PlayNext);
+        assert_eq!(m.playlist.len(), 3, "Play next adds to the playlist");
+        m.next();
+        assert_eq!((m.source, at(&m)), (Source::Playlist, Some("/lib/z.mp3")));
+        m.next();
+        assert_eq!((m.source, at(&m)), (Source::Playlist, Some("/music/1.mp3")), "the playlist, not the library");
+    }
+
+    #[test]
+    fn a_gapless_switch_into_a_queued_track_leaves_the_library() {
+        let mut m = with_songs(2);
+        m.lib_queue.extend(["/lib/a.mp3", "/lib/b.mp3"].map(Entry::new));
+        m.play_in(Source::Library, 0);
+        let two = id_of(&m, 1);
+        m.queue_toggle(&[two]);
+        let info = popamp_audio::StreamInfo {
+            sample_rate: 44_100,
+            channels: 2,
+            length_ms: Some(1000),
+            bitrate_kbps: None,
+            codec: "mp3".into(),
+            seekable: true,
+        };
+        m.on_engine(EngineEvent::TrackChanged { id: two, info, meta: TrackMeta::default() });
+        assert_eq!((m.source, at(&m)), (Source::Playlist, Some("/music/2.mp3")));
+        assert!(m.queue.is_empty());
+    }
+
+    #[test]
+    fn the_playlist_menu_queues_the_picked_items_and_the_rows_show_where() {
+        let mut m = with_songs(4);
+        let labels: Vec<String> = m.playlist_row_menu().into_iter().map(|i| i.label).collect();
+        assert!(labels.iter().any(|l| l == "Queue item(s)") && labels.iter().any(|l| l == "Play next"), "{labels:?}");
+        let (two, three, four) = (id_of(&m, 1), id_of(&m, 2), id_of(&m, 3));
+        m.playlist.select_only(3);
+        m.exec(Command::PlQueueToggle);
+        m.playlist.select_only(1);
+        m.playlist.select_range(1, 2);
+        m.exec(Command::PlPlayNext);
+        assert_eq!(m.queue, [two, three, four]);
+        assert_eq!(m.queue_mark(3), "[3] ");
+        m.playlist.select_only(3);
+        m.exec(Command::PlQueueToggle);
+        assert_eq!((m.queue.len(), m.queue_mark(3)), (2, String::new()), "Queue again takes it off");
+    }
+
+    #[test]
+    fn a_queued_track_taken_off_the_playlist_is_skipped() {
+        let mut m = with_songs(4);
+        m.play_index(0);
+        sounding(&m);
+        let (three, four) = (id_of(&m, 2), id_of(&m, 3));
+        m.queue_toggle(&[three, four]);
+        m.playlist.select_only(2);
+        m.exec(Command::PlRemoveSelected);
+        m.next();
+        assert_eq!(at(&m), Some("/music/4.mp3"));
     }
 }

@@ -2459,7 +2459,7 @@ impl Model {
         let n = picked.len();
         if n > 0 {
             self.add(picked, mode);
-            self.flash(trn!(n, "library.nTracksToPlaylist"));
+            self.flash(if mode == AddMode::PlayNext { trn!(n, "library.nTracksPlayNext") } else { trn!(n, "library.nTracksToPlaylist") });
         }
     }
 
@@ -2544,6 +2544,7 @@ impl Model {
         let mut items = vec![
             MenuItem::cmd(tr!("library.menu.play"), "Enter", Command::LibraryPlay),
             MenuItem::cmd(tr!("library.menu.enqueue"), "Shift+Enter", Command::LibraryEnqueue),
+            MenuItem::cmd(tr!("library.menu.playNext"), "", Command::LibraryPlayNext),
         ];
         if !self.library.selected_paths().is_empty() {
             items.extend([
@@ -3646,7 +3647,7 @@ mod tests {
         right_click(&mut m, first);
         let track = labels(&m);
         assert_eq!(m.library.selected_paths(), ["/music/1.mp3"], "the row under the mouse");
-        assert_eq!(track, ["Play", "Enqueue", "Rate", "File info…"]);
+        assert_eq!(track, ["Play", "Add to playlist", "Play next", "Rate", "File info…"]);
         right_click(&mut m, parts.views);
         let lists = labels(&m);
         assert!(lists.iter().all(|l| !track.contains(l)), "{lists:?}");
@@ -3948,7 +3949,7 @@ mod tests {
         let keys = |m: &Model| m.library_menu().into_iter().take(2).map(|i| (i.label, i.accel)).collect::<Vec<_>>();
         // As the menu shows the keys: ⇧Enter on a Mac.
         let shown = |k: &str| if cfg!(target_os = "macos") { crate::mac_keys::label(k) } else { k.to_string() };
-        assert_eq!(keys(&m), vec![("Play".to_string(), shown("Enter")), ("Enqueue".to_string(), shown("Shift+Enter"))]);
+        assert_eq!(keys(&m), vec![("Play".to_string(), shown("Enter")), ("Add to playlist".to_string(), shown("Shift+Enter"))]);
     }
 
     /// A model with the test library on screen and one file in its playlist.
@@ -4031,6 +4032,14 @@ mod tests {
         tap(&mut m, 1);
         m.exec(Command::LibraryEnqueue);
         assert_eq!(m.transient.as_ref().map(|t| t.0.as_str()), Some("LIBRARY: 1 TRACK TO THE PLAYLIST"));
+    }
+
+    #[test]
+    fn play_next_from_the_library_is_told() {
+        let mut m = library_model();
+        tap(&mut m, 1);
+        m.exec(Command::LibraryPlayNext);
+        assert_eq!(m.transient.as_ref().map(|t| t.0.as_str()), Some("LIBRARY: 1 TRACK PLAYS NEXT"));
     }
 
     #[test]

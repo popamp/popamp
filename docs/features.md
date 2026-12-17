@@ -16,7 +16,8 @@
   playlists* in Preferences, Media library), and typing searches every tag and the file path. A double click or Enter
   plays in the library, apart from the playlist; while it plays, a click
   on another track plays that one. A middle click, Shift+Enter or the
-  track menu's Enqueue adds to the playlist. Tracks
+  track menu's Add to playlist adds to the playlist; Play next adds and
+  queues them to play next. Tracks
   dragged onto the playlist go in where they are let go. The folders are
   read again in the background at start (and on Rescan folders, in the
   menu of the list on the left); only changed files are read anew, and
@@ -109,6 +110,10 @@
     title, performer and length, and seeking stays inside the track.
   - Sort, reverse, randomize, crop, remove dead entries.
   - Drag to reorder, jump to time.
+  - Play queue: `Q` queues the selected items (again takes them off),
+    `Shift+Q` puts them first; the row shows the place as `[1]`. Queued
+    tracks play next, also while the library plays, and the playlist then
+    goes on after the last of them.
   - Bookmarks for favourite files and streams (`Alt+I`, main menu).
   - Export as an HTML page (MISC > Misc options).
   - Advanced Title Formatting (`[%artist% - ]$if2(%title%,…)`).

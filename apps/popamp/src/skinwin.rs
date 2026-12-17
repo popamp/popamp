@@ -522,7 +522,7 @@ impl SkinWin {
                 b.fill(list.x, ry, list.w, row_h, colors.selected_bg);
             }
             let color = if Some(i) == current { colors.current } else { colors.normal };
-            let time = e.length_ms.map(format_duration_ms).unwrap_or_default();
+            let time = model.queue_mark(i) + &e.length_ms.map(format_duration_ms).unwrap_or_default();
             let tw = b.text_width(font, &time, px);
             let label = match (s.shownumsinpl, s.zeropadplnum) {
                 (true, true) => format!("{:0digits$}. {}", i + 1, e.display),

@@ -305,6 +305,10 @@ aboutName = "Σχετικά με το {name}"
   [menu.playlist]
   # Play item
   playItem = "Αναπαραγωγή στοιχείου"
+  # Queue item(s)
+  queueItems = "Στην ουρά"
+  # Play next
+  playNext = "Αναπαραγωγή μετά"
   # Remove item(s)
   removeItems = "Αφαίρεση στοιχείων"
   # Crop item(s)
@@ -649,6 +653,8 @@ folderIsThereAlready = "ΒΙΒΛΙΟΘΗΚΗ: Ο ΦΑΚΕΛΟΣ ΥΠΑΡΧΕΙ �
 foldersAreThereAlready = "ΒΙΒΛΙΟΘΗΚΗ: ΟΙ ΦΑΚΕΛΟΙ ΥΠΑΡΧΟΥΝ ΗΔΗ"
 # LIBRARY: {n} TRACK TO THE PLAYLIST | LIBRARY: {n} TRACKS TO THE PLAYLIST
 nTracksToPlaylist = ["ΒΙΒΛΙΟΘΗΚΗ: {n} ΚΟΜΜΑΤΙ ΣΤΗ ΛΙΣΤΑ", "ΒΙΒΛΙΟΘΗΚΗ: {n} ΚΟΜΜΑΤΙΑ ΣΤΗ ΛΙΣΤΑ"]
+# LIBRARY: {n} TRACK PLAYS NEXT | LIBRARY: {n} TRACKS PLAY NEXT
+nTracksPlayNext = ["ΒΙΒΛΙΟΘΗΚΗ: {n} ΚΟΜΜΑΤΙ ΠΑΙΖΕΙ ΜΕΤΑ", "ΒΙΒΛΙΟΘΗΚΗ: {n} ΚΟΜΜΑΤΙΑ ΠΑΙΖΟΥΝ ΜΕΤΑ"]
 # New smart playlist
 newSmartPlaylist = "Νέα έξυπνη λίστα"
 # A PLAYLIST IS CALLED {name} ALREADY
@@ -699,8 +705,10 @@ cannotOpenFolder = "ΒΙΒΛΙΟΘΗΚΗ: ΔΕΝ ΕΙΝΑΙ ΔΥΝΑΤΟ ΤΟ Α
   resetColumns = "Επαναφορά στηλών"
   # Play
   play = "Αναπαραγωγή"
-  # Enqueue
-  enqueue = "Στην ουρά"
+  # Add to playlist
+  enqueue = "Προσθήκη στη λίστα"
+  # Play next
+  playNext = "Αναπαραγωγή μετά"
   # Rate
   rate = "Βαθμολόγηση"
   # File info…
