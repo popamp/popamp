@@ -124,6 +124,12 @@
   - Winamp keyboard shortcuts and Winamp-style menus.
   - Command line with `/PLAY /NEXT /VOL=50 /COMMAND=40045 …` sent to the
     running instance.
+  - "Play in Popamp" and "Add to Popamp playlist" in the file manager's
+    menu for audio files, playlists and folders: Explorer (an installer
+    option, on by default; on Windows 11 under "Show more options"),
+    Dolphin, Nautilus (with `nautilus-python`), Nemo, Caja (with
+    `caja-actions`) and PCManFM, from the deb and rpm packages. Many
+    files picked at once go into one playlist.
   - Media keys and the desktop's player controls, with the track's cover:
     MPRIS2 on Linux (desktop widgets, `playerctl`), the media overlay on
     Windows.

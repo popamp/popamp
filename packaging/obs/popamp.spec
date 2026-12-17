@@ -117,5 +117,18 @@ test "$(target/release/popamp /VERSION)" = "%{name} %{version}"
 %{_datadir}/metainfo/popamp.metainfo.xml
 %{_datadir}/mime/packages/popamp-skin.xml
 %{_datadir}/icons/hicolor/*/apps/popamp.*
+# Folders of file managers that need not be installed.
+%dir %{_datadir}/kio
+%dir %{_datadir}/kio/servicemenus
+%dir %{_datadir}/nautilus-python
+%dir %{_datadir}/nautilus-python/extensions
+%dir %{_datadir}/nemo
+%dir %{_datadir}/nemo/actions
+%dir %{_datadir}/file-manager
+%dir %{_datadir}/file-manager/actions
+%{_datadir}/kio/servicemenus/popamp.desktop
+%{_datadir}/nautilus-python/extensions/popamp.py
+%{_datadir}/nemo/actions/popamp-*.nemo_action
+%{_datadir}/file-manager/actions/popamp-*.desktop
 
 %changelog
