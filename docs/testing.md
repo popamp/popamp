@@ -144,6 +144,7 @@ All playback checks ran at volume 0 through the real ALSA/PipeWire output.
 | Window icon | `xprop -name Popamp _NET_WM_ICON` | 64×64 icon set |
 | Session persistence | quit, inspect `popamp.ini` / `popamp.m3u8` | settings, positions and playlist saved |
 | Maximized library | VMs (2026-11-23): Windows 11 26300, Linux Mint 22.3 Cinnamon (X11), Pop!_OS 24.04 COSMIC (Wayland); the title's Maximize button and a double click on the title; File info from the track menu | Windows and Mint: it fills the screen above the taskbar or panel and comes back beside the main window; File info opens over it. COSMIC maximizes it itself between the top panel and the dock, the equalizer and playlist hide while it is in front. Under COSMIC its menus open away from the mouse. GNOME on X11 not tried. |
+| Opens from file managers (#101-#104, #108) | VMs without internet (2026-12-18), the deb of main 4d0b5a8: Ubuntu 26.04.1 (Nautilus 50.2 with python3-nautilus 4.1), Kubuntu 26.04.1 (Dolphin 25.12), Linux Mint 22.3 Cinnamon (Nemo 6.6); Windows 11 26300 with the exe. "Play in Popamp" on 6 picked files, "Add to Popamp playlist" on a folder of 30; 30 `popamp <file>` started at once; a `file://` URL with `%20`; `Q` on two playlist rows, then Next | Each file manager shows both items; Play gives the 6 in their order and plays, Add appends the 30 and playback goes on. The 30 starts leave one player with 30 tracks on all four systems (the order is the order they arrive). The URL opens the file. Next plays the queued rows in queue order (`[1]`, `[2]`), then goes on after the last. Not tried: see the list below. |
 
 **Not yet tested by hand:**
 - Mouse interaction: dragging, docking and snapping, sliders, pop-up menus,
@@ -163,6 +164,13 @@ All playback checks ran at volume 0 through the real ALSA/PipeWire output.
   one on the session bus).
 - Global hotkeys and the tray icon on Windows (their threads are covered
   by tests in Proton, where the icon is added; its menu is not seen yet).
+- Explorer's "Play in Popamp" and "Add to Popamp playlist" (#101): the
+  installer that adds them, the menu itself with many files picked, and
+  the uninstaller taking them out. Only the release workflow's own check
+  of the registry keys has run.
+- The play queue from the library (#108): Play next in the library's
+  track menu while the library plays, and `Shift+Q` in the playlist.
+- The menus in Caja and PCManFM.
 
 Please report problems with these first.
 
