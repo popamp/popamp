@@ -23,7 +23,10 @@
   menu of the list on the left); only changed files are read anew, and
   the audio files themselves are never written. Add folder, in the same
   menu, takes several folders picked together. Maximized (its title's
-  button, or a double click on the title) it fills the screen.
+  button, or a double click on the title) it fills the screen. The strip
+  at its top, with the track playing and a visualizer, can be turned off
+  (*Show the track playing and the visualizer above the library* in
+  Preferences, Media library); the lists then take its room.
 - **Albums in the library:** the Albums row under All music shows every
   album as its cover with its title and artist, in a grid that fits the
   window. A double click or Enter plays an album, the middle button

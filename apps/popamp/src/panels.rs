@@ -371,6 +371,7 @@ pub enum Flag {
     ScanAtStart,
     ScanPeriodically,
     ListPanes,
+    LibraryTopStrip,
 }
 
 impl Flag {
@@ -396,6 +397,7 @@ impl Flag {
             Flag::ScanAtStart => tr!("prefs.option.scanFoldersAtStartup"),
             Flag::ScanPeriodically => tr!("prefs.option.scanFoldersPeriodically"),
             Flag::ListPanes => tr!("prefs.option.artistsAlbumsInPlaylists"),
+            Flag::LibraryTopStrip => tr!("prefs.option.libraryTopStrip"),
         }
     }
 
@@ -434,6 +436,7 @@ impl Flag {
             Flag::ScanAtStart => &mut s.ml_scan_at_start,
             Flag::ScanPeriodically => &mut s.ml_rescan,
             Flag::ListPanes => &mut s.ml_list_panes,
+            Flag::LibraryTopStrip => &mut s.ml_top_strip,
         }
     }
 
@@ -458,6 +461,9 @@ impl Flag {
         }
         if self == Flag::ListPanes {
             model.library.set_list_panes(on);
+        }
+        if self == Flag::LibraryTopStrip {
+            model.reload_current_skin();
         }
         model.pl_dirty += 1;
     }
@@ -635,7 +641,7 @@ impl Section {
             }
             Section::Playlist => &[Flag::DimInactive, Flag::ShowNumbers, Flag::ZeroPad],
             Section::Playback => &[Flag::AutoAdvance, Flag::KeepScanOpen],
-            Section::Library => &[Flag::ScanAtStart, Flag::ScanPeriodically, Flag::ListPanes],
+            Section::Library => &[Flag::ScanAtStart, Flag::ScanPeriodically, Flag::ListPanes, Flag::LibraryTopStrip],
             Section::Desktop => &[Flag::TrayIcon, Flag::MinimizeToTray, Flag::NotifyTracks, Flag::GlobalHotkeys],
             Section::Internet => &[Flag::CheckUpdates],
             Section::Shortcuts => &[],
@@ -1772,5 +1778,20 @@ pub(crate) mod tests {
         let status = museum(&p).form.widget(museum(&p).status).clone();
         assert!(matches!(status, Widget::Label { text, .. } if text == "Skin 0: not a usable skin"));
         assert!(!press(&mut p, &mut m, Key::Escape));
+    }
+
+    /// #107: the library's top strip, with the track playing and the
+    /// visualizer, can be turned off; its list then starts under the title.
+    #[test]
+    fn the_library_top_strip_can_be_hidden() {
+        use popamp_skin::layout::{Kind, WindowKey};
+        let mut m = Model::for_tests();
+        let vis = |m: &Model| m.window_def(WindowKey::Library).unwrap().normal.elements.iter().any(|e| matches!(e.kind, Kind::Vis));
+        assert!(vis(&m), "shown by default");
+        Flag::LibraryTopStrip.set(&mut m, false);
+        assert!(!vis(&m));
+        assert!(!m.settings().ml_top_strip, "kept in the settings");
+        Flag::LibraryTopStrip.set(&mut m, true);
+        assert!(vis(&m));
     }
 }

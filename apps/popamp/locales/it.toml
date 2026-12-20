@@ -909,6 +909,8 @@ forgotMissing = ["Dimenticati ascolti e voti di {n} file mancante.", "Dimenticat
   scanFoldersPeriodically = "Analizza le cartelle periodicamente"
   # Show artists and albums in playlists
   artistsAlbumsInPlaylists = "Mostra artisti e album nelle playlist"
+  # Show the track playing and the visualizer above the library
+  libraryTopStrip = "Mostra il brano in riproduzione e il visualizzatore sopra la libreria"
 
   [prefs.field]
   # Playlist font size

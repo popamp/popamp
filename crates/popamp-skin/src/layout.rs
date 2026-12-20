@@ -283,6 +283,34 @@ pub struct Mode {
     pub shape: Option<Shape>,
 }
 
+impl Mode {
+    /// This mode without the strip between its title bar and its media
+    /// library, where a skin shows the track playing and a visualizer
+    /// (#107): what lies wholly in the strip goes, and what is placed from
+    /// the window's top below it moves up by the strip's height, so the
+    /// library gets the room. A mode without a title bar or a library
+    /// placed from the top stays as it is.
+    pub fn without_top_strip(&self) -> Mode {
+        let top_of = |e: &Element| (e.at.top.percent == 0).then_some(e.at.top.offset);
+        let bottom_of = |e: &Element| (e.at.bottom.percent == 0).then_some(e.at.bottom.offset);
+        let title = self.elements.iter().find(|e| matches!(e.kind, Kind::Title(_))).and_then(bottom_of);
+        let list = self.elements.iter().find(|e| matches!(e.kind, Kind::Library { .. })).and_then(top_of);
+        let (Some(from), Some(to)) = (title, list) else { return self.clone() };
+        if to <= from {
+            return self.clone();
+        }
+        let in_strip = |e: &Element| top_of(e).is_some_and(|t| t >= from) && bottom_of(e).is_some_and(|b| b <= to);
+        let up = |p: Pos| if p.percent == 0 && p.offset >= to { Pos { offset: p.offset - (to - from), ..p } } else { p };
+        let elements = self
+            .elements
+            .iter()
+            .filter(|e| !in_strip(e))
+            .map(|e| Element { at: Place { top: up(e.at.top), bottom: up(e.at.bottom), ..e.at }, ..e.clone() })
+            .collect();
+        Mode { elements, ..self.clone() }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Shape {
     /// Classic `region.txt` polygons in skin pixels.
@@ -819,6 +847,36 @@ mod tests {
         let title = Place { left: Pos::center(-50), top: Pos::start(0), right: Pos::center(50), bottom: Pos::start(20) };
         assert_eq!(title.resolve(275, 116).x, (275 - 100) / 2);
         assert_eq!(Place::fixed(3, 4, 5, 6).resolve(999, 999), Rect { x: 3, y: 4, w: 5, h: 6 });
+    }
+
+    #[test]
+    fn a_library_without_its_top_strip_gives_the_room_to_its_list() {
+        let title = Place { left: Pos::start(0), top: Pos::start(0), right: Pos::end(0), bottom: Pos::start(14) };
+        let drag = Place { left: Pos::start(0), top: Pos::start(0), right: Pos::end(-22), bottom: Pos::start(16) };
+        let list = Place { left: Pos::start(12), top: Pos::start(63), right: Pos::end(-7), bottom: Pos::end(-38) };
+        let side = Place { left: Pos::start(0), top: Pos::start(63), right: Pos::start(12), bottom: Pos::end(-38) };
+        let resize = Place { left: Pos::end(-20), top: Pos::end(-20), right: Pos::end(0), bottom: Pos::end(0) };
+        let mode = Mode {
+            width: Dim::Free { min: 400, step: 25 },
+            height: Dim::Free { min: 232, step: 29 },
+            cursor: CursorKind::Normal,
+            elements: vec![
+                Element::new(title, Kind::Title(Box::default())),
+                Element::new(drag, Kind::Resize),
+                Element::new(Place::fixed(0, 14, 220, 49), Kind::Vis),
+                Element::new(Place::fixed(21, 20, 63, 13), Kind::Resize),
+                Element::new(list, Kind::Library { thumb: Look::default() }),
+                Element::new(side, Kind::Resize),
+                Element::new(resize, Kind::Resize),
+            ],
+            shape: None,
+        };
+        let places = |m: &Mode| m.elements.iter().map(|e| e.at).collect::<Vec<_>>();
+        let up = |p: Place| Place { top: Pos::start(14), ..p };
+        assert_eq!(places(&mode.without_top_strip()), [title, drag, up(list), up(side), resize]);
+
+        let no_list = Mode { elements: mode.elements[..4].to_vec(), ..mode.clone() };
+        assert_eq!(places(&no_list.without_top_strip()), places(&no_list), "no list, so no strip above it");
     }
 
     #[test]
