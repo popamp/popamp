@@ -9,6 +9,7 @@ use crate::menu::{MenuAction, MenuItem};
 use crate::model::{AppEvent, Events, Model};
 use crate::scale::Scale;
 use crate::win_slot::WinSlot;
+use popamp_audio::heard::HeardClock;
 use popamp_audio::{PlayState, Shared};
 use popamp_plugins::host::{Plugin, Visual};
 use popamp_skin::sprites::Rect;
@@ -364,11 +365,12 @@ struct Player {
     visual: Visual,
     shared: Arc<Shared>,
     sound: Sound,
+    heard: HeardClock,
 }
 
 impl Player {
     fn of(plugin: &Arc<Plugin>, shared: Arc<Shared>) -> Result<Box<Player>, String> {
-        Ok(Box::new(Player { visual: plugin.visual()?, shared, sound: Sound::new() }))
+        Ok(Box::new(Player { visual: plugin.visual()?, shared, sound: Sound::new(), heard: HeardClock::new() }))
     }
 }
 
@@ -383,7 +385,7 @@ impl Feed for Player {
 
     fn sound(&mut self, wave: &mut [f32; WAVE_LEN], spectrum: &mut [f32; SPECTRUM_LEN]) {
         if self.shared.state() == PlayState::Playing {
-            let played = self.shared.played_frames();
+            let played = self.heard.at(self.shared.played_frames(), self.shared.sample_rate(), Instant::now());
             self.shared.vis.lock().read(played, wave);
         } else {
             wave.fill(0.0);
