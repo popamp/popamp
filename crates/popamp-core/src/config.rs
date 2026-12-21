@@ -213,6 +213,9 @@ settings! {
     /// Playlists show their artists and albums over the table too, as
     /// All Music does. Off by default: a playlist is often short.
     ml_list_panes: bool = false,
+    /// The library shows the skin's strip over its lists: the track
+    /// playing and a visualizer, as the main window does (#107).
+    ml_top_strip: bool = true,
     /// The open nodes of the library's views tree, split by tabs, and the
     /// view it shows; see `LibraryPane::tree_state`.
     ml_tree: String = "b:folders\tb:playlists\tb:smart".to_string(),

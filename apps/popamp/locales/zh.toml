@@ -909,6 +909,8 @@ forgotMissing = ["已清除 {n} 个丢失文件的播放记录和评分。"]
   scanFoldersPeriodically = "定期扫描文件夹"
   # Show artists and albums in playlists
   artistsAlbumsInPlaylists = "在播放列表中显示艺术家和专辑"
+  # Show the track playing and the visualizer above the library
+  libraryTopStrip = "在媒体库上方显示正在播放的曲目和可视化效果"
 
   [prefs.field]
   # Playlist font size

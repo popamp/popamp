@@ -481,6 +481,7 @@ forgotMissing = ["Forgot the plays and ratings of {n} missing file.", "Forgot th
   scanFoldersAtStartup = "Scan the folders at startup"
   scanFoldersPeriodically = "Scan the folders periodically"
   artistsAlbumsInPlaylists = "Show artists and albums in playlists"
+  libraryTopStrip = "Show the track playing and the visualizer above the library"
 
   [prefs.field]
   playlistFontSize = "Playlist font size"

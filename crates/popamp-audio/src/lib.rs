@@ -6,6 +6,7 @@ pub mod dsp;
 mod dylib;
 pub mod engine;
 pub mod formats;
+pub mod heard;
 mod midi;
 mod opus;
 pub mod output;

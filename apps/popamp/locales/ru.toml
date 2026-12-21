@@ -909,6 +909,8 @@ forgotMissing = ["Забыты история и оценки {n} пропавш
   scanFoldersPeriodically = "Сканировать папки периодически"
   # Show artists and albums in playlists
   artistsAlbumsInPlaylists = "Показывать исполнителей и альбомы в плейлистах"
+  # Show the track playing and the visualizer above the library
+  libraryTopStrip = "Показывать играющий трек и визуализатор над медиатекой"
 
   [prefs.field]
   # Playlist font size

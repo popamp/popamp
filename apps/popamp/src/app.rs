@@ -18,6 +18,7 @@ use crate::skinwin::SkinWin;
 use crate::ui::{Input, Out};
 use crate::widgets::{self, Event};
 use crate::win_slot::WinSlot;
+use popamp_audio::heard::HeardClock;
 use popamp_audio::PlayState;
 use popamp_core::config::BarEdge;
 use popamp_core::Command;
@@ -127,6 +128,8 @@ pub struct App {
     fonts: Fonts,
     /// The built-in skin's fonts, for the plug-in windows it frames.
     builtin_fonts: Option<Fonts>,
+    /// The sound at the speakers between the engine's reports, for the skin's visualizer.
+    heard: HeardClock,
     /// The skinned windows, by `idx`.
     skins: [SkinWin; WinSlot::COUNT],
     wins: [Option<SkinWindow>; WinSlot::COUNT],
@@ -195,6 +198,7 @@ impl App {
             model,
             fonts,
             builtin_fonts: None,
+            heard: HeardClock::new(),
             skins: std::array::from_fn(|i| SkinWin::new(WinSlot::every().nth(i).unwrap_or(WinSlot::Main))),
             wins: std::array::from_fn(|_| None),
             popups: Vec::new(),
@@ -2345,7 +2349,7 @@ impl App {
         let sh = self.model.engine.shared().clone();
         let state = sh.state();
         if state == PlayState::Playing {
-            let played = sh.played_frames();
+            let played = self.heard.at(sh.played_frames(), sh.sample_rate(), Instant::now());
             sh.vis.lock().read(played, self.model.vis.samples_mut());
         } else {
             self.model.vis.silence();

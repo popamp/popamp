@@ -305,6 +305,17 @@ impl Model {
     }
 }
 
+/// `skin` as `settings` want it shown: the library without its top strip
+/// when that is turned off.
+fn as_set(settings: &Settings, mut skin: Skin) -> Skin {
+    if !settings.ml_top_strip {
+        for w in skin.layout.windows.iter_mut().filter(|w| w.key == WindowKey::Library) {
+            w.normal = w.normal.without_top_strip();
+        }
+    }
+    skin
+}
+
 /// A test model's settings folder goes with it; only folders made by
 /// `for_tests` are touched.
 #[cfg(test)]
@@ -340,7 +351,7 @@ impl Model {
         library.set_list_panes(config.settings.ml_list_panes);
         library.restore_tree_state(&config.settings.ml_tree, &config.settings.ml_view);
         library.recount();
-        let skin = Skin::builtin_vector(Some(&config.settings.skin_colors));
+        let skin = as_set(&config.settings, Skin::builtin_vector(Some(&config.settings.skin_colors)));
         let mut m = Model {
             library,
             paths,
@@ -1114,12 +1125,24 @@ impl Model {
 
     /// The built-in skin with the colour set the user picked.
     fn builtin_skin(&self) -> Skin {
-        Skin::builtin_vector(Some(&self.settings().skin_colors))
+        as_set(self.settings(), Skin::builtin_vector(Some(&self.settings().skin_colors)))
     }
 
     /// Loads the skin with the colour set the user picked.
     pub fn load_skin(&self, path: &std::path::Path) -> Result<Skin, String> {
-        Skin::load(path, Some(&self.settings().skin_colors))
+        Skin::load(path, Some(&self.settings().skin_colors)).map(|s| as_set(self.settings(), s))
+    }
+
+    /// Reads the skin on screen again, for a setting that changes how it
+    /// is built: its colours, or the library's top strip.
+    pub fn reload_current_skin(&mut self) {
+        match self.skin_path.clone() {
+            Some(path) => self.reload_skin(&path),
+            None => {
+                self.skin = self.builtin_skin();
+                self.ui.push(UiReq::SkinChanged);
+            }
+        }
     }
 
     fn reload_skin(&mut self, path: &std::path::Path) {
@@ -1899,13 +1922,7 @@ impl Model {
             MenuAction::SkinColors(set) => {
                 self.settings_mut().skin_colors = set;
                 // The pictures are read with their colours, so read them again.
-                match self.skin_path.clone() {
-                    Some(path) => self.reload_skin(&path),
-                    None => {
-                        self.skin = self.builtin_skin();
-                        self.ui.push(UiReq::SkinChanged);
-                    }
-                }
+                self.reload_current_skin();
             }
             MenuAction::MainAsBar(bar) => {
                 self.settings_mut().main_bar = bar;

@@ -6,6 +6,58 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-20
+
+### Added
+
+- **Play queue.** In the playlist, `Q` queues the selected tracks or
+  takes them off the queue, and `Shift+Q` puts them first; a queued row
+  shows its place as `[1]`, `[2]`. In the media library, the track
+  menu's *Play next* adds the tracks to the playlist and queues them.
+  Queued tracks play next, by Next and when a track ends, whether the
+  playlist or the library was playing; after the last of them the
+  playlist goes on (#108).
+- **"Play in Popamp" and "Add to Popamp playlist" in file managers**
+  for audio files, playlists and folders: Explorer (an installer option,
+  on by default; on Windows 11 under *Show more options*), and from the
+  deb and rpm packages Dolphin, Nautilus (with `nautilus-python`), Nemo,
+  Caja (with `caja-actions`) and PCManFM. Files picked together go into
+  one playlist in their order (#101, #102).
+- **The library's top strip can be turned off**: *Show the track
+  playing and the visualizer above the library* in Preferences, Media
+  library. Off, the lists take its room; it works with every skin
+  (#107).
+
+### Changed
+
+- **Enqueue in the library is now *Add to playlist*,** as that is what
+  it does; *Play next* is the new item that queues (#108).
+
+### Fixed
+
+- **Settings survive a restart**, also when Windows restarts without
+  closing the player: they are written as soon as they are picked, and
+  dragged sliders and window places 3 seconds after they stop. The file
+  is synced before it replaces the old one, so a power cut no longer
+  leaves it empty. On the first start the windows follow the screen's
+  scaling, so a laptop at 150% does not start tiny (#100).
+- **One player, however many start at once**: a file manager starts one
+  `popamp` for each picked file, and 30 picked files gave 30 players.
+  Now they all go to the first, into one playlist (#104, #101).
+- **Files with spaces in their names** opened from a file manager
+  (`file://` URLs with `%20`) play instead of showing an escaped name
+  that is not found (#103).
+- **Enqueue from the library played nothing**: the library went on in
+  its own list. See the play queue above (#108).
+- **Visualizers in a window no longer stutter** every few seconds while
+  music plays.
+- **Visualizer bars follow the music smoothly**: they got new sound only
+  about 23 times a second, so at 144 Hz they stood still for several
+  frames and then jumped. This holds for the main window's visualizer
+  and for visualizer plug-ins.
+- **A visualizer's setting saved in Preferences changes the open
+  visualizer** at once, without reopening its window.
+
 ## [1.4.2] - 2026-12-04
 
 ### Fixed
@@ -975,7 +1027,8 @@ First release.
 - **Packaging:** desktop entry, `.wsz` MIME type, icons and a per-user
   install script.
 
-[Unreleased]: https://github.com/popamp/popamp/compare/v1.4.2...HEAD
+[Unreleased]: https://github.com/popamp/popamp/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/popamp/popamp/compare/v1.4.2...v1.5.0
 [1.4.2]: https://github.com/popamp/popamp/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/popamp/popamp/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/popamp/popamp/compare/v1.3.0...v1.4.0

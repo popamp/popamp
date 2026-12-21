@@ -909,6 +909,8 @@ forgotMissing = ["Zapomenuta přehrání a hodnocení {n} chybějícího souboru
   scanFoldersPeriodically = "Prohledávat složky pravidelně"
   # Show artists and albums in playlists
   artistsAlbumsInPlaylists = "Zobrazovat interprety a alba v playlistech"
+  # Show the track playing and the visualizer above the library
+  libraryTopStrip = "Zobrazovat přehrávanou skladbu a vizualizaci nad knihovnou"
 
   [prefs.field]
   # Playlist font size
