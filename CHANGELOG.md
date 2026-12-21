@@ -51,6 +51,10 @@ All notable changes to this project are documented here. The format follows
   its own list. See the play queue above (#108).
 - **Visualizers in a window no longer stutter** every few seconds while
   music plays.
+- **Visualizer bars follow the music smoothly**: they got new sound only
+  about 23 times a second, so at 144 Hz they stood still for several
+  frames and then jumped. This holds for the main window's visualizer
+  and for visualizer plug-ins.
 - **A visualizer's setting saved in Preferences changes the open
   visualizer** at once, without reopening its window.
 
