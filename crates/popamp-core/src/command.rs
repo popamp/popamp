@@ -197,6 +197,7 @@ commands! {
     LibraryRenameTrack = 50113,
     LibraryCatalogRefresh = 50114,
     LibraryDeleteFiles = 50115,
+    RecordStream = 50116,
 }
 
 #[cfg(test)]

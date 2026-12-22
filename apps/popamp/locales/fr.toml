@@ -81,6 +81,14 @@ skinHotkeyTaken = "SKIN : {key} EST AU LECTEUR ; {window} SANS RACCOURCI"
 stopAfterCurrentOn = "ARRÊT APRÈS LE MORCEAU : OUI"
 # STOP AFTER CURRENT: OFF
 stopAfterCurrentOff = "ARRÊT APRÈS LE MORCEAU : NON"
+# RECORDING: {name}
+recordingTo = "ENREGISTREMENT : {name}"
+# RECORDING SAVED: {name}
+recordingSaved = "ENREGISTREMENT SAUVEGARDÉ : {name}"
+# RECORDING STOPPED: {message}
+recordingFailed = "ENREGISTREMENT ARRÊTÉ : {message}"
+# ONLY AN MP3 OR AAC STREAM CAN BE RECORDED
+cannotRecord = "SEUL UN FLUX MP3 OU AAC PEUT ÊTRE ENREGISTRÉ"
 # MANUAL ADVANCE: OFF
 manualAdvanceOff = "AVANCE MANUELLE : NON"
 # MANUAL ADVANCE: ON
@@ -159,6 +167,8 @@ aboutName = "À propos de {name}"
   stopWithFadeout = "Arrêt en fondu"
   # Stop after current
   stopAfterCurrent = "Arrêt après le morceau"
+  # Record the stream
+  recordStream = "Enregistrer le flux"
   # Back 5 seconds
   back5Seconds = "Reculer de 5 secondes"
   # Fwd 5 seconds
@@ -997,6 +1007,10 @@ forgotMissing = ["Écoutes et notes de {n} fichier manquant oubliées.", "Écout
   streamBufferS = "Tampon du flux (s)"
   # HTTP proxy
   httpProxy = "Proxy HTTP"
+  # Folder for recordings
+  recordFolder = "Dossier des enregistrements"
+  # The folder for recordings must be a whole path, such as ~/Music/Radio.
+  recordFolderWhole = "Le dossier des enregistrements doit être un chemin complet, comme ~/Musique/Radio."
   # MIDI SoundFont
   midiSoundFont = "SoundFont MIDI"
   # Count a play after hearing (%)

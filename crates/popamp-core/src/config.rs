@@ -346,6 +346,9 @@ settings! {
     language: String = String::new(),
     // Network.
     proxy: String = String::new(),
+    /// Where recorded streams go, `~` for the home; empty for a
+    /// `Popamp` folder in the music folder.
+    record_folder: String = String::new(),
     /// Ask popamp.app at start, at most once a day, whether a newer
     /// Popamp is out.
     update_check: bool = true,

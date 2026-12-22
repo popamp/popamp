@@ -81,6 +81,14 @@ skinHotkeyTaken = "SKIN: {key} ES DEL REPRODUCTOR; {window} SIN ATAJO"
 stopAfterCurrentOn = "PARAR TRAS LA ACTUAL: SÍ"
 # STOP AFTER CURRENT: OFF
 stopAfterCurrentOff = "PARAR TRAS LA ACTUAL: NO"
+# RECORDING: {name}
+recordingTo = "GRABANDO: {name}"
+# RECORDING SAVED: {name}
+recordingSaved = "GRABACIÓN GUARDADA: {name}"
+# RECORDING STOPPED: {message}
+recordingFailed = "GRABACIÓN DETENIDA: {message}"
+# ONLY AN MP3 OR AAC STREAM CAN BE RECORDED
+cannotRecord = "SOLO SE PUEDE GRABAR UN STREAM MP3 O AAC"
 # MANUAL ADVANCE: OFF
 manualAdvanceOff = "AVANCE MANUAL: NO"
 # MANUAL ADVANCE: ON
@@ -159,6 +167,8 @@ aboutName = "Acerca de {name}"
   stopWithFadeout = "Detener con fundido"
   # Stop after current
   stopAfterCurrent = "Detener tras la actual"
+  # Record the stream
+  recordStream = "Grabar el stream"
   # Back 5 seconds
   back5Seconds = "Atrás 5 segundos"
   # Fwd 5 seconds
@@ -997,6 +1007,10 @@ forgotMissing = ["Se olvidaron las reproducciones y valoraciones de {n} archivo 
   streamBufferS = "Búfer de stream (s)"
   # HTTP proxy
   httpProxy = "Proxy HTTP"
+  # Folder for recordings
+  recordFolder = "Carpeta de grabaciones"
+  # The folder for recordings must be a whole path, such as ~/Music/Radio.
+  recordFolderWhole = "La carpeta de grabaciones debe ser una ruta completa, como ~/Música/Radio."
   # MIDI SoundFont
   midiSoundFont = "SoundFont MIDI"
   # Count a play after hearing (%)

@@ -119,7 +119,7 @@ fn journal_of(dir: Option<&Path>, id: &str) -> Journal {
 pub fn folders_text(m: &Manifest, config: &PluginConfig, home: Option<&Path>) -> String {
     match config.limit(&m.id, FOLDERS) {
         Some(text) => text.to_string(),
-        None => home.map_or_else(String::new, |h| files::shown(&files::music_folder(h), Some(h))),
+        None => home.map_or_else(String::new, |h| popamp_core::home::shown(&popamp_core::home::music_folder(h), Some(h))),
     }
 }
 

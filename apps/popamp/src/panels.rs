@@ -481,6 +481,7 @@ pub enum Field {
     ReadAheadMb,
     Proxy,
     StreamBufferS,
+    RecordFolder,
     SoundFont,
     ListenPercent,
     RescanMinutes,
@@ -497,6 +498,7 @@ impl Field {
             Field::ReadAheadMb => tr!("prefs.field.readAheadMb"),
             Field::Proxy => tr!("prefs.field.httpProxy"),
             Field::StreamBufferS => tr!("prefs.field.streamBufferS"),
+            Field::RecordFolder => tr!("prefs.field.recordFolder"),
             Field::SoundFont => tr!("prefs.field.midiSoundFont"),
             Field::ListenPercent => tr!("prefs.field.countPlayAfterHearing"),
             Field::RescanMinutes => tr!("prefs.field.scanEveryMinutes"),
@@ -513,6 +515,7 @@ impl Field {
             Field::ReadAheadMb => s.read_ahead_mb.to_string(),
             Field::Proxy => s.proxy.clone(),
             Field::StreamBufferS => s.stream_buffer_s.to_string(),
+            Field::RecordFolder => record_folder_shown(&s.record_folder),
             Field::SoundFont => s.soundfont.clone(),
             Field::ListenPercent => s.listen_percent.to_string(),
             Field::RescanMinutes => s.ml_rescan_minutes.to_string(),
@@ -547,7 +550,12 @@ impl Field {
             Field::SoundFont if !text.trim().is_empty() && !std::path::Path::new(text.trim()).is_file() => {
                 Err(tr!("prefs.field.soundFontMissing").into())
             }
-            Field::TitleFormat | Field::Proxy | Field::SoundFont => Ok(()),
+            Field::RecordFolder
+                if popamp_core::home::expanded(text.trim(), std::env::home_dir().as_deref()).is_none_or(|p| !p.is_absolute()) =>
+            {
+                Err(tr!("prefs.field.recordFolderWhole").into())
+            }
+            Field::TitleFormat | Field::Proxy | Field::SoundFont | Field::RecordFolder => Ok(()),
         }
     }
 
@@ -564,6 +572,9 @@ impl Field {
             Field::ListenPercent => model.settings_mut().listen_percent = n(),
             Field::RescanMinutes => model.settings_mut().ml_rescan_minutes = n(),
             Field::Proxy => model.settings_mut().proxy = text.trim().to_string(),
+            // The folder shown when none is set stays unset: it follows the music folder.
+            Field::RecordFolder if text.trim() == record_folder_shown("") => model.settings_mut().record_folder.clear(),
+            Field::RecordFolder => model.settings_mut().record_folder = text.trim().to_string(),
             Field::SoundFont => model.settings_mut().soundfont = text.trim().to_string(),
             Field::TitleFormat => {
                 if text != model.settings().titlefmt {
@@ -572,6 +583,12 @@ impl Field {
             }
         }
     }
+}
+
+/// The folder recordings go to, `~` for the home.
+fn record_folder_shown(setting: &str) -> String {
+    let home = std::env::home_dir();
+    popamp_core::home::shown(&crate::recording::folder(setting, home.as_deref()), home.as_deref())
 }
 
 /// The label and drop-down of the language in `r`, with `code` picked
@@ -683,7 +700,7 @@ impl Section {
         match self {
             Section::Playlist => &[Field::FontSize, Field::TitleFormat],
             Section::Playback => &[Field::FadeMs, Field::CrossfadeMs, Field::BufferMs, Field::ReadAheadMb, Field::SoundFont],
-            Section::Internet => &[Field::Proxy, Field::StreamBufferS],
+            Section::Internet => &[Field::Proxy, Field::StreamBufferS, Field::RecordFolder],
             Section::Library => &[Field::RescanMinutes, Field::ListenPercent],
             Section::Windows | Section::Desktop | Section::FileTypes | Section::Shortcuts => &[],
         }

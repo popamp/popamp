@@ -48,6 +48,7 @@ mod platform;
 mod plugin_windows;
 #[cfg_attr(not(feature = "plugins"), path = "plugins_off.rs")]
 mod plugins;
+mod recording;
 mod render;
 mod scale;
 mod scan;

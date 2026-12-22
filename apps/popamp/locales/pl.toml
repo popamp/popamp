@@ -81,6 +81,14 @@ skinHotkeyTaken = "SKÓRKA: {key} NALEŻY DO ODTWARZACZA; {window} BEZ SKRÓTU"
 stopAfterCurrentOn = "STOP PO BIEŻĄCYM: WŁ."
 # STOP AFTER CURRENT: OFF
 stopAfterCurrentOff = "STOP PO BIEŻĄCYM: WYŁ."
+# RECORDING: {name}
+recordingTo = "NAGRYWANIE: {name}"
+# RECORDING SAVED: {name}
+recordingSaved = "NAGRANIE ZAPISANE: {name}"
+# RECORDING STOPPED: {message}
+recordingFailed = "NAGRYWANIE ZATRZYMANE: {message}"
+# ONLY AN MP3 OR AAC STREAM CAN BE RECORDED
+cannotRecord = "NAGRAĆ MOŻNA TYLKO STRUMIEŃ MP3 LUB AAC"
 # MANUAL ADVANCE: OFF
 manualAdvanceOff = "RĘCZNE PRZEJŚCIE: WYŁ."
 # MANUAL ADVANCE: ON
@@ -159,6 +167,8 @@ aboutName = "O programie {name}"
   stopWithFadeout = "Stop z wyciszeniem"
   # Stop after current
   stopAfterCurrent = "Stop po bieżącym"
+  # Record the stream
+  recordStream = "Nagrywaj strumień"
   # Back 5 seconds
   back5Seconds = "5 sekund wstecz"
   # Fwd 5 seconds
@@ -997,6 +1007,10 @@ forgotMissing = ["Zapomniano odtworzenia i oceny {n} brakującego pliku.", "Zapo
   streamBufferS = "Bufor strumienia (s)"
   # HTTP proxy
   httpProxy = "Proxy HTTP"
+  # Folder for recordings
+  recordFolder = "Folder nagrań"
+  # The folder for recordings must be a whole path, such as ~/Music/Radio.
+  recordFolderWhole = "Folder nagrań musi być pełną ścieżką, np. ~/Muzyka/Radio."
   # MIDI SoundFont
   midiSoundFont = "SoundFont MIDI"
   # Count a play after hearing (%)

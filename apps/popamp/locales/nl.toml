@@ -81,6 +81,14 @@ skinHotkeyTaken = "SKIN: {key} IS VAN DE SPELER; {window} ZONDER SNELTOETS"
 stopAfterCurrentOn = "STOPPEN NA HUIDIGE: AAN"
 # STOP AFTER CURRENT: OFF
 stopAfterCurrentOff = "STOPPEN NA HUIDIGE: UIT"
+# RECORDING: {name}
+recordingTo = "OPNAME: {name}"
+# RECORDING SAVED: {name}
+recordingSaved = "OPNAME OPGESLAGEN: {name}"
+# RECORDING STOPPED: {message}
+recordingFailed = "OPNAME GESTOPT: {message}"
+# ONLY AN MP3 OR AAC STREAM CAN BE RECORDED
+cannotRecord = "ALLEEN EEN MP3- OF AAC-STREAM KAN WORDEN OPGENOMEN"
 # MANUAL ADVANCE: OFF
 manualAdvanceOff = "HANDMATIG VERDER: UIT"
 # MANUAL ADVANCE: ON
@@ -159,6 +167,8 @@ aboutName = "Over {name}"
   stopWithFadeout = "Stoppen met uitfaden"
   # Stop after current
   stopAfterCurrent = "Stoppen na huidige"
+  # Record the stream
+  recordStream = "Stream opnemen"
   # Back 5 seconds
   back5Seconds = "5 seconden terug"
   # Fwd 5 seconds
@@ -997,6 +1007,10 @@ forgotMissing = ["Afspeelgegevens en waarderingen van {n} ontbrekend bestand ver
   streamBufferS = "Streambuffer (s)"
   # HTTP proxy
   httpProxy = "HTTP-proxy"
+  # Folder for recordings
+  recordFolder = "Map voor opnames"
+  # The folder for recordings must be a whole path, such as ~/Music/Radio.
+  recordFolderWhole = "De map voor opnames moet een volledig pad zijn, zoals ~/Muziek/Radio."
   # MIDI SoundFont
   midiSoundFont = "MIDI-SoundFont"
   # Count a play after hearing (%)

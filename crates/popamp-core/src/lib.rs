@@ -8,6 +8,7 @@ pub mod cue;
 pub mod eqf;
 pub mod files;
 pub mod history;
+pub mod home;
 pub mod ini;
 pub mod keyring;
 pub mod library;
