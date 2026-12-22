@@ -134,6 +134,15 @@ pub fn addresses(m: &Manifest, config: &PluginConfig) -> Vec<(String, bool)> {
     m.permissions.net.iter().map(|a| (a.clone(), if needs_decision(a) { on.contains(a) } else { !off.contains(a) })).collect()
 }
 
+/// The addresses of the servers the user entered in the settings of `m`,
+/// or the plug-in's defaults: where the user points it is the user's call.
+fn servers<'a>(m: &'a Manifest, config: &'a PluginConfig) -> impl Iterator<Item = String> + 'a {
+    m.settings
+        .iter()
+        .filter(|s| s.kind == SettingKind::Server)
+        .filter_map(|s| crate::net::server_entry(config.value(&m.id, &s.key).unwrap_or(&s.default)))
+}
+
 /// Why address `a` waits for the user's decision.
 pub fn caution(a: &str) -> Option<&'static str> {
     NetEntry::parse(a).ok().and_then(|e| e.caution())
@@ -181,7 +190,7 @@ fn access_of(m: &Manifest, config: &PluginConfig, journals: Option<&Path>, close
     let folders = if m.permissions.files.is_some() { files::parse_folders(&folders_text(m, config, home), home) } else { Vec::new() };
     Access {
         journal: Arc::new(journal_of(journals, &m.id)),
-        hosts: addresses(m, config).into_iter().filter(|(_, open)| *open).map(|(a, _)| a).collect(),
+        hosts: addresses(m, config).into_iter().filter(|(_, open)| *open).map(|(a, _)| a).chain(servers(m, config)).collect(),
         folders,
         closed: closed.clone(),
         state: config.state_file(&m.id),
@@ -379,6 +388,28 @@ mod tests {
         c.set_plugin_value("radio", "password", "not this one");
         let v = values(&m, &c.plugins());
         assert_eq!((v["password"].as_str(), v["server"].as_str()), ("hackme", "a.example:8000"));
+    }
+
+    #[test]
+    fn the_server_the_user_enters_is_one_the_plugin_may_reach() {
+        let m = crate::manifest::Manifest::parse(
+            "id = \"music\"\nname = \"M\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"source\"\n[library]\ntitle = \"Music\"\n\
+             [permissions]\nnet = [\"api.example\"]\n\
+             [[setting]]\nkey = \"server\"\nlabel = \"S\"\ntype = \"server\"\ndefault = \"http://localhost:4533\"\n",
+        )
+        .unwrap();
+        let root = std::env::temp_dir().join(format!("popamp-installed-server-{}", std::process::id()));
+        let hosts = |typed: Option<&str>| {
+            let mut c = popamp_core::config::Config::load(root.join("popamp.ini"));
+            if let Some(t) = typed {
+                c.set_plugin_value("music", "server", t);
+            }
+            access_of(&m, &c.plugins(), None, &Closed::default()).hosts
+        };
+        assert_eq!(hosts(None), ["api.example", "localhost:4533"], "the plug-in's own default, shown to the user");
+        assert_eq!(hosts(Some("https://music.example.org/navidrome")), ["api.example", "music.example.org:443"]);
+        assert_eq!(hosts(Some("")), ["api.example"], "none entered, none reached");
+        assert_eq!(hosts(Some("music.example.org")), ["api.example"], "no scheme, no address");
     }
 
     #[test]

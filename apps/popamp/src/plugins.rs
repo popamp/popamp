@@ -517,7 +517,7 @@ impl Field {
             SettingKind::Bool => form.checked(i).to_string(),
             SettingKind::Choice => self.setting.options.get(form.choice(i)).cloned().unwrap_or_default(),
             SettingKind::Number => number_in(form.text(i), &self.setting).unwrap_or_else(|| self.before.clone()),
-            SettingKind::Path | SettingKind::Text | SettingKind::Password => form.text(i).to_string(),
+            SettingKind::Path | SettingKind::Text | SettingKind::Password | SettingKind::Server => form.text(i).to_string(),
         }
     }
 }

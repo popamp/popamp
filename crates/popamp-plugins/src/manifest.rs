@@ -92,7 +92,7 @@ struct Events {
 
 /// Which locations a source takes, so the player can tell without
 /// calling the plug-in.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceSpec {
     /// `example.com` takes that host only; `*.example.com` its subdomains.
@@ -188,6 +188,9 @@ pub enum SettingKind {
     Choice,
     /// A number from `min` to `max`.
     Number,
+    /// A server's http(s) address. The plug-in may reach what the user
+    /// enters there, as the user chose it.
+    Server,
 }
 
 #[derive(Deserialize)]
@@ -243,7 +246,7 @@ impl Manifest {
         let f: File = toml::from_str(text).map_err(|e| format!("{FILE}: {}", e.to_string().trim_end()))?;
         check_id(&f.id)?;
         let api = check_api(&f.api)?;
-        let kind = kind_of(&f.kind, f.source, f.decoder)?;
+        let kind = kind_of(&f.kind, f.source, f.decoder, f.library.is_some())?;
         check_reach(&kind, &f.kind, &f.permissions)?;
         f.permissions.net.iter().try_for_each(|a| NetEntry::parse(a).map(|_| ()))?;
         f.permissions.stream.iter().filter(|a| *a != "*").try_for_each(|a| NetEntry::parse(a).map(|_| ()))?;
@@ -373,12 +376,18 @@ fn check_api(api: &str) -> Result<Version, String> {
     }
 }
 
-fn kind_of(kind: &str, source: Option<SourceSpec>, decoder: Option<DecoderSpec>) -> Result<Kind, String> {
+/// A catalog, a source with a `[library]`, is reached by its own
+/// locations, so it needs no hosts.
+fn kind_of(kind: &str, source: Option<SourceSpec>, decoder: Option<DecoderSpec>, catalog: bool) -> Result<Kind, String> {
     let extra = |table: &str| Err(format!("a {kind} plug-in has no [{table}] table"));
     match kind {
         "source" | "dsp" | "visual" | "broadcast" | "panel" if decoder.is_some() => extra("decoder"),
         "decoder" | "dsp" | "visual" | "broadcast" | "panel" if source.is_some() => extra("source"),
-        "source" => Ok(Kind::Source(check_hosts(source.ok_or("a source needs a [source] table with its hosts")?)?)),
+        "source" => Ok(Kind::Source(match source {
+            Some(spec) => check_hosts(spec)?,
+            None if catalog => SourceSpec::default(),
+            None => return Err("a source needs a [source] table with its hosts".into()),
+        })),
         "decoder" => Ok(Kind::Decoder(check_extensions(decoder.ok_or("a decoder needs a [decoder] table with its extensions")?)?)),
         "dsp" => Ok(Kind::Dsp),
         "visual" => Ok(Kind::Visual),
@@ -467,6 +476,8 @@ fn check_default(s: &Setting) -> Result<(), String> {
         SettingKind::Bool => Err(format!("default {d:?} is not true or false")),
         SettingKind::Choice => check_choice(d, &s.options),
         SettingKind::Number => check_number(d, s.min, s.max),
+        SettingKind::Server if d.is_empty() || crate::net::server_entry(d).is_some() => Ok(()),
+        SettingKind::Server => Err(format!("default {d:?} is not an http:// or https:// address")),
     }
 }
 
@@ -753,6 +764,22 @@ tab = "Server"
         assert_eq!(m.settings[2].options, ["mp3", "opus"]);
         assert_eq!((m.settings[3].min, m.settings[3].max), (Some(32.0), Some(320.0)));
         assert_eq!(m.tabs(), ["Server", "Sound"], "in the order they first appear");
+    }
+
+    #[test]
+    fn a_server_setting_holds_an_http_address_and_a_catalog_needs_no_hosts() {
+        let with = |setting: &str| {
+            Manifest::parse(&format!(
+                "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"source\"\n[library]\ntitle = \"Music\"\n{setting}"
+            ))
+        };
+        let server = |default: &str| with(&format!("[[setting]]\nkey = \"s\"\nlabel = \"S\"\ntype = \"server\"\ndefault = \"{default}\"\n"));
+        assert!(server("http://localhost:4533").is_ok());
+        assert!(server("").is_ok(), "the user enters it");
+        assert_eq!(server("localhost:4533").unwrap_err(), "setting \"s\": default \"localhost:4533\" is not an http:// or https:// address");
+        assert!(with("").is_ok(), "a catalog is reached by its own locations");
+        let plain = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"source\"\n";
+        assert_eq!(Manifest::parse(plain).unwrap_err(), "a source needs a [source] table with its hosts");
     }
 
     #[test]

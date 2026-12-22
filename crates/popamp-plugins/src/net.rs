@@ -61,6 +61,12 @@ impl NetEntry {
     }
 }
 
+/// The address of `net` that server `url` is, written as the manifest
+/// writes one: `host:port`. `None` when it is no http(s) address.
+pub fn server_entry(url: &str) -> Option<String> {
+    Target::of(url.trim()).ok().map(|t| format!("{}:{}", t.host, t.port))
+}
+
 /// Where a URL leads.
 struct Target {
     host: String,

@@ -176,8 +176,11 @@ like `net`, or `"*"` for the server the user enters. Its design is in
 
 A setting may also be of type `password` (no default),
 `bool` (`default = "true"` or `"false"`), `choice` (with `options`, the
-default one of them) or `number` (with `min` and `max`, the default
-between them). A setting's `tab` puts it on a tab of the plug-in's
+default one of them), `number` (with `min` and `max`, the default
+between them) or `server` (an `http://` or `https://` address, the
+default empty or one, a local server for instance). The plug-in may
+reach the server the user enters there, without a `net` entry: where
+the user points it is the user's choice. A setting's `tab` puts it on a tab of the plug-in's
 page: every setting has one or none does, tabs come in the order they
 first appear, and `Access` is Popamp's own.
 
@@ -333,7 +336,8 @@ asked again when the user opens a folder. Long contents come in parts
 named by `more`. The library shows a catalog's tracks like its own:
 they go into playlists, take ratings and count plays. A catalog's
 locations start with its id and a colon (`radio:jazz/96064`); the
-player gives them to it to `open`.
+player gives them to it to `open`. A catalog needs no `[source]`
+table; it reaches its server through a `server` setting or `net`.
 
 ## How a dsp plug-in changes the sound
 
