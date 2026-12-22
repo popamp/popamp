@@ -90,7 +90,8 @@ fn connect(url: &str, sent: &BTreeMap<String, String>, proxy: &str, buffer_s: No
         let p = ureq::Proxy::new(proxy.trim()).map_err(|e| format!("bad proxy: {e}"))?;
         builder = builder.proxy(p);
     }
-    let request = sent.iter().fold(builder.build().get(url).set("Icy-MetaData", "1"), |r, (k, v)| r.set(k, v));
+    let agent = builder.build();
+    let request = sent.iter().fold(agent.get(url).set("Icy-MetaData", "1"), |r, (k, v)| r.set(k, v));
     let resp = request.call().map_err(|e| format!("cannot connect: {e}"))?;
     let header = |k: &str| resp.header(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     // Radio sends no length; a file on a web server does.
@@ -106,6 +107,14 @@ fn connect(url: &str, sent: &BTreeMap<String, String>, proxy: &str, buffer_s: No
     // plug-in, not a stream.
     if headers.content_type == "text/html" {
         return Err("no plug-in plays this link".into());
+    }
+    if crate::hls::may_be_list(&headers.content_type, url) {
+        let text = popamp_core::text::decode_lossy(&read_body(resp, 1 << 20)?);
+        let hls = crate::hls::Live::open(agent, sent, url, &text)?;
+        let headers = StreamHeaders { bitrate: hls.bandwidth.or(headers.bitrate), ..headers };
+        // A list ends only when the station says so; a stall is an error.
+        let ahead = read_ahead(hls.live, headers.bitrate, buffer_s, link, false);
+        return Ok((Box::new(ReadOnlySource::new(ahead)), Some(hls.codec.hint()), headers, TitleSlot::default()));
     }
     let metaint: usize = header("icy-metaint").and_then(|v| v.parse().ok()).unwrap_or(0);
     let ext = match headers.content_type.as_str() {

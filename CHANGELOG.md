@@ -27,6 +27,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **HLS streams** (`.m3u8`), as many stations now send, the BBC's among
+  them: Popamp reads the station's list of short pieces again for the
+  new ones and plays them as one stream, the best bitrate up to
+  320 kbps when the list offers several. Pieces of AAC or MP3, bare or
+  in MPEG-TS, are played; encrypted and fMP4 ones are not, nor is
+  seeking in a recorded HLS broadcast.
 - **22 more library columns**, hidden until picked in the menu of
   columns, in three submenus: more tags (album artist, disc, composer,
   original date, BPM, label, grouping, MusicBrainz ID), file and sound

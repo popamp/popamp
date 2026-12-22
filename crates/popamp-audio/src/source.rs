@@ -192,6 +192,10 @@ impl Source for HttpSource {
             return Ok(None);
         }
         let text = crate::stream::fetch_text(location, &cx.proxy)?;
+        // An HLS list is one stream, not a playlist of its pieces.
+        if crate::hls::is_hls(&text) {
+            return Ok(None);
+        }
         let fmt = plformats::PlaylistFormat::from_path(Path::new(location.split('?').next().unwrap_or(location)))
             .or_else(|| plformats::sniff(&text))
             .unwrap_or(plformats::PlaylistFormat::M3u);
@@ -607,6 +611,28 @@ mod tests {
         let Ok(Playback::Part { path, start_ms, .. }) = CueSource::default().open(&second, &Context::default()) else { panic!() };
         assert_eq!((path, start_ms), (dir.join("album.flac"), 200));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Serves `body` once at a local address ending in `path`.
+    fn served_once(path: &str, body: &'static str) -> String {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}{path}", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut c, _) = server.accept().unwrap();
+            let _ = c.read(&mut [0; 1024]);
+            let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        });
+        url
+    }
+
+    #[test]
+    fn an_hls_list_is_one_stream_and_a_plain_m3u8_a_playlist() {
+        let hls = served_once("/live.m3u8", "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\np1.ts\n");
+        assert_eq!(HttpSource.expand(&hls, &Context::default()), Ok(None));
+        let plain = served_once("/radio.m3u8", "#EXTM3U\n#EXTINF:-1,Radio\nhttp://radio.example:8000/\n");
+        let items = HttpSource.expand(&plain, &Context::default()).unwrap().unwrap();
+        assert_eq!(items[0].location, "http://radio.example:8000/");
     }
 
     #[test]
