@@ -3189,4 +3189,29 @@ mod tests {
         let left: Vec<&str> = m.playlist.entries().iter().map(|e| e.location.as_str()).collect();
         assert_eq!(left, ["https://radio.example/live"]);
     }
+
+    fn cannot_open(m: &mut Model) {
+        let id = m.playing_entry().expect("a track").id;
+        m.on_engine(EngineEvent::Error { id, message: "no network".into() });
+    }
+
+    /// A catalog track with no network, like a file on an unplugged disk.
+    #[test]
+    fn a_track_that_does_not_open_is_skipped() {
+        let mut m = with_songs(3);
+        m.play_index(0);
+        cannot_open(&mut m);
+        assert_eq!(at(&m), Some("/music/2.mp3"));
+    }
+
+    #[test]
+    fn when_no_track_opens_the_player_stops_after_one_round() {
+        let mut m = with_songs(3);
+        m.settings_mut().repeat = true;
+        m.play_index(0);
+        for _ in 0..4 {
+            cannot_open(&mut m);
+        }
+        assert_eq!(at(&m), Some("/music/1.mp3"), "1, 2, 3, 1 failed: no further");
+    }
 }
