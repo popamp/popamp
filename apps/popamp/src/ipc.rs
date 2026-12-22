@@ -158,7 +158,12 @@ mod transport {
         }
     }
 
-    /// Yields each client of the claimed pipe.
+    /// Yields each client of the claimed pipe. The name is the claim and
+    /// lives only while an end of the pipe is open, so the next end is
+    /// made before a connected one is handed out: with no end open even
+    /// for a moment, a process starting then would take the name and be
+    /// a second instance (#120). Clients that come meanwhile connect to
+    /// that end at once rather than wait.
     pub fn listen(claim: Claim) -> impl Iterator<Item = File> + Send + 'static {
         let Claim { name, first } = claim;
         let mut next = Some(first);
@@ -173,7 +178,12 @@ mod transport {
             // SAFETY: a valid pipe handle; no overlapped I/O.
             let ok = unsafe { ConnectNamedPipe(pipe.as_raw_handle(), std::ptr::null_mut()) } != 0;
             // A client that came between create and connect is connected too.
-            if ok || std::io::Error::last_os_error().raw_os_error() == Some(ERROR_PIPE_CONNECTED as i32) {
+            let connected = ok || std::io::Error::last_os_error().raw_os_error() == Some(ERROR_PIPE_CONNECTED as i32);
+            match create(&name, false) {
+                Ok(p) => next = Some(p),
+                Err(e) => log::warn!("control pipe: {e}"),
+            }
+            if connected {
                 return Some(pipe);
             }
         })
@@ -395,6 +405,35 @@ mod tests {
         })
         .unwrap();
         assert_eq!(client.join().unwrap().unwrap(), "got 1");
+    }
+
+    /// Many processes started at once, as Explorer starts one per picked
+    /// file, all reach the one instance while it answers them one by one:
+    /// none of them takes the place for itself (#120).
+    #[test]
+    fn many_clients_at_once_reach_the_one_instance() {
+        let path = socket_path(&format!("test-many-{}", std::process::id()));
+        serve(claim(&path).unwrap().unwrap(), |req| {
+            std::thread::sleep(Duration::from_millis(20));
+            let _ = req.reply.send("ok".into());
+        })
+        .unwrap();
+        let clients: Vec<_> = (0..30)
+            .map(|_| {
+                let path = path.clone();
+                std::thread::spawn(move || loop {
+                    if send(&path, &[Remote::Status]).is_ok() {
+                        return true;
+                    }
+                    if claim(&path).unwrap().is_some() {
+                        return false;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                })
+            })
+            .collect();
+        let served = clients.into_iter().map(|c| c.join().unwrap()).filter(|&ok| ok).count();
+        assert_eq!(served, 30, "the others took the place for themselves");
     }
 
     #[test]
