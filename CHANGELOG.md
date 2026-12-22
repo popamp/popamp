@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Screen recordings and other files whose time starts late have their
+  real length.** A Matroska file stamped with the clock (as screen
+  recorders write them) showed a length of decades and could not seek;
+  lengths and seeks now count from the first sound.
+
 ## [1.5.1] - 2026-12-22
 
 ### Fixed
