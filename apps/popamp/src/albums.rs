@@ -63,11 +63,11 @@ pub fn albums(lib: &Library, query: &str) -> Vec<Album> {
     let mut at: HashMap<(&str, &str), usize> = HashMap::new();
     for i in found {
         let t = &lib.tracks[i];
-        let key = (folder_of(&t.path), t.album.as_str());
+        let key = (folder_of(&t.path), t.album());
         let n = *at.entry(key).or_insert_with(|| {
             out.push(Album {
-                name: t.album.clone(),
-                artist: t.artist.clone(),
+                name: t.album().to_string(),
+                artist: t.artist().to_string(),
                 year: String::new(),
                 folder: key.0.into(),
                 tracks: Vec::new(),
@@ -75,11 +75,11 @@ pub fn albums(lib: &Library, query: &str) -> Vec<Album> {
             out.len() - 1
         });
         let a = &mut out[n];
-        if a.artist != t.artist {
+        if a.artist != t.artist() {
             a.artist.clear();
         }
         if a.year.is_empty() {
-            a.year.clone_from(&t.year);
+            t.year().clone_into(&mut a.year);
         }
         a.tracks.push(i);
     }
@@ -236,17 +236,18 @@ fn read_covers(rx: &Receiver<Ask>, events: &Events) {
 mod tests {
     use super::*;
     use popamp_core::library::Track;
+    use popamp_core::meta::TrackMeta;
 
     fn track(path: &str, artist: &str, album: &str, number: u32, year: &str) -> Track {
-        Track {
-            path: path.into(),
-            artist: artist.into(),
-            album: album.into(),
-            number,
-            year: year.into(),
-            title: format!("t{number}"),
-            ..Track::default()
-        }
+        let meta = TrackMeta {
+            artist: Some(artist.into()),
+            album: Some(album.into()),
+            track: Some(number.to_string()),
+            year: Some(year.into()),
+            title: Some(format!("t{number}")),
+            ..TrackMeta::default()
+        };
+        Track { path: path.into(), meta, ..Track::default() }
     }
 
     fn library(tracks: Vec<Track>) -> Library {

@@ -127,7 +127,15 @@ fn apply_tags(meta: &mut TrackMeta, rev: &MetadataRevision) {
             Some(StandardTagKey::Artist) => set(&mut meta.artist),
             Some(StandardTagKey::Album) => set(&mut meta.album),
             Some(StandardTagKey::AlbumArtist) => set(&mut meta.album_artist),
-            Some(StandardTagKey::Date) | Some(StandardTagKey::OriginalDate) => set(&mut meta.year),
+            Some(StandardTagKey::Date) => set(&mut meta.year),
+            Some(StandardTagKey::OriginalDate) => {
+                set(&mut meta.original_date);
+                set(&mut meta.year);
+            }
+            Some(StandardTagKey::Bpm) => set(&mut meta.bpm),
+            Some(StandardTagKey::Label) => set(&mut meta.label),
+            Some(StandardTagKey::ContentGroup) => set(&mut meta.grouping),
+            Some(StandardTagKey::MusicBrainzRecordingId) => set(&mut meta.musicbrainz_track_id),
             Some(StandardTagKey::Genre) => set(&mut meta.genre),
             Some(StandardTagKey::TrackNumber) => set(&mut meta.track),
             Some(StandardTagKey::DiscNumber) => set(&mut meta.disc),
@@ -203,6 +211,7 @@ impl Decoder {
         meta.channels = Some(channels);
         meta.codec = Some(codec_name.clone());
         meta.bitrate_kbps = bitrate_kbps;
+        meta.bits_per_sample = params.bits_per_sample;
         let info = StreamInfo { sample_rate, channels, length_ms, bitrate_kbps, codec: codec_name, seekable };
         Ok((
             Decoder {

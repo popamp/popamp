@@ -9,6 +9,7 @@ pub mod files;
 pub mod history;
 pub mod ini;
 pub mod library;
+pub mod library_txt;
 pub mod meta;
 pub mod plain;
 pub mod playlist;

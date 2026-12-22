@@ -205,6 +205,11 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
+/// For serde's `skip_serializing_if`: a zero is not written.
+pub fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
 /// Keeps a field of a tab-separated line on its line: backslash, tab and line breaks are escaped.
 pub fn escape_field(s: &str) -> String {
     let mut out = String::with_capacity(s.len());

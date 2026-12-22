@@ -1073,10 +1073,10 @@ impl LibraryPane {
     fn find_in_list(&mut self, own: Vec<usize>) {
         self.artists = self.lib.groups_among(Group::Artist, &own);
         keep_pick(&mut self.artist, &self.artists);
-        let of_artist = self.of(own, |t| self.artist.as_ref().is_none_or(|a| &t.artist == a));
+        let of_artist = self.of(own, |t| self.artist.as_ref().is_none_or(|a| t.artist() == a));
         self.albums = self.lib.groups_among(Group::Album, &of_artist);
         keep_pick(&mut self.album, &self.albums);
-        self.shown = self.of(of_artist, |t| self.album.as_ref().is_none_or(|a| &t.album == a));
+        self.shown = self.of(of_artist, |t| self.album.as_ref().is_none_or(|a| t.album() == a));
     }
 
     /// All music's or a folder's artists and albums, and its tracks the
@@ -1130,7 +1130,7 @@ impl LibraryPane {
             return tr!("library.scanningDone", done = s.done);
         }
         let n = self.shown.len();
-        let ms: u64 = self.shown.iter().filter_map(|&i| self.lib.tracks[i].length_ms).sum();
+        let ms: u64 = self.shown.iter().filter_map(|&i| self.lib.tracks[i].length_ms()).sum();
         let tracks = trn!(n, "library.nTracks");
         if ms == 0 {
             tracks
@@ -1171,15 +1171,15 @@ impl LibraryPane {
     /// artist, album and year, and its format and bit rate.
     fn about_lines(&self) -> Option<[String; ABOUT_LINES]> {
         let t = self.focused()?;
-        let album = match (t.album.as_str(), t.year.as_str()) {
+        let album = match (t.album(), t.year()) {
             (album, "") => album.to_string(),
             ("", year) => year.to_string(),
             (album, year) => format!("{album} ({year})"),
         };
         let file = popamp_core::cue::split_location(&t.path).map_or(t.path.as_str(), |(sheet, _)| sheet);
         let kind = Path::new(file).extension().map(|e| e.to_string_lossy().to_uppercase()).unwrap_or_default();
-        let format = if t.bitrate_kbps == 0 { kind } else { tr!("library.column.kindBitrate", kind, b = t.bitrate_kbps) };
-        Some([t.title.clone(), t.artist.clone(), album, format])
+        let format = if t.bitrate_kbps() == 0 { kind } else { tr!("library.column.kindBitrate", kind, b = t.bitrate_kbps()) };
+        Some([t.title().to_string(), t.artist().to_string(), album, format])
     }
 
     /// The cover of the track at the cursor at `size`, as drawn.
@@ -1329,17 +1329,17 @@ impl LibraryPane {
             _ => String::new(),
         };
         match col {
-            Column::Artist => t.artist.clone(),
-            Column::Title => t.title.clone(),
-            Column::Album => t.album.clone(),
-            Column::Time => t.length_ms.map(format_duration_ms).unwrap_or_default(),
-            Column::Genre => t.genre.clone(),
-            Column::Year => t.year.clone(),
+            Column::Artist => t.artist().to_string(),
+            Column::Title => t.title().to_string(),
+            Column::Album => t.album().to_string(),
+            Column::Time => t.length_ms().map(format_duration_ms).unwrap_or_default(),
+            Column::Genre => t.genre().to_string(),
+            Column::Year => t.year().to_string(),
             Column::Rating => stars(self.lib.stats.get(&t.path).rating),
-            Column::Number => known(t.number.into()),
+            Column::Number => known(t.number().into()),
             Column::File => popamp_core::library::file_name(&t.path).to_string(),
-            Column::Comment => t.comment.clone(),
-            Column::Bitrate => known(t.bitrate_kbps.into()),
+            Column::Comment => t.comment().to_string(),
+            Column::Bitrate => known(t.bitrate_kbps().into()),
             Column::Plays => known(self.lib.stats.get(&t.path).plays.into()),
             Column::LastPlayed => date(self.lib.stats.get(&t.path).last_played),
             Column::Added => date(t.added),
@@ -2161,10 +2161,10 @@ impl Pen<'_, '_> {
 /// length until the player reads them again as it plays.
 fn queue_entry(t: &Track) -> Entry {
     let mut e = Entry::new(t.path.clone());
-    let name = if t.artist.is_empty() { t.title.clone() } else { format!("{} - {}", t.artist, t.title) };
+    let name = if t.artist().is_empty() { t.title().to_string() } else { format!("{} - {}", t.artist(), t.title()) };
     e.file_title = Some(name.clone());
     e.display = name;
-    e.length_ms = t.length_ms;
+    e.length_ms = t.length_ms();
     e
 }
 
@@ -2807,6 +2807,7 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use popamp_core::meta::TrackMeta;
 
     const R: Rect = rect(0, 0, 400, 300);
     const PX: i32 = 10;
@@ -2814,7 +2815,8 @@ mod tests {
     const AT: Place = Place { r: R, px: PX, thumb: Some((8, 18)) };
 
     fn track(path: &str, artist: &str, album: &str, title: &str) -> Track {
-        Track { path: path.into(), artist: artist.into(), album: album.into(), title: title.into(), ..Track::default() }
+        let meta = TrackMeta { artist: Some(artist.into()), album: Some(album.into()), title: Some(title.into()), ..TrackMeta::default() };
+        Track { path: path.into(), meta, ..Track::default() }
     }
 
     /// The pane showing its albums: Alpha's First and Beta's Second from
@@ -2946,7 +2948,7 @@ mod tests {
     }
 
     fn titles(p: &LibraryPane) -> Vec<&str> {
-        p.shown.iter().map(|&i| p.lib.tracks[i].title.as_str()).collect()
+        p.shown.iter().map(|&i| p.lib.tracks[i].title()).collect()
     }
 
     fn click(p: &mut LibraryPane, at: Rect, row: i32) -> Reaction {
@@ -2997,7 +2999,7 @@ mod tests {
         let mut p = pane();
         assert_eq!(p.about_lines(), None, "no track is picked");
         let t = &mut p.lib.tracks[0];
-        (t.year, t.bitrate_kbps) = ("1999".into(), 320);
+        (t.meta.year, t.meta.bitrate_kbps) = (Some("1999".into()), Some(320));
         let rows = p.parts(AT).table.rows;
         click(&mut p, rows, 0);
         p.release(AT, rows.x + 5, rows.y + 2);
@@ -3066,7 +3068,7 @@ mod tests {
     fn the_new_columns_show_the_number_file_bit_rate_and_plays() {
         let mut p = pane();
         let t = &mut p.lib.tracks[0];
-        (t.number, t.bitrate_kbps, t.comment, t.added) = (7, 320, "live".into(), 1_794_144_449);
+        (t.meta.track, t.meta.bitrate_kbps, t.meta.comment, t.added) = (Some("7".into()), Some(320), Some("live".into()), 1_794_144_449);
         p.lib.stats = popamp_core::stats::Stats::parse("P\t1794144449\t/music/1.mp3\nP\t1794144449\t/music/1.mp3\n");
         p.tz = jiff::tz::TimeZone::UTC;
         let t = p.lib.tracks[0].clone();
@@ -3500,8 +3502,8 @@ mod tests {
     fn the_status_counts_the_tracks_and_their_time() {
         let mut p = pane();
         assert_eq!(p.status(), "4 tracks", "no lengths known");
-        p.lib.tracks[0].length_ms = Some(3_600_000);
-        p.lib.tracks[3].length_ms = Some(61_000);
+        p.lib.tracks[0].meta.length_ms = Some(3_600_000);
+        p.lib.tracks[3].meta.length_ms = Some(61_000);
         p.refresh();
         assert_eq!(p.status(), "4 tracks [1:01:01]");
     }
@@ -3528,7 +3530,8 @@ mod tests {
             let events = events.into_inner();
             let [LibEvent::Folder(1, f, found), LibEvent::Done(1)] = events.as_slice() else { panic!("{events:?}") };
             assert_eq!(f, &folder);
-            let mut names: Vec<(String, String, u64)> = found.iter().map(|t| (t.title.clone(), t.artist.clone(), t.added.min(7))).collect();
+            let mut names: Vec<(String, String, u64)> =
+                found.iter().map(|t| (t.title().to_string(), t.artist().to_string(), t.added.min(7))).collect();
             names.sort();
             names
         };
@@ -3579,7 +3582,7 @@ mod tests {
         );
         let events = events.into_inner();
         let [LibEvent::Folder(1, _, found), LibEvent::Done(1)] = events.as_slice() else { panic!("{events:?}") };
-        assert_eq!(found.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["One", "Two"]);
+        assert_eq!(found.iter().map(|t| t.title()).collect::<Vec<_>>(), ["One", "Two"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -3689,7 +3692,7 @@ mod tests {
         popamp_audio::tags::write(&path, &changes).unwrap();
         m.tags_changed(&file);
         assert_eq!((titles(&m.library), m.library.lib.tracks[0].added), (vec!["New"], 7), "read again, still added then");
-        assert_eq!(Library::load(&m.paths.library_file()).tracks[0].title, "New", "and saved");
+        assert_eq!(Library::load(&m.paths.library_file()).tracks[0].title(), "New", "and saved");
         m.exec(Command::FileInfo);
         assert!(m.info_entry().is_none(), "File info from the player is about the playlist again");
         std::fs::remove_dir_all(&dir).unwrap();
@@ -3926,7 +3929,11 @@ mod tests {
     #[test]
     fn a_rescan_hands_the_rating_to_the_file_under_its_new_name() {
         let mut m = Model::for_tests();
-        let file = |path: &str| Track { stamp: Stamp { size: 1234, modified: 1 }, length_ms: Some(5000), ..track(path, "A", "", "Song") };
+        let file = |path: &str| {
+            let mut t = Track { stamp: Stamp { size: 1234, modified: 1 }, ..track(path, "A", "", "Song") };
+            t.meta.length_ms = Some(5000);
+            t
+        };
         m.library.lib.add_folder("/music");
         m.library.lib.tracks = vec![file("/music/a.mp3")];
         m.library.lib.stats.rate(&m.paths.stats_file(), "/music/a.mp3", Rating::new(4).unwrap());

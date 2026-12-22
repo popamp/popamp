@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The library is kept in `library.jsonl`**, one JSON object per track,
+  its tags under their standard names (`albumartist`, `tracknumber`,
+  `date`...). Each track keeps only the values it has, and keys Popamp
+  does not know are kept, so the file can grow without changing its
+  form. The first start reads `library.txt` once into the new file and
+  leaves the old one where it was.
+- The library now also keeps the album artist, disc, composer, BPM,
+  original date, label, grouping, MusicBrainz track ID, ReplayGain,
+  sample rate, channels, bit depth and codec of each track.
+
 ## [1.5.1] - 2026-12-22
 
 ### Fixed

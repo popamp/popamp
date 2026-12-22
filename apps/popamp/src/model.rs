@@ -176,7 +176,7 @@ pub struct Model {
     pub scanned: Arc<Scanned>,
     /// Where the ReplayGain scan is; its window shows it.
     pub scan: crate::scan::ScanState,
-    /// The media library, kept in `library.txt`, and what its window shows.
+    /// The media library, kept in `library.jsonl`, and what its window shows.
     pub library: crate::library::LibraryPane,
     pub vis: Vis,
     pub ui: Vec<UiReq>,
@@ -339,6 +339,9 @@ impl Model {
         let history = History::load(&paths.history_file());
         let scanned = Arc::new(Scanned::load(&paths.replaygain_file()));
         let format = Format::cached(&config.settings.titlefmt);
+        if let Err(e) = popamp_core::library_txt::migrate(&paths.library_file()) {
+            log::warn!("library.txt not moved to library.jsonl: {e}");
+        }
         let mut lib = popamp_core::library::Library::load(&paths.library_file());
         lib.stats = Stats::load(&paths.stats_file());
         let mut library = crate::library::LibraryPane::new(lib);
