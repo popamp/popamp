@@ -9,6 +9,9 @@ description = "Answers the host's tests; see tests/test-plugin."
 hosts = ["test.invalid"]
 slow = true
 
+[library]
+title = "Test catalog"
+
 [permissions]
 net = ["test.invalid"]
 files = "read"

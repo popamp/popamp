@@ -18,6 +18,9 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::path::Path;
 
+/// What a catalog of a plug-in is asked, and what a folder of it holds.
+pub use popamp_plugin_api::{Browse, Contents, Folder};
+
 /// One audio file of the library, with the tags it had when it was read.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Track {

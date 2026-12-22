@@ -24,8 +24,8 @@ use popamp_audio::source::{Context, Playback, Source};
 use popamp_core::meta::TrackMeta;
 use popamp_core::plformats::Item;
 use popamp_plugin_api::{
-    bytes_of, calls, config, host, samples_of, Beside, BesideText, BesideWrite, Done, ExecOutput, ExecRequest, Feed, FileInfo, Format,
-    HttpRequest, Play, Publish, Range, ReadRequest, SetTimer, Stream, StreamOpen, Timer, Track, Version, STATE_MAX, VERSION,
+    bytes_of, calls, config, host, samples_of, Beside, BesideText, BesideWrite, Browse, Contents, Done, ExecOutput, ExecRequest, Feed,
+    FileInfo, Format, HttpRequest, Play, Publish, Range, ReadRequest, SetTimer, Stream, StreamOpen, Timer, Version, STATE_MAX, VERSION,
 };
 use popamp_skin::panel::{Panel, Words};
 use serde::de::DeserializeOwned;
@@ -493,20 +493,15 @@ impl Source for Plugin {
         &self.manifest.id
     }
 
+    /// The URLs on its hosts, and the locations that start with its id and
+    /// a colon (`radio:jazz/96064`).
     fn handles(&self, location: &str) -> bool {
-        !self.is_off() && self.spec().is_some_and(|s| s.takes(location))
+        let own = location.strip_prefix(self.manifest.id.as_str()).is_some_and(|rest| rest.starts_with(':'));
+        !self.is_off() && self.spec().is_some_and(|s| own || s.takes(location))
     }
 
     fn expand(&self, location: &str, _cx: &Context) -> Result<Option<Vec<Item>>, String> {
-        let tracks: Option<Vec<Track>> = self.call(calls::EXPAND, location)?;
-        Ok(tracks.map(|t| {
-            t.into_iter()
-                .map(|t| Item {
-                    location: t.location,
-                    meta: TrackMeta { title: t.meta.title, length_ms: t.meta.length_ms, ..TrackMeta::default() },
-                })
-                .collect()
-        }))
+        self.call(calls::EXPAND, location)
     }
 
     fn describe(&self, location: &str) -> Option<Result<TrackMeta, String>> {
@@ -522,6 +517,17 @@ impl Source for Plugin {
 
     fn slow(&self) -> bool {
         self.spec().is_some_and(|s| s.slow)
+    }
+
+    fn catalog(&self) -> Option<&str> {
+        self.manifest.library.as_ref().map(|l| l.title.as_str())
+    }
+
+    fn browse(&self, ask: &Browse) -> Result<Contents, String> {
+        match self.catalog() {
+            Some(_) => self.call(calls::BROWSE, ask),
+            None => Err(format!("plug-in {} is no catalog", self.manifest.id)),
+        }
     }
 }
 
@@ -1175,6 +1181,26 @@ default = "ffmpeg"
 
     fn open(p: &Plugin, path: &str) -> Result<Playback, String> {
         p.open(&format!("{AT}{path}"), &Context::default())
+    }
+
+    #[test]
+    fn a_catalog_gives_its_folders_by_level_or_whole_in_parts_and_takes_its_own_locations() {
+        let p = test_plugin(&[], CALL_TIME);
+        assert_eq!(p.catalog(), Some("Test catalog"));
+        assert!(p.handles("test:rock/1") && !p.handles("tests:rock/1") && !p.handles("other:test:1"), "its id and a colon");
+        let top = p.browse(&Browse::default()).unwrap();
+        let names: Vec<(&str, bool)> = top.folders.iter().map(|f| (f.title.as_str(), f.contents.is_some())).collect();
+        assert_eq!(names, [("Jazz", true), ("Rock", false)], "Jazz given opened, Rock to open later");
+        let whole = p.browse(&Browse { whole: true, ..Browse::default() }).unwrap();
+        assert!(whole.folders.iter().all(|f| f.contents.is_some()), "the whole tree when asked");
+        let first = p.browse(&Browse { node: "rock".into(), ..Browse::default() }).unwrap();
+        let rest = p.browse(&Browse { node: "rock".into(), more: first.more.clone(), ..Browse::default() }).unwrap();
+        let at = |c: &Contents| c.tracks.iter().map(|t| t.location.clone()).collect::<Vec<_>>();
+        assert_eq!(
+            (at(&first), at(&rest), rest.more),
+            (vec!["test:rock/1".to_string(), "test:rock/2".into()], vec!["test:rock/3".to_string()], None)
+        );
+        assert!(p.browse(&Browse { node: "nowhere".into(), ..Browse::default() }).is_err());
     }
 
     #[test]

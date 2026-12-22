@@ -25,6 +25,15 @@ pub struct Manifest {
     pub events: Vec<Event>,
     /// Its panel, which only a panel plug-in may have.
     pub panel: Option<PanelSpec>,
+    /// Its entry in the library's tree, which makes a source a catalog.
+    pub library: Option<LibrarySpec>,
+}
+
+/// `[library]`: a catalog's entry in the library's tree.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LibrarySpec {
+    pub title: String,
 }
 
 /// `[panel]`: the file of a plug-in's panel and its name.
@@ -199,6 +208,7 @@ struct File {
     settings: Vec<Setting>,
     events: Option<Events>,
     panel: Option<PanelSpec>,
+    library: Option<LibrarySpec>,
     #[serde(default)]
     #[allow(dead_code)] // Checked by `Head`.
     min_popamp: Option<String>,
@@ -241,6 +251,7 @@ impl Manifest {
         check_settings(&f.settings)?;
         let events = check_events(&kind, f.events)?;
         check_panel(&kind, f.panel.as_ref())?;
+        check_library(&kind, f.library.as_ref())?;
         Ok(Manifest {
             id: f.id,
             name: f.name,
@@ -252,6 +263,7 @@ impl Manifest {
             settings: f.settings,
             events,
             panel: f.panel,
+            library: f.library,
         })
     }
 }
@@ -309,10 +321,24 @@ fn check_panel(kind: &Kind, panel: Option<&PanelSpec>) -> Result<(), String> {
     if p.file.is_empty() || !inside {
         return Err(format!("the panel's file {:?} is not a path inside the plug-in's folder", p.file));
     }
-    let title = p.title.trim().chars().count();
-    match (1..=40).contains(&title) && !p.title.contains('\n') {
+    check_title("panel", &p.title)
+}
+
+/// A catalog's `[library]`, which only a source has.
+fn check_library(kind: &Kind, library: Option<&LibrarySpec>) -> Result<(), String> {
+    let Some(l) = library else { return Ok(()) };
+    match kind {
+        Kind::Source(_) => check_title("library", &l.title),
+        _ => Err("only a source has a [library] table".into()),
+    }
+}
+
+/// A name the player shows in a menu or a tree: one short line.
+fn check_title(of: &str, title: &str) -> Result<(), String> {
+    let length = title.trim().chars().count();
+    match (1..=40).contains(&length) && !title.contains('\n') {
         true => Ok(()),
-        false => Err("the panel's title is one line of 1 to 40 characters".into()),
+        false => Err(format!("the {of}'s title is one line of 1 to 40 characters")),
     }
 }
 
@@ -512,6 +538,18 @@ default = "yt-dlp"
     fn with(change: (&str, &str)) -> Result<Manifest, String> {
         assert!(YOUTUBE.contains(change.0), "{}", change.0);
         Manifest::parse(&YOUTUBE.replacen(change.0, change.1, 1))
+    }
+
+    #[test]
+    fn a_source_with_a_library_table_is_a_catalog_with_a_short_title() {
+        let catalog = |table: &str| with(("slow = true\n", &format!("slow = true\n\n[library]\n{table}\n")));
+        assert_eq!(catalog("title = \"Internet radio\"").unwrap().library, Some(LibrarySpec { title: "Internet radio".into() }));
+        assert_eq!(Manifest::parse(YOUTUBE).unwrap().library, None, "a source without it is no catalog");
+        let short = "the library's title is one line of 1 to 40 characters";
+        assert_eq!(catalog("title = \" \"").unwrap_err(), short);
+        assert_eq!(catalog(&format!("title = \"{}\"", "x".repeat(41))).unwrap_err(), short);
+        let dsp = "id = \"d\"\nname = \"D\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"dsp\"\n[library]\ntitle = \"D\"\n";
+        assert_eq!(Manifest::parse(dsp).unwrap_err(), "only a source has a [library] table");
     }
 
     #[test]

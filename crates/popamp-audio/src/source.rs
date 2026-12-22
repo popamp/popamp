@@ -10,6 +10,7 @@ use crate::formats::Decoders;
 use crate::pipe::Pipe;
 use parking_lot::{Condvar, Mutex};
 use popamp_core::cue;
+use popamp_core::library::{Browse, Contents};
 use popamp_core::meta::TrackMeta;
 use popamp_core::playlist::is_url;
 use popamp_core::plformats::{self, is_playlist, Item};
@@ -93,6 +94,14 @@ pub trait Source: Send + Sync {
     fn slow(&self) -> bool {
         false
     }
+    /// For a catalog, its name in the library's tree.
+    fn catalog(&self) -> Option<&str> {
+        None
+    }
+    /// What a folder of a catalog holds; called on a worker thread.
+    fn browse(&self, _ask: &Browse) -> Result<Contents, String> {
+        Err("not a catalog".into())
+    }
 }
 
 /// The sources in the order they are asked: plug-ins, then HTTP, CUE
@@ -142,6 +151,11 @@ impl Sources {
     /// thread, which only asks how a location behaves.
     pub fn of_now(&self, location: &str) -> Arc<dyn Source> {
         Self::pick(self.all.lock().as_deref().unwrap_or_default(), location)
+    }
+
+    /// The catalogs among the plug-ins, in their order; none while they load.
+    pub fn catalogs(&self) -> Vec<Arc<dyn Source>> {
+        self.all.lock().iter().flatten().filter(|s| s.catalog().is_some()).cloned().collect()
     }
 
     fn pick(all: &[Arc<dyn Source>], location: &str) -> Arc<dyn Source> {
@@ -389,8 +403,8 @@ fn sheets_over_files(mut sheets: Vec<String>, mut files: Vec<String>, decoders: 
 mod tests {
     use super::*;
 
-    /// A source that takes `test:` locations.
-    struct Test;
+    /// A source that takes `test:` locations; a catalog of that name, if any.
+    struct Test(Option<&'static str>);
 
     impl Source for Test {
         fn id(&self) -> &str {
@@ -408,13 +422,25 @@ mod tests {
         fn open(&self, _: &str, _: &Context) -> Result<Playback, String> {
             Err("test".into())
         }
+        fn catalog(&self) -> Option<&str> {
+            self.0
+        }
+    }
+
+    #[test]
+    fn the_catalogs_are_the_plugins_with_a_place_in_the_library() {
+        let sources = Sources::waiting();
+        assert!(sources.catalogs().is_empty(), "none while the plug-ins load, and no waiting");
+        sources.set_plugins(vec![Arc::new(Test(None)), Arc::new(Test(Some("Radio")))], Decoders::default());
+        let names: Vec<Option<String>> = sources.catalogs().iter().map(|c| c.catalog().map(str::to_string)).collect();
+        assert_eq!(names, [Some("Radio".to_string())]);
     }
 
     #[test]
     fn each_location_goes_to_its_source_and_added_ones_are_asked_first() {
         let sources = Sources::default();
         assert_eq!(sources.of("test:1").id(), "file");
-        sources.set_plugins(vec![Arc::new(Test)], Decoders::default());
+        sources.set_plugins(vec![Arc::new(Test(None))], Decoders::default());
         for (loc, id) in [
             ("test:1", "test"),
             ("http://radio:8000/stream", "http"),
@@ -439,7 +465,7 @@ mod tests {
             std::thread::spawn(move || sources.of("test:1").id().to_string())
         };
         std::thread::sleep(std::time::Duration::from_millis(100));
-        sources.set_plugins(vec![Arc::new(Test)], Decoders::default());
+        sources.set_plugins(vec![Arc::new(Test(None))], Decoders::default());
         assert_eq!(asker.join().unwrap(), "test");
     }
 

@@ -8,8 +8,8 @@
 
 use extism_pdk::*;
 use popamp_plugin_api::{
-    bytes_of, config as keys, samples_of, ExecOutput, ExecRequest, FileData, FileInfo, Format, HttpResponse, Listing, Play, Range,
-    ReadRequest, Stream, Track, TrackMeta, VERSION,
+    bytes_of, config as keys, samples_of, Browse, Contents, ExecOutput, ExecRequest, FileData, FileInfo, Folder, Format, HttpResponse,
+    Listing, Play, Range, ReadRequest, Stream, Track, TrackMeta, VERSION,
 };
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -64,18 +64,51 @@ pub fn api_version(_: String) -> FnResult<Json<popamp_plugin_api::Version>> {
     Ok(Json(VERSION))
 }
 
+/// A catalog: Jazz given opened, Rock to open later, in two parts.
+#[plugin_fn]
+pub fn browse(Json(ask): Json<Browse>) -> FnResult<Json<Contents>> {
+    let station = |id: &str| Track {
+        location: format!("test:{id}"),
+        meta: TrackMeta { title: Some(format!("Station {id}")), ..TrackMeta::default() },
+    };
+    let rock = |more: Option<&str>| match more {
+        None => Contents { tracks: vec![station("rock/1"), station("rock/2")], more: Some("2".into()), ..Contents::default() },
+        Some(_) => Contents { tracks: vec![station("rock/3")], ..Contents::default() },
+    };
+    Ok(Json(match ask.node.as_str() {
+        "" => Contents {
+            folders: vec![
+                Folder {
+                    id: "jazz".into(),
+                    title: "Jazz".into(),
+                    contents: Some(Contents { tracks: vec![station("jazz/1")], ..Contents::default() }),
+                },
+                Folder { id: "rock".into(), title: "Rock".into(), contents: ask.whole.then(|| rock(None)) },
+            ],
+            ..Contents::default()
+        },
+        "rock" => rock(ask.more.as_deref()),
+        other => return Err(WithReturnCode::new(Error::msg(format!("no folder {other}")), 1)),
+    }))
+}
+
 #[plugin_fn]
 pub fn expand(Json(location): Json<String>) -> FnResult<Json<Option<Vec<Track>>>> {
     Ok(Json((path(&location) == "/list").then(|| {
         (1..=2)
-            .map(|i| Track { location: format!("{location}/{i}"), meta: TrackMeta { title: Some(format!("Track {i}")), length_ms: Some(i * 1000), ..TrackMeta::default() } })
+            .map(|i| Track {
+                location: format!("{location}/{i}"),
+                meta: TrackMeta { title: Some(format!("Track {i}")), length_ms: Some(i * 1000), ..TrackMeta::default() },
+            })
             .collect()
     })))
 }
 
 #[plugin_fn]
 pub fn describe(Json(location): Json<String>) -> FnResult<Json<Option<TrackMeta>>> {
-    Ok(Json((path(&location) != "/untagged").then(|| TrackMeta { title: Some(format!("Title of {}", path(&location))), ..Default::default() })))
+    Ok(Json(
+        (path(&location) != "/untagged").then(|| TrackMeta { title: Some(format!("Title of {}", path(&location))), ..Default::default() }),
+    ))
 }
 
 #[plugin_fn]
