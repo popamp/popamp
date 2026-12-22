@@ -517,6 +517,8 @@ deleteSmartPlaylistAsk = "Slimme afspeellijst ‘{name}’ verwijderen?"
 deleteFiles = "Bestanden wissen"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["{n} bestand definitief van schijf wissen?\n\n{files}", "{n} bestanden definitief van schijf wissen?\n\n{files}"]
+# CANNOT DELETE SOME FILES, SEE THE LOG
+cannotDelete = "SOMMIGE BESTANDEN NIET VERWIJDERD, ZIE HET LOGBOEK"
 # SAVE FAILED: {e}
 saveFailed = "OPSLAAN MISLUKT: {e}"
 # EMPTY EQ FILE

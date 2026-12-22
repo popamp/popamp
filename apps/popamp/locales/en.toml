@@ -274,6 +274,7 @@ deleteSmartPlaylist = "Delete smart playlist"
 deleteSmartPlaylistAsk = "Delete the smart playlist “{name}”?"
 deleteFiles = "Delete files"
 deleteFilesAsk = ["Permanently delete {n} file from disk?\n\n{files}", "Permanently delete {n} files from disk?\n\n{files}"]
+cannotDelete = "CANNOT DELETE SOME FILES, SEE THE LOG"
 saveFailed = "SAVE FAILED: {e}"
 emptyEqFile = "EMPTY EQ FILE"
 eqFileError = "EQ FILE ERROR: {e}"

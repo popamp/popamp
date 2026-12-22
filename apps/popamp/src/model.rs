@@ -1511,16 +1511,46 @@ impl Model {
             }
             DialogKind::ConfirmPhysicalRemove { paths } => {
                 if first.as_deref() == Some("yes") {
-                    for p in &paths {
-                        if let Err(e) = std::fs::remove_file(p) {
-                            log::warn!("cannot delete {p}: {e}");
-                        }
-                    }
-                    self.playlist.remove_selected();
-                    self.pl_dirty += 1;
+                    self.delete_files(&paths);
                 }
             }
         }
+    }
+
+    /// Asks whether to delete the files among `locations` from disk.
+    fn ask_to_delete(&mut self, mut locations: Vec<String>) {
+        locations.retain(|l| popamp_core::playlist::is_file(l));
+        if !locations.is_empty() {
+            self.request_dialog(DialogKind::ConfirmPhysicalRemove { paths: locations });
+        }
+    }
+
+    /// Deletes the files at `paths` for good, then forgets those deleted:
+    /// they leave the playlist, the library and its plays and ratings.
+    pub(crate) fn delete_files(&mut self, paths: &[String]) {
+        let gone: Vec<String> = paths
+            .iter()
+            .filter(|p| match std::fs::remove_file(p) {
+                Ok(()) => true,
+                Err(e) => {
+                    log::warn!("cannot delete {p}: {e}");
+                    false
+                }
+            })
+            .cloned()
+            .collect();
+        if gone.len() < paths.len() {
+            self.flash(tr!("dialog.cannotDelete"));
+        }
+        self.playlist.remove_locations(&gone);
+        self.lib_queue.remove_locations(&gone);
+        self.library.lib.forget_files(&gone);
+        self.save_library();
+        if let Err(e) = self.library.lib.stats.save(&self.paths.stats_file()) {
+            log::warn!("cannot save the play counts: {e}");
+        }
+        self.library.changed();
+        self.pl_dirty += 1;
     }
 
     pub fn install_skin(&mut self, src: &Path) {
@@ -1794,18 +1824,11 @@ impl Model {
                 self.pl_dirty += 1;
             }
             C::PhysicallyRemove => {
-                let paths: Vec<String> = self
-                    .playlist
-                    .selected_indices()
-                    .iter()
-                    .filter_map(|&i| self.playlist.entry(i))
-                    .filter(|e| e.is_file())
-                    .map(|e| e.location.clone())
-                    .collect();
-                if !paths.is_empty() {
-                    self.request_dialog(DialogKind::ConfirmPhysicalRemove { paths });
-                }
+                let paths: Vec<String> =
+                    self.playlist.selected_indices().iter().filter_map(|&i| self.playlist.entry(i)).map(|e| e.location.clone()).collect();
+                self.ask_to_delete(paths);
             }
+            C::LibraryDeleteFiles => self.ask_to_delete(self.library.selected_paths()),
             C::SelectAll => {
                 self.playlist.select_all(true);
                 self.pl_dirty += 1;
@@ -2324,6 +2347,7 @@ impl Model {
             MenuItem::sep(),
             MenuItem::cmd(tr!("menu.playlist.removeItems"), "Del", C::PlRemoveSelected),
             MenuItem::cmd(tr!("menu.playlist.cropItems"), "Ctrl+Del", C::PlCropSelected),
+            MenuItem::cmd(tr!("menu.buttons.deleteSelectedFiles"), "", C::PhysicallyRemove),
             MenuItem::sep(),
             MenuItem::cmd(tr!("menu.playlist.viewFileInfo"), "Alt+3", C::FileInfo),
             MenuItem::cmd(tr!("menu.playlist.playlistEntry"), "Ctrl+E", C::EditPlaylistEntry),
@@ -3138,5 +3162,31 @@ mod tests {
         m.exec(Command::PlRemoveSelected);
         m.next();
         assert_eq!(at(&m), Some("/music/4.mp3"));
+    }
+
+    /// The question waits; the selection may change meanwhile.
+    #[test]
+    fn delete_from_disk_in_the_row_menu_deletes_the_files_it_asked_about() {
+        let mut m = Model::for_tests();
+        let music = m.paths.config_dir.join("music");
+        std::fs::create_dir_all(&music).unwrap();
+        let [a, b] = ["a.mp3", "b.mp3"].map(|n| {
+            std::fs::write(music.join(n), b"not music").unwrap();
+            music.join(n).to_string_lossy().into_owned()
+        });
+        let items = [a.as_str(), b.as_str(), "https://radio.example/live"]
+            .map(|l| Item { location: l.to_string(), meta: TrackMeta::default() })
+            .to_vec();
+        m.on_expanded(items, AddMode::Append);
+        assert!(m.playlist_row_menu().iter().any(|i| i.label.starts_with("Physically remove")), "in the row menu");
+        m.playlist.select_all(true);
+        m.exec(Command::PhysicallyRemove);
+        let Some(UiReq::Dialog(kind, Request::Question { text, .. })) = m.ui.pop() else { panic!("no question") };
+        assert!(text.starts_with("Permanently delete 2 files"), "a stream is no file: {text}");
+        m.playlist.select_all(false);
+        m.on_dialog(DialogResult { kind, values: vec!["yes".into()] });
+        assert!(!Path::new(&a).exists() && !Path::new(&b).exists());
+        let left: Vec<&str> = m.playlist.entries().iter().map(|e| e.location.as_str()).collect();
+        assert_eq!(left, ["https://radio.example/live"]);
     }
 }

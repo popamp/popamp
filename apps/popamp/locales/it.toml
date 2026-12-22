@@ -517,6 +517,8 @@ deleteSmartPlaylistAsk = "Eliminare la playlist intelligente «{name}»?"
 deleteFiles = "Elimina file"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["Eliminare per sempre {n} file dal disco?\n\n{files}", "Eliminare per sempre {n} file dal disco?\n\n{files}"]
+# CANNOT DELETE SOME FILES, SEE THE LOG
+cannotDelete = "ALCUNI FILE NON ELIMINATI, VEDI IL LOG"
 # SAVE FAILED: {e}
 saveFailed = "SALVATAGGIO NON RIUSCITO: {e}"
 # EMPTY EQ FILE

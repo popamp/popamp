@@ -517,6 +517,8 @@ deleteSmartPlaylistAsk = "Supprimer la liste intelligente « {name} » ?"
 deleteFiles = "Supprimer des fichiers"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["Supprimer définitivement {n} fichier du disque ?\n\n{files}", "Supprimer définitivement {n} fichiers du disque ?\n\n{files}"]
+# CANNOT DELETE SOME FILES, SEE THE LOG
+cannotDelete = "CERTAINS FICHIERS NON SUPPRIMÉS, VOIR LE JOURNAL"
 # SAVE FAILED: {e}
 saveFailed = "ÉCHEC DE L’ENREGISTREMENT : {e}"
 # EMPTY EQ FILE

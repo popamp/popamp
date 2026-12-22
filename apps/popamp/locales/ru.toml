@@ -517,6 +517,8 @@ deleteSmartPlaylistAsk = "Удалить умный плейлист «{name}»?
 deleteFiles = "Удаление файлов"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["Безвозвратно удалить {n} файл с диска?\n\n{files}", "Безвозвратно удалить {n} файла с диска?\n\n{files}", "Безвозвратно удалить {n} файлов с диска?\n\n{files}"]
+# CANNOT DELETE SOME FILES, SEE THE LOG
+cannotDelete = "НЕ ВСЕ ФАЙЛЫ УДАЛЕНЫ, СМ. ЖУРНАЛ"
 # SAVE FAILED: {e}
 saveFailed = "ОШИБКА СОХРАНЕНИЯ: {e}"
 # EMPTY EQ FILE

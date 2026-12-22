@@ -360,6 +360,13 @@ impl Library {
         self.drop_strays();
     }
 
+    /// Forgets the files at `paths`, deleted from disk: their tracks and
+    /// their plays and ratings.
+    pub fn forget_files(&mut self, paths: &[String]) {
+        self.tracks.retain(|t| !paths.contains(&t.path));
+        self.stats.forget(paths);
+    }
+
     /// Forgets the files that are in none of the folders; a catalog's
     /// tracks are its own to forget.
     fn drop_strays(&mut self) {
@@ -754,5 +761,21 @@ mod tests {
         assert_eq!((lib.folders.as_slice(), lib.tracks.len()), (["/more".to_string()].as_slice(), 0));
         assert!(lib.add_folder("/"), "a parent takes the folders inside it");
         assert_eq!(lib.folders, ["/"]);
+    }
+
+    #[test]
+    fn a_deleted_file_is_forgotten_with_its_plays() {
+        let mut lib = sample();
+        let gone = lib.tracks[0].path.clone();
+        lib.stats.rate(
+            &std::env::temp_dir().join(format!("popamp-forget-{}", std::process::id())),
+            &gone,
+            crate::stats::Rating::new(5).unwrap(),
+        );
+        let before = lib.tracks.len();
+        lib.forget_files(std::slice::from_ref(&gone));
+        assert_eq!(lib.tracks.len(), before - 1);
+        assert!(lib.tracks.iter().all(|t| t.path != gone));
+        assert_eq!(lib.stats.get(&gone).rating, crate::stats::Rating::NONE);
     }
 }

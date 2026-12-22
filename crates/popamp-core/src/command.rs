@@ -196,6 +196,7 @@ commands! {
     LibraryColumnHomepage = 50112,
     LibraryRenameTrack = 50113,
     LibraryCatalogRefresh = 50114,
+    LibraryDeleteFiles = 50115,
 }
 
 #[cfg(test)]
