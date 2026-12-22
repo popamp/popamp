@@ -4,8 +4,8 @@
 //! a chosen folder leads nowhere else.
 
 use crate::journal::Journal;
+use popamp_core::home;
 use popamp_plugin_api::{Entry, FileData, Listing, ReadRequest};
-use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
@@ -128,39 +128,7 @@ fn entry_of(path: &Path) -> Option<Entry> {
 
 /// The folders written in a setting: separated by `;`, `~` for the home.
 pub fn parse_folders(text: &str, home: Option<&Path>) -> Vec<PathBuf> {
-    text.split(';').map(str::trim).filter(|t| !t.is_empty()).filter_map(|t| expanded(t, home)).filter(|p| p.is_absolute()).collect()
-}
-
-fn expanded(text: &str, home: Option<&Path>) -> Option<PathBuf> {
-    match text.strip_prefix('~') {
-        None => Some(PathBuf::from(text)),
-        Some("") => home.map(Path::to_path_buf),
-        Some(rest) => rest.strip_prefix(['/', '\\']).and_then(|r| Some(home?.join(r))),
-    }
-}
-
-/// The user's music folder: named by their desktop, which translates it.
-pub fn music_folder(home: &Path) -> PathBuf {
-    let dirs = std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from).join("user-dirs.dirs");
-    std::fs::read_to_string(dirs).ok().and_then(|text| music_in_user_dirs(&text, home)).unwrap_or_else(|| home.join("Music"))
-}
-
-fn music_in_user_dirs(text: &str, home: &Path) -> Option<PathBuf> {
-    let line = text.lines().find_map(|l| l.trim().strip_prefix("XDG_MUSIC_DIR="))?;
-    let value = line.trim().trim_matches('"');
-    match value.strip_prefix("$HOME") {
-        Some(rest) => Some(home.join(rest.trim_start_matches('/'))),
-        None => Some(PathBuf::from(value)).filter(|p| p.is_absolute()),
-    }
-}
-
-/// `~` for the home, so a setting stays short and can be read.
-pub fn shown(path: &Path, home: Option<&Path>) -> String {
-    match home.and_then(|h| path.strip_prefix(h).ok()) {
-        Some(rest) if rest.as_os_str() == OsStr::new("") => "~".into(),
-        Some(rest) => format!("~/{}", rest.display()),
-        None => path.display().to_string(),
-    }
+    text.split(';').map(str::trim).filter(|t| !t.is_empty()).filter_map(|t| home::expanded(t, home)).filter(|p| p.is_absolute()).collect()
 }
 
 #[cfg(test)]
@@ -319,17 +287,5 @@ mod tests {
         let got = parse_folders(&format!(" ~/Music ; {ROOT}/mnt/a b;; relative ; ~ ;~other"), home);
         assert_eq!(got, [absolute("/home/u/Music"), absolute("/mnt/a b"), absolute("/home/u")]);
         assert_eq!(parse_folders("~/x", None), Vec::<PathBuf>::new());
-        assert_eq!(shown(&absolute("/home/u/Music"), home), "~/Music");
-        assert_eq!(shown(&absolute("/home/u"), home), "~");
-        assert_eq!(shown(&absolute("/mnt/a"), home), format!("{ROOT}/mnt/a"));
-    }
-
-    #[test]
-    fn the_music_folder_has_the_name_the_desktop_gave_it() {
-        let home = absolute("/home/u");
-        let text = "# comment\nXDG_DESKTOP_DIR=\"$HOME/x\"\nXDG_MUSIC_DIR=\"$HOME/Музыка\"\n";
-        assert_eq!(music_in_user_dirs(text, &home), Some(absolute("/home/u/Музыка")));
-        assert_eq!(music_in_user_dirs(&format!("XDG_MUSIC_DIR=\"{ROOT}/data/m\""), &home), Some(absolute("/data/m")));
-        assert_eq!(music_in_user_dirs("", &home), None);
     }
 }
