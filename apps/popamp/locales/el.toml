@@ -517,6 +517,8 @@ deleteSmartPlaylistAsk = "Διαγραφή της έξυπνης λίστας «
 deleteFiles = "Διαγραφή αρχείων"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["Οριστική διαγραφή {n} αρχείου από τον δίσκο;\n\n{files}", "Οριστική διαγραφή {n} αρχείων από τον δίσκο;\n\n{files}"]
+# CANNOT DELETE SOME FILES, SEE THE LOG
+cannotDelete = "ΚΑΠΟΙΑ ΑΡΧΕΙΑ ΔΕΝ ΔΙΑΓΡΑΦΗΚΑΝ, ΔΕΙΤΕ ΤΟ ΑΡΧΕΙΟ ΚΑΤΑΓΡΑΦΗΣ"
 # SAVE FAILED: {e}
 saveFailed = "Η ΑΠΟΘΗΚΕΥΣΗ ΑΠΕΤΥΧΕ: {e}"
 # EMPTY EQ FILE

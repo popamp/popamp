@@ -517,6 +517,8 @@ deleteSmartPlaylistAsk = "¿Eliminar la lista inteligente «{name}»?"
 deleteFiles = "Borrar archivos"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["¿Borrar definitivamente {n} archivo del disco?\n\n{files}", "¿Borrar definitivamente {n} archivos del disco?\n\n{files}"]
+# CANNOT DELETE SOME FILES, SEE THE LOG
+cannotDelete = "ALGUNOS ARCHIVOS NO SE BORRARON, VER EL REGISTRO"
 # SAVE FAILED: {e}
 saveFailed = "NO SE PUDO GUARDAR: {e}"
 # EMPTY EQ FILE

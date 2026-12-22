@@ -517,6 +517,8 @@ deleteSmartPlaylistAsk = "Usunąć inteligentną playlistę „{name}”?"
 deleteFiles = "Skasuj pliki"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["Trwale skasować {n} plik z dysku?\n\n{files}", "Trwale skasować {n} pliki z dysku?\n\n{files}", "Trwale skasować {n} plików z dysku?\n\n{files}"]
+# CANNOT DELETE SOME FILES, SEE THE LOG
+cannotDelete = "NIE USUNIĘTO NIEKTÓRYCH PLIKÓW, ZOBACZ DZIENNIK"
 # SAVE FAILED: {e}
 saveFailed = "ZAPIS NIE POWIÓDŁ SIĘ: {e}"
 # EMPTY EQ FILE

@@ -517,6 +517,8 @@ deleteSmartPlaylistAsk = "Smazat chytrý playlist „{name}“?"
 deleteFiles = "Smazat soubory"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["Trvale smazat {n} soubor z disku?\n\n{files}", "Trvale smazat {n} soubory z disku?\n\n{files}", "Trvale smazat {n} souborů z disku?\n\n{files}"]
+# CANNOT DELETE SOME FILES, SEE THE LOG
+cannotDelete = "NĚKTERÉ SOUBORY NESMAZÁNY, VIZ PROTOKOL"
 # SAVE FAILED: {e}
 saveFailed = "ULOŽENÍ SELHALO: {e}"
 # EMPTY EQ FILE

@@ -217,6 +217,10 @@ impl Playlist {
     pub fn crop_selected(&mut self) {
         self.retain_by(|e| e.selected);
     }
+    /// Takes off the entries of `locations`.
+    pub fn remove_locations(&mut self, locations: &[String]) {
+        self.retain_by(|e| !locations.contains(&e.location));
+    }
     pub fn remove_missing(&mut self) {
         self.retain_by(|e| !e.is_file() || std::path::Path::new(&e.location).exists());
     }

@@ -185,6 +185,11 @@ impl Stats {
         });
     }
 
+    /// Forgets the records of `paths`; written with the next save.
+    pub fn forget(&mut self, paths: &[String]) {
+        self.tracks.retain(|path, _| !paths.contains(path));
+    }
+
     /// How many tracks have plays or a rating.
     pub fn len(&self) -> usize {
         self.tracks.values().filter(|t| !t.is_empty()).count()

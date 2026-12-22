@@ -517,6 +517,8 @@ deleteSmartPlaylistAsk = "Excluir a playlist inteligente “{name}”?"
 deleteFiles = "Apagar arquivos"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["Apagar {n} arquivo do disco de vez?\n\n{files}", "Apagar {n} arquivos do disco de vez?\n\n{files}"]
+# CANNOT DELETE SOME FILES, SEE THE LOG
+cannotDelete = "ALGUNS ARQUIVOS NÃO FORAM APAGADOS, VEJA O LOG"
 # SAVE FAILED: {e}
 saveFailed = "FALHA AO SALVAR: {e}"
 # EMPTY EQ FILE
