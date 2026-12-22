@@ -899,6 +899,9 @@ pub struct LibraryPane {
     pub catalogs: Vec<Catalog>,
     /// The folders of catalogs to ask for: id and node.
     wanted: Vec<(String, String)>,
+    /// The catalog's folder the settings had on screen, shown once the
+    /// plug-ins have loaded.
+    awaited: Option<View>,
     scans: u64,
     /// When the last scan ended, or the library was opened: the timer of
     /// `ml_rescan_minutes` runs from it.
@@ -952,6 +955,7 @@ impl LibraryPane {
             scan: None,
             catalogs: Vec::new(),
             wanted: Vec::new(),
+            awaited: None,
             scans: 0,
             scanned_at: Instant::now(),
         };
@@ -1053,7 +1057,7 @@ impl LibraryPane {
             })
             .collect();
         open.sort();
-        let view = match &self.view {
+        let view = match self.awaited.as_ref().unwrap_or(&self.view) {
             View::All | View::Branch(_) => "all".to_string(),
             View::Albums => "albums".to_string(),
             View::Smart(n) => format!("smart:{}", escape_field(&self.smart[*n].name)),
@@ -1086,7 +1090,13 @@ impl LibraryPane {
         };
         self.view = View::All;
         self.grow_tree();
-        self.open_view(v.filter(|v| self.exists(v)).unwrap_or(View::All));
+        let (shown, awaited) = match v {
+            Some(v) if self.exists(&v) => (v, None),
+            Some(v @ View::Catalog(..)) => (View::All, Some(v)),
+            _ => (View::All, None),
+        };
+        self.open_view(shown);
+        self.awaited = awaited;
     }
 
     /// Opens a node of the tree that is shut, shuts one that is open.
@@ -1738,7 +1748,7 @@ impl LibraryPane {
                 Self::draw_sort_arrow(pen, t.header, (col, x, w), self.sort.1);
             }
         }
-        if self.lib.folders.is_empty() {
+        if self.lib.folders.is_empty() && self.catalog_view().is_none() {
             return Self::draw_empty(pen, p);
         }
         let (scroll, page) = self.window(p, List::Tracks);
@@ -1827,6 +1837,7 @@ impl LibraryPane {
         if matches!(v, View::Branch(_)) || v == self.view {
             return;
         }
+        self.awaited = None;
         if let View::Catalog(id, node) = &v {
             self.want(id, node);
         }

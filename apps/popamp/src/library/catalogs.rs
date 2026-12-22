@@ -164,7 +164,17 @@ impl Model {
             self.library.catalogs.push(c);
             self.library.ask_again(&id, "");
         }
+        // The folders left open last time that were never asked for.
+        let open: Vec<Node> = self.library.open.iter().filter(|n| matches!(n, Node::Catalog(..))).cloned().collect();
+        for n in open {
+            if let Node::Catalog(id, node) = n {
+                self.library.want(&id, &node);
+            }
+        }
         self.library.changed();
+        if let Some(v) = self.library.awaited.take().filter(|v| self.library.exists(v)) {
+            self.library.open_view(v);
+        }
     }
 
     #[cfg(feature = "plugins")]
@@ -382,13 +392,19 @@ mod tests {
         m.library.fold(Node::Catalog("radio".into(), String::new()));
         m.library.open_view(View::Catalog("radio".into(), "jazz".into()));
         answer(&mut m);
+        m.library.open.insert(Node::Catalog("radio".into(), "rock".into()));
+        let (open, view) = m.library.tree_state();
         let paths = m.paths.clone();
         let mut again = Model::headless(paths.clone(), popamp_core::config::Config::load(paths.config_dir.join("popamp.ini")));
         again.sources.set_plugins(vec![Arc::new(Radio)], popamp_audio::formats::Decoders::default());
+        again.library.restore_tree_state(&open, &view);
+        assert_eq!(again.library.tree_state().1, "catalog:radio:jazz", "kept while the plug-ins load");
         again.library_catalogs_changed();
-        again.library.open_view(View::Catalog("radio".into(), "jazz".into()));
+        assert_eq!(again.library.view, View::Catalog("radio".into(), "jazz".into()), "shown once they did");
         let titles: Vec<&str> = again.library.shown.iter().map(|&i| again.library.lib.tracks[i].title()).collect();
         assert_eq!(titles, ["Jazz FM"], "kept on disk, before the catalog answers");
-        assert!(again.library.wanted.iter().all(|(_, node)| node.is_empty()), "only its top is asked again: {:?}", again.library.wanted);
+        let mut wanted: Vec<&str> = again.library.wanted.iter().map(|(_, node)| node.as_str()).collect();
+        wanted.sort();
+        assert_eq!(wanted, ["", "rock"], "its top again, and a folder left open that it never gave");
     }
 }
