@@ -4,6 +4,7 @@
 
 use crate::command::Command;
 use crate::net::NetEntry;
+use popamp_core::catalog::About as LibrarySpec;
 use popamp_plugin_api::{Event, Version, VERSION};
 use serde::Deserialize;
 use std::path::Path;
@@ -27,13 +28,6 @@ pub struct Manifest {
     pub panel: Option<PanelSpec>,
     /// Its entry in the library's tree, which makes a source a catalog.
     pub library: Option<LibrarySpec>,
-}
-
-/// `[library]`: a catalog's entry in the library's tree.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LibrarySpec {
-    pub title: String,
 }
 
 /// `[panel]`: the file of a plug-in's panel and its name.
@@ -331,7 +325,7 @@ fn check_panel(kind: &Kind, panel: Option<&PanelSpec>) -> Result<(), String> {
 fn check_library(kind: &Kind, library: Option<&LibrarySpec>) -> Result<(), String> {
     let Some(l) = library else { return Ok(()) };
     match kind {
-        Kind::Source(_) => check_title("library", &l.title),
+        Kind::Source(_) => check_title("library", &l.title).and_then(|()| l.check_columns()),
         _ => Err("only a source has a [library] table".into()),
     }
 }
@@ -554,7 +548,13 @@ default = "yt-dlp"
     #[test]
     fn a_source_with_a_library_table_is_a_catalog_with_a_short_title() {
         let catalog = |table: &str| with(("slow = true\n", &format!("slow = true\n\n[library]\n{table}\n")));
-        assert_eq!(catalog("title = \"Internet radio\"").unwrap().library, Some(LibrarySpec { title: "Internet radio".into() }));
+        assert_eq!(
+            catalog("title = \"Internet radio\"").unwrap().library,
+            Some(LibrarySpec { title: "Internet radio".into(), columns: Vec::new() })
+        );
+        let columns = catalog("title = \"Radio\"\ncolumns = [\"title\", \"country\"]").unwrap().library.unwrap().columns;
+        assert_eq!(columns, ["title", "country"]);
+        assert_eq!(catalog("title = \"Radio\"\ncolumns = [\"title\", \"title\"]").unwrap_err(), "[library] has the column \"title\" twice");
         assert_eq!(Manifest::parse(YOUTUBE).unwrap().library, None, "a source without it is no catalog");
         let short = "the library's title is one line of 1 to 40 characters";
         assert_eq!(catalog("title = \" \"").unwrap_err(), short);

@@ -519,8 +519,8 @@ impl Source for Plugin {
         self.spec().is_some_and(|s| s.slow)
     }
 
-    fn catalog(&self) -> Option<&str> {
-        self.manifest.library.as_ref().map(|l| l.title.as_str())
+    fn catalog(&self) -> Option<&popamp_core::catalog::About> {
+        self.manifest.library.as_ref()
     }
 
     fn browse(&self, ask: &Browse) -> Result<Contents, String> {
@@ -1186,7 +1186,7 @@ default = "ffmpeg"
     #[test]
     fn a_catalog_gives_its_folders_by_level_or_whole_in_parts_and_takes_its_own_locations() {
         let p = test_plugin(&[], CALL_TIME);
-        assert_eq!(p.catalog(), Some("Test catalog"));
+        assert_eq!(p.catalog().map(|a| a.title.as_str()), Some("Test catalog"));
         assert!(p.handles("test:rock/1") && !p.handles("tests:rock/1") && !p.handles("other:test:1"), "its id and a colon");
         let top = p.browse(&Browse::default()).unwrap();
         let names: Vec<(&str, bool)> = top.folders.iter().map(|f| (f.title.as_str(), f.contents.is_some())).collect();

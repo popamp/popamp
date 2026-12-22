@@ -4,7 +4,7 @@
 //! the library knew is shown at once and asked again behind it; a spinner
 //! on a row says that it is being asked.
 
-use super::{LibEvent, LibraryPane, Node, Row, View};
+use super::{Columns, LibEvent, LibraryPane, Node, Row, View};
 use crate::model::{AppEvent, Model};
 use popamp_core::catalog::Tree;
 use popamp_core::library::{Browse, Contents};
@@ -14,6 +14,10 @@ use std::sync::Arc;
 /// The limit of a catalog plug-in's settings that says to ask for its
 /// whole tree at once: `true` or nothing.
 pub const WHOLE: &str = "whole";
+/// The limit of a catalog plug-in's settings with the columns the user
+/// set for it and their widths, as `ml_columns` has the library's; none
+/// or empty for the plug-in's own.
+pub const COLUMNS: &str = "columns";
 /// The parts of one folder asked for at most, so that a plug-in that
 /// always has more cannot ask forever.
 const MAX_PARTS: usize = 1000;
@@ -25,6 +29,9 @@ pub struct Catalog {
     pub id: String,
     pub title: String,
     pub tree: Tree,
+    /// The columns its manifest names, and those the table shows.
+    pub first: Columns,
+    pub columns: Columns,
     /// The folders being asked for, by node.
     pub asking: HashSet<String>,
 }
@@ -128,6 +135,29 @@ impl LibraryPane {
         }
     }
 
+    /// The catalog on screen.
+    fn catalog_shown(&self) -> Option<&Catalog> {
+        self.catalog_view().and_then(|(id, _)| self.catalog(id))
+    }
+
+    /// The columns of the table: the catalog's on screen, or the library's.
+    pub(super) fn table_columns(&self) -> &Columns {
+        self.catalog_shown().map_or(&self.columns, |c| &c.columns)
+    }
+
+    pub(super) fn table_columns_mut(&mut self) -> &mut Columns {
+        let id = self.catalog_shown().map(|c| c.id.clone());
+        match self.catalogs.iter_mut().find(|c| Some(&c.id) == id.as_ref()) {
+            Some(c) => &mut c.columns,
+            None => &mut self.columns,
+        }
+    }
+
+    /// The columns a reset gives the table.
+    pub(super) fn first_columns(&self) -> Columns {
+        self.catalog_shown().map_or_else(Columns::default, |c| c.first.clone())
+    }
+
     /// The catalog and the folder on screen.
     pub fn catalog_view(&self) -> Option<(&str, &str)> {
         match &self.view {
@@ -155,12 +185,15 @@ impl Model {
         let mut before = std::mem::take(&mut self.library.catalogs);
         for source in self.sources.catalogs() {
             let id = source.id().to_string();
-            let title = source.catalog().unwrap_or(&id).to_string();
+            let Some(about) = source.catalog() else { continue };
             let mut c = match before.iter().position(|c| c.id == id) {
                 Some(i) => before.swap_remove(i),
                 None => Catalog { tree: self.load_catalog(&id), id: id.clone(), ..Catalog::default() },
             };
-            c.title = title;
+            c.title = about.title.clone();
+            c.first = Columns::of_keys(&about.columns);
+            let set = self.config.plugins().limit(&id, COLUMNS).filter(|s| !s.is_empty()).map(Columns::parse);
+            c.columns = set.unwrap_or_else(|| c.first.clone());
             self.library.catalogs.push(c);
             self.library.ask_again(&id, "");
         }
@@ -273,8 +306,12 @@ mod tests {
         fn open(&self, _: &str, _: &popamp_audio::source::Context) -> Result<popamp_audio::source::Playback, String> {
             Err("no sound in a test".into())
         }
-        fn catalog(&self) -> Option<&str> {
-            Some("Internet radio")
+        fn catalog(&self) -> Option<&popamp_core::catalog::About> {
+            static ABOUT: std::sync::LazyLock<popamp_core::catalog::About> = std::sync::LazyLock::new(|| popamp_core::catalog::About {
+                title: "Internet radio".into(),
+                columns: vec!["title".into(), "genre".into(), "country".into()],
+            });
+            Some(&ABOUT)
         }
         fn browse(&self, ask: &Browse) -> Result<Contents, String> {
             let station = |n: &str, title: &str| CatalogTrack {
@@ -381,6 +418,40 @@ mod tests {
         let e = super::super::queue_entry(&m.library.lib.tracks[m.library.shown[0]]);
         assert_eq!((e.display.as_str(), e.meta.as_ref().and_then(|t| t.title.as_deref())), ("My jazz", Some("My jazz")));
         assert!(!crate::model::wants_meta(&e), "the catalog's tags are known, the user's title in them");
+    }
+
+    #[cfg(feature = "plugins")]
+    fn keys(c: &super::super::Columns) -> String {
+        c.to_setting().split(',').map(|c| c.split(':').next().unwrap_or("")).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    #[cfg(feature = "plugins")]
+    fn a_catalog_shows_its_own_columns_which_the_user_may_change_for_it_alone() {
+        let mut m = model();
+        m.library_catalogs_changed();
+        answer(&mut m);
+        let library = keys(m.library.table_columns());
+        m.library.open_view(View::Catalog("radio".into(), "jazz".into()));
+        assert_eq!(keys(m.library.table_columns()), "title genre country", "the plug-in's, on every folder");
+        m.library_column_command(popamp_core::Command::LibraryColumnRating);
+        assert_eq!(keys(m.library.table_columns()), "title genre country rating");
+        assert_eq!(m.config.plugins().limit("radio", COLUMNS).map(|s| s.contains("rating")), Some(true), "kept for the catalog");
+        m.library.open_view(View::All);
+        assert_eq!(keys(m.library.table_columns()), library, "the library's own stay as they were");
+        assert_eq!(m.settings().ml_columns, "");
+        m.library_catalogs_changed();
+        m.library.open_view(View::Catalog("radio".into(), "rock".into()));
+        assert_eq!(keys(m.library.table_columns()), "title genre country rating", "the user's, after the plug-ins load again");
+        m.library_column_command(popamp_core::Command::LibraryColumnsReset);
+        assert_eq!(keys(m.library.table_columns()), "title genre country", "reset is the plug-in's");
+        assert_eq!(m.config.plugins().limit("radio", COLUMNS), Some(""));
+    }
+
+    #[test]
+    #[cfg(feature = "plugins")]
+    fn a_catalog_that_names_no_columns_shows_the_title_and_the_time() {
+        assert_eq!(keys(&super::super::Columns::of_keys(&[])), "title time");
     }
 
     #[test]

@@ -94,8 +94,8 @@ pub trait Source: Send + Sync {
     fn slow(&self) -> bool {
         false
     }
-    /// For a catalog, its name in the library's tree.
-    fn catalog(&self) -> Option<&str> {
+    /// For a catalog, its name in the library's tree and its columns.
+    fn catalog(&self) -> Option<&popamp_core::catalog::About> {
         None
     }
     /// What a folder of a catalog holds; called on a worker thread.
@@ -404,7 +404,7 @@ mod tests {
     use super::*;
 
     /// A source that takes `test:` locations; a catalog of that name, if any.
-    struct Test(Option<&'static str>);
+    struct Test(Option<popamp_core::catalog::About>);
 
     impl Source for Test {
         fn id(&self) -> &str {
@@ -422,8 +422,8 @@ mod tests {
         fn open(&self, _: &str, _: &Context) -> Result<Playback, String> {
             Err("test".into())
         }
-        fn catalog(&self) -> Option<&str> {
-            self.0
+        fn catalog(&self) -> Option<&popamp_core::catalog::About> {
+            self.0.as_ref()
         }
     }
 
@@ -431,8 +431,9 @@ mod tests {
     fn the_catalogs_are_the_plugins_with_a_place_in_the_library() {
         let sources = Sources::waiting();
         assert!(sources.catalogs().is_empty(), "none while the plug-ins load, and no waiting");
-        sources.set_plugins(vec![Arc::new(Test(None)), Arc::new(Test(Some("Radio")))], Decoders::default());
-        let names: Vec<Option<String>> = sources.catalogs().iter().map(|c| c.catalog().map(str::to_string)).collect();
+        let radio = popamp_core::catalog::About { title: "Radio".into(), columns: Vec::new() };
+        sources.set_plugins(vec![Arc::new(Test(None)), Arc::new(Test(Some(radio)))], Decoders::default());
+        let names: Vec<Option<String>> = sources.catalogs().iter().map(|c| c.catalog().map(|a| a.title.clone())).collect();
         assert_eq!(names, [Some("Radio".to_string())]);
     }
 

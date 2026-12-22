@@ -498,6 +498,18 @@ impl Columns {
         }
     }
 
+    /// The columns named by `keys` (see [`popamp_core::catalog::COLUMNS`]),
+    /// at their usual widths; none names the title and the time.
+    #[cfg(feature = "plugins")]
+    pub fn of_keys(keys: &[String]) -> Columns {
+        let named = keys.iter().filter_map(|k| Column::ALL.into_iter().find(|c| c.about().key == k));
+        let cols: Vec<(Column, u16)> = named.map(|c| (c, c.about().width)).collect();
+        match cols.is_empty() {
+            true => Columns([Column::Title, Column::Time].map(|c| (c, c.about().width)).to_vec()),
+            false => Columns(cols),
+        }
+    }
+
     pub fn to_setting(&self) -> String {
         self.0.iter().map(|(c, w)| format!("{}:{w}", c.about().key)).collect::<Vec<_>>().join(",")
     }
@@ -1737,7 +1749,7 @@ impl LibraryPane {
 
     fn draw_table(&self, pen: &mut Pen, p: &Parts, c: &PlColors, active: bool, playing: Option<&str>) {
         let t = p.table;
-        let columns = self.columns.lay(t.rows, pen.px as i32);
+        let columns = self.table_columns().lay(t.rows, pen.px as i32);
         Self::draw_header(pen, t.header, &columns, |col| (col.label(), col.right()));
         if p.panes.is_some() {
             // The artists and the albums above end on it.
@@ -1957,8 +1969,8 @@ impl LibraryPane {
         }
         if let Some(i) = self.resizing {
             let p = self.parts(at);
-            let shown = self.columns.lay(p.table.rows, at.px);
-            self.columns.resize(&shown, i, x, at.px);
+            let shown = self.table_columns().lay(p.table.rows, at.px);
+            self.table_columns_mut().resize(&shown, i, x, at.px);
             return true;
         }
         if let Some((list, grab)) = self.dragging {
@@ -2038,7 +2050,7 @@ impl LibraryPane {
         if let Some((split, _)) = p.split_at(x, y) {
             return Some(down(split));
         }
-        let border = p.table.header.contains(x, y) && Self::border_at(&self.columns.lay(p.table.rows, at.px), x).is_some();
+        let border = p.table.header.contains(x, y) && Self::border_at(&self.table_columns().lay(p.table.rows, at.px), x).is_some();
         border.then_some(Resize::Across)
     }
 
@@ -2053,7 +2065,7 @@ impl LibraryPane {
     /// hold, the rest sorts by the column under it, but not a playlist
     /// shown in its own order.
     fn press_header(&mut self, p: &Parts, px: i32, x: i32) -> Reaction {
-        let shown = self.columns.lay(p.table.rows, px);
+        let shown = self.table_columns().lay(p.table.rows, px);
         if let Some(i) = Self::border_at(&shown, x) {
             self.resizing = Some(i);
             return Reaction { capture: true, run: None };
@@ -2732,7 +2744,7 @@ impl Model {
     /// Every column, ticked when the table shows it.
     fn columns_menu(&self) -> Vec<crate::menu::MenuItem> {
         use crate::menu::MenuItem;
-        let cols = &self.library.columns;
+        let cols = self.library.table_columns();
         let on = |shelf: Shelf| -> Vec<MenuItem> {
             let of = Column::ALL.into_iter().filter(|c| c.about().shelf == shelf);
             of.map(|c| MenuItem::cmd(crate::i18n::tr(c.about().menu), "", c.about().toggle).checked(cols.has(c))).collect()
@@ -2747,8 +2759,8 @@ impl Model {
     /// Runs a command of the menu of columns; false for any other.
     pub fn library_column_command(&mut self, c: Command) -> bool {
         match (c, Column::toggled_by(c)) {
-            (Command::LibraryColumnsReset, _) => self.library.columns = Columns::default(),
-            (_, Some(col)) => self.library.columns.toggle(col),
+            (Command::LibraryColumnsReset, _) => *self.library.table_columns_mut() = self.library.first_columns(),
+            (_, Some(col)) => self.library.table_columns_mut().toggle(col),
             _ => return false,
         }
         self.keep_library_layout();
@@ -2758,6 +2770,14 @@ impl Model {
     /// Keeps the table's columns, the first ones as none, and the left
     /// panel's width in the settings, once they changed.
     pub fn keep_library_layout(&mut self) {
+        // A catalog's columns are kept in its plug-in's settings.
+        if let Some(c) = self.library.catalog_view().and_then(|(id, _)| self.library.catalog(id)) {
+            let setting = if c.columns == c.first { String::new() } else { c.columns.to_setting() };
+            let id = c.id.clone();
+            if self.config.plugins().limit(&id, catalogs::COLUMNS).unwrap_or("") != setting {
+                self.config.set_plugin_limit(&id, catalogs::COLUMNS, &setting);
+            }
+        }
         let cols = &self.library.columns;
         let setting = if *cols == Columns::default() { String::new() } else { cols.to_setting() };
         if self.settings().ml_columns != setting {
@@ -3267,6 +3287,12 @@ mod tests {
         assert_eq!(Columns::parse(&cols.to_setting()), cols);
         assert_eq!(Columns::parse(""), Columns::default());
         assert_eq!(Columns::parse("year:0"), Columns::default(), "none good is the first columns");
+    }
+
+    #[test]
+    fn a_catalog_may_name_every_column_and_only_those() {
+        let keys: Vec<&str> = Column::ALL.iter().map(|c| c.about().key).collect();
+        assert_eq!(keys, popamp_core::catalog::COLUMNS);
     }
 
     #[test]

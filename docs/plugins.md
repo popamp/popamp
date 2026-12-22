@@ -325,7 +325,20 @@ the library's tree, next to the folders, named by `title`:
 ```toml
 [library]
 title = "Internet radio"
+columns = ["title", "genre", "country", "bitrate"]
 ```
+
+`columns` are the columns its tracks show, in every folder of it, by
+the keys the library's columns have: `artist`, `title`, `album`, `time`,
+`genre`, `year`, `rating`, `track`, `file`, `comment`, `bitrate`,
+`plays`, `played`, `added` and the tag names (`albumartist`,
+`discnumber`, `composer`, `originaldate`, `bpm`, `label`, `grouping`,
+`musicbrainz_trackid`, `codec`, `samplerate`, `channels`,
+`bitspersample`, `replaygain_track_gain`, `replaygain_album_gain`,
+`filesize`, `modified`, `published`, `popularity`, `description`,
+`country`, `language`, `homepage`). None names the title and the time.
+The user may change them for the catalog; that, with their widths, is
+kept in the plug-in's settings, and the reset gives the plug-in's back.
 
 It exports `browse` besides the source's calls: a folder's `id` in
 (empty for the top), its contents out: folders (`id`, `title`) and

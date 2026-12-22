@@ -12,6 +12,74 @@ use popamp_plugin_api::{Contents, Folder, Track};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
+/// The keys of the library's columns, as the settings and a catalog's
+/// `columns` name them.
+pub const COLUMNS: [&str; 36] = [
+    "artist",
+    "title",
+    "album",
+    "time",
+    "genre",
+    "year",
+    "rating",
+    "track",
+    "file",
+    "comment",
+    "bitrate",
+    "plays",
+    "played",
+    "added",
+    "albumartist",
+    "discnumber",
+    "composer",
+    "originaldate",
+    "bpm",
+    "label",
+    "grouping",
+    "musicbrainz_trackid",
+    "codec",
+    "samplerate",
+    "channels",
+    "bitspersample",
+    "replaygain_track_gain",
+    "replaygain_album_gain",
+    "filesize",
+    "modified",
+    "published",
+    "popularity",
+    "description",
+    "country",
+    "language",
+    "homepage",
+];
+
+/// What a catalog is: its manifest's `[library]` table.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct About {
+    /// Its name in the library's tree.
+    pub title: String,
+    /// The columns its tracks show, by their keys (see [`COLUMNS`]),
+    /// for every folder of it; the user may change them.
+    #[serde(default)]
+    pub columns: Vec<String>,
+}
+
+impl About {
+    /// Why its columns are none the library has.
+    pub fn check_columns(&self) -> Result<(), String> {
+        for (i, key) in self.columns.iter().enumerate() {
+            if !COLUMNS.contains(&key.as_str()) {
+                return Err(format!("[library] has no column {key:?}; there are {}", COLUMNS.join(", ")));
+            }
+            if self.columns[..i].contains(key) {
+                return Err(format!("[library] has the column {key:?} twice"));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// What one folder held when it was opened.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -125,6 +193,15 @@ mod tests {
         let mut all: Vec<&str> = tree.locations().into_iter().collect();
         all.sort();
         assert_eq!(all, ["r:0", "r:1", "r:4"]);
+    }
+
+    #[test]
+    fn a_catalog_names_its_columns_by_their_keys_each_once() {
+        let about = |columns: &[&str]| About { title: "Radio".into(), columns: columns.iter().map(|c| c.to_string()).collect() };
+        assert_eq!(about(&["title", "genre", "country", "bitrate"]).check_columns(), Ok(()));
+        assert_eq!(about(&[]).check_columns(), Ok(()), "the player's choice");
+        assert!(about(&["title", "mood"]).check_columns().unwrap_err().starts_with("[library] has no column \"mood\""));
+        assert_eq!(about(&["title", "title"]).check_columns().unwrap_err(), "[library] has the column \"title\" twice");
     }
 
     #[test]
