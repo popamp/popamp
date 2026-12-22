@@ -154,7 +154,7 @@ fn transport_stream(piece: &[u8]) -> Result<(Codec, Vec<u8>), String> {
     let mut program = None;
     let mut audio: Option<(u16, Codec)> = None;
     let mut sound = Vec::new();
-    for packet in piece.chunks_exact(188) {
+    for packet in piece.as_chunks::<188>().0 {
         if packet[0] != 0x47 {
             return Err("a broken MPEG-TS piece".into());
         }
@@ -185,7 +185,12 @@ fn section(payload: &[u8]) -> Option<&[u8]> {
 
 /// The PID of the first program's table.
 fn program_table(s: &[u8]) -> Option<u16> {
-    s.get(8..s.len().checked_sub(4)?)?.chunks_exact(4).find(|e| e[0] != 0 || e[1] != 0).map(|e| u16::from_be_bytes([e[2] & 0x1F, e[3]]))
+    s.get(8..s.len().checked_sub(4)?)?
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .find(|e| e[0] != 0 || e[1] != 0)
+        .map(|e| u16::from_be_bytes([e[2] & 0x1F, e[3]]))
 }
 
 /// The PID and codec of the program's first AAC or MP3 stream.
