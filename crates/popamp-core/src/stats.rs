@@ -122,7 +122,7 @@ impl Stats {
 
     /// Writes every record; a crash midway leaves the old file.
     pub fn save(&mut self, file: &Path) -> std::io::Result<()> {
-        crate::files::replace(file, &self.to_text())?;
+        crate::files::replace(file, self.to_text())?;
         self.appended = 0;
         Ok(())
     }

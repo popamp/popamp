@@ -1,6 +1,7 @@
 //! Toolkit- and audio-independent pieces of Popamp.
 
 pub mod atf;
+pub mod catalog;
 pub mod command;
 pub mod config;
 pub mod cue;
@@ -8,9 +9,11 @@ pub mod eqf;
 pub mod files;
 pub mod history;
 pub mod ini;
+pub mod keyring;
 pub mod library;
 pub mod library_txt;
 pub mod meta;
+mod old_secrets;
 pub mod plain;
 pub mod playlist;
 pub mod plformats;

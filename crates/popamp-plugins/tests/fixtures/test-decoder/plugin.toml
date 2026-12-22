@@ -1,7 +1,7 @@
 id = "test-decoder"
 name = "Test Decoder"
 version = "0.1.0"
-api = "1.1"
+api = "2.0"
 kind = "decoder"
 description = "Answers the host's tests with the module of ../test; see tests/test-plugin."
 

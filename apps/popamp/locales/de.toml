@@ -497,6 +497,10 @@ newPlaylist = "Neue Wiedergabeliste"
 playlistName = "Name der Wiedergabeliste:"
 # Rename playlist
 renamePlaylist = "Wiedergabeliste umbenennen"
+# Rename track
+renameTrack = "Titel umbenennen"
+# Title (empty for the catalog's own):
+trackTitle = "Titel (leer für den des Katalogs):"
 # Delete playlist
 deletePlaylist = "Wiedergabeliste löschen"
 # Delete the playlist “{name}”?\n\nIts tracks stay in the library.
@@ -771,6 +775,8 @@ cannotOpenFolder = "MEDIATHEK: ORDNER KANN NICHT GEÖFFNET WERDEN"
   newPlaylist = "Neue Wiedergabeliste…"
   # Rename “{name}”…
   renameName = "„{name}“ umbenennen…"
+  # Rename…
+  rename = "Umbenennen…"
   # Delete “{name}”
   deleteName = "„{name}“ löschen"
   # New smart playlist…
@@ -783,6 +789,8 @@ cannotOpenFolder = "MEDIATHEK: ORDNER KANN NICHT GEÖFFNET WERDEN"
   addFolder = "Ordner hinzufügen…"
   # Rescan folders
   rescanFolders = "Ordner neu einlesen"
+  # Refresh “{name}”
+  refreshName = "„{name}“ aktualisieren"
   # Remove “{name}” from the library
   removeNameFromLibrary = "„{name}“ aus der Bibliothek entfernen"
   # Maximized
@@ -1213,6 +1221,8 @@ ratedNDownloads = ["{rated}, {n} Download", "{rated}, {n} Downloads"]
 [plugins]
 # CANNOT REMOVE PLUG-IN: {e}
 cannotRemove = "PLUG-IN LÄSST SICH NICHT ENTFERNEN: {e}"
+# PASSWORD NOT KEPT, NO KEYRING: {e}
+noKeyring = "PASSWORT NICHT GESPEICHERT, KEIN SCHLÜSSELBUND: {e}"
 # PLUG-IN {name} STOPPED: {why}
 stopped = "PLUG-IN {name} ANGEHALTEN: {why}"
 # Plug-ins add sources, file types, sound effects and visualizations to Popamp. They are off until you turn them on.
@@ -1245,6 +1255,8 @@ permissions = "Berechtigungen"
 access = "Zugriff"
 # Servers it may send to: host:port, separated by ;
 streamServersHelp = "Server, an die es senden darf: Host:Port, getrennt durch ;"
+# In the library, load the whole tree at once
+wholeTree = "In der Mediathek den ganzen Baum auf einmal laden"
 # Start broadcasting
 startBroadcasting = "Sendung starten"
 # Stop broadcasting

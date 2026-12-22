@@ -117,7 +117,8 @@ may have long removed. Each plug-in gets a folder instead:
 ~/.config/popamp/plugin-settings/<id>/   Windows: %APPDATA%\popamp\plugin-settings\<id>\
     settings.ini     the settings form's values
     access.ini       the grant and the limits; only the core reads it
-    secrets.ini      settings of type "password"; 0600 on Linux (step 2)
+    secrets.ini      settings of type "password"; 0600 on Linux (step 2);
+                     since 1.6 in the system's keyring instead
     state.json       what the plug-in saves itself (step 2)
     panel.ini        the panel window's place and kept control values (step 3)
 ```
@@ -137,8 +138,8 @@ kept apart, so reinstalling a plug-in keeps its settings.
   by key, with `popamp.proxy`. Where the core read them from does not
   matter to the plug-in, so existing plug-ins need no change. A setting
   of type `password` (new) is shown as dots and stored in `secrets.ini`.
-  A keyring (Secret Service, Windows Credential Manager) can replace
-  that file later.
+  Since 1.6 the system's keyring replaces that file (see
+  [plugins.md](plugins.md)).
 - **`access.ini` is the core's.** It holds what `[plugins]` and
   `[limits.<id>]` hold today. No manifest or setting can name or read it.
 - **State** (step 2, being new host functions). Two let a plug-in keep data between runs:

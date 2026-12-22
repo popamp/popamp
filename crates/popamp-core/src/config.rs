@@ -505,6 +505,14 @@ impl Paths {
     pub fn library_file(&self) -> PathBuf {
         self.config_dir.join("library.jsonl")
     }
+    /// What the library knows of catalog `id`'s tree.
+    pub fn catalog_file(&self, id: &str) -> PathBuf {
+        self.config_dir.join("catalogs").join(format!("{id}.jsonl"))
+    }
+    /// The covers catalogs' tracks name, fetched once.
+    pub fn catalog_covers(&self) -> PathBuf {
+        self.config_dir.join("catalogs").join("covers")
+    }
     pub fn eq_library(&self) -> PathBuf {
         self.config_dir.join("popamp.q1")
     }
@@ -636,9 +644,16 @@ impl Config {
         self.plugins.set_player_value(id, key, value);
     }
 
-    /// Stores a setting of type password apart from the others.
-    pub fn set_plugin_secret(&mut self, id: &str, key: &str, value: &str) {
-        self.plugins.set_secret(id, key, value);
+    /// Keeps the plug-ins' passwords in `keyring`; see
+    /// [`PluginStore::use_keyring`].
+    pub fn use_keyring(&mut self, keyring: crate::keyring::Keyring) {
+        self.plugins.use_keyring(keyring);
+    }
+
+    /// Keeps a setting of type password in the keyring, apart from the
+    /// others; the error says why it could not.
+    pub fn set_plugin_secret(&mut self, id: &str, key: &str, value: &str) -> Result<(), String> {
+        self.plugins.set_secret(id, key, value)
     }
 
     /// Stores how far the user narrowed what plug-in `id` may do.
@@ -724,6 +739,7 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keyring::Keyring;
 
     #[test]
     fn a_mac_keeps_settings_in_application_support() {
@@ -892,27 +908,65 @@ mod tests {
     }
 
     #[test]
-    fn a_password_is_kept_apart_where_only_the_user_reads_it() {
+    fn a_password_is_kept_in_the_keyring_and_never_in_a_file() {
         let (dir, path) = temp_ini("secret", "");
+        let keyring = Keyring::in_memory();
         let mut cfg = Config::load(path.clone());
+        cfg.use_keyring(keyring.clone());
         cfg.set_plugin_value("radio", "server", "radio.example:8000");
-        cfg.set_plugin_secret("radio", "password", "hackme");
+        cfg.set_plugin_secret("radio", "password", "hackme").unwrap();
         cfg.save().unwrap();
         let folder = dir.join("plugin-settings/radio");
-        let settings = std::fs::read_to_string(folder.join("settings.ini")).unwrap();
-        assert!(!settings.contains("hackme") && settings.contains("radio.example"), "{settings}");
-        assert!(std::fs::read_to_string(folder.join("secrets.ini")).unwrap().contains("password=hackme"));
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(folder.join("secrets.ini")).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o600);
-        }
-        let p = Config::load(path.clone()).plugins();
-        assert_eq!((p.secret("radio", "password"), p.value("radio", "password")), (Some("hackme"), None));
-        cfg.set_plugin_secret("radio", "password", "");
+        let files: Vec<String> = std::fs::read_dir(&folder).unwrap().map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap()).collect();
+        assert!(files.iter().all(|f| !f.contains("hackme")), "{files:?}");
+        let mut again = Config::load(path.clone());
+        again.use_keyring(keyring.clone());
+        let p = again.plugins();
+        assert_eq!((p.secret("radio", "password").as_deref(), p.value("radio", "password")), (Some("hackme"), None));
+        cfg.set_plugin_secret("radio", "password", "").unwrap();
+        assert_eq!((cfg.plugins().secret("radio", "password"), keyring.get("radio", "password")), (None, Ok(None)));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn without_a_keyring_a_password_is_not_kept_and_it_says_so() {
+        let (dir, path) = temp_ini("nokeyring", "");
+        let mut cfg = Config::load(path);
+        assert!(cfg.set_plugin_secret("radio", "password", "hackme").is_err());
+        assert_eq!(cfg.plugins().secret("radio", "password"), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn passwords_of_the_old_file_move_into_the_keyring_once_it_takes_them() {
+        let (dir, path) = temp_ini("oldsecret", "");
+        let folder = dir.join("plugin-settings/radio");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("secrets.ini"), "[secrets]\npassword=hackme\n").unwrap();
+        let mut cfg = Config::load(path.clone());
+        cfg.use_keyring(Keyring::default());
+        assert_eq!(cfg.plugins().secret("radio", "password").as_deref(), Some("hackme"), "read from it meanwhile");
+        assert!(folder.join("secrets.ini").exists());
+        let keyring = Keyring::in_memory();
+        let mut cfg = Config::load(path);
+        cfg.use_keyring(keyring.clone());
+        assert!(!folder.join("secrets.ini").exists());
+        assert_eq!(keyring.get("radio", "password"), Ok(Some("hackme".into())));
+        assert_eq!(cfg.plugins().secret("radio", "password").as_deref(), Some("hackme"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn forgetting_a_plugin_deletes_its_passwords() {
+        let (dir, path) = temp_ini("forgetsecret", "");
+        let keyring = Keyring::in_memory();
+        let mut cfg = Config::load(path);
+        cfg.use_keyring(keyring.clone());
+        cfg.set_plugin_secret("radio", "password", "hackme").unwrap();
         cfg.save().unwrap();
-        assert!(!folder.join("secrets.ini").exists(), "no password, no file");
+        cfg.forget_plugin("radio").unwrap();
+        assert_eq!(keyring.get("radio", "password"), Ok(None));
+        assert!(!dir.join("plugin-settings/radio").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -497,6 +497,10 @@ newPlaylist = "Νέα λίστα"
 playlistName = "Όνομα λίστας:"
 # Rename playlist
 renamePlaylist = "Μετονομασία λίστας"
+# Rename track
+renameTrack = "Μετονομασία κομματιού"
+# Title (empty for the catalog's own):
+trackTitle = "Τίτλος (κενό για τον τίτλο του καταλόγου):"
 # Delete playlist
 deletePlaylist = "Διαγραφή λίστας"
 # Delete the playlist “{name}”?\n\nIts tracks stay in the library.
@@ -771,6 +775,8 @@ cannotOpenFolder = "ΒΙΒΛΙΟΘΗΚΗ: ΔΕΝ ΕΙΝΑΙ ΔΥΝΑΤΟ ΤΟ Α
   newPlaylist = "Νέα λίστα…"
   # Rename “{name}”…
   renameName = "Μετονομασία «{name}»…"
+  # Rename…
+  rename = "Μετονομασία…"
   # Delete “{name}”
   deleteName = "Διαγραφή «{name}»"
   # New smart playlist…
@@ -783,6 +789,8 @@ cannotOpenFolder = "ΒΙΒΛΙΟΘΗΚΗ: ΔΕΝ ΕΙΝΑΙ ΔΥΝΑΤΟ ΤΟ Α
   addFolder = "Προσθήκη φακέλου…"
   # Rescan folders
   rescanFolders = "Νέα σάρωση φακέλων"
+  # Refresh “{name}”
+  refreshName = "Ανανέωση «{name}»"
   # Remove “{name}” from the library
   removeNameFromLibrary = "Αφαίρεση «{name}» από τη βιβλιοθήκη"
   # Maximized
@@ -1213,6 +1221,8 @@ ratedNDownloads = ["{rated}, {n} λήψη", "{rated}, {n} λήψεις"]
 [plugins]
 # CANNOT REMOVE PLUG-IN: {e}
 cannotRemove = "ΔΕΝ ΕΙΝΑΙ ΔΥΝΑΤΗ Η ΑΦΑΙΡΕΣΗ ΤΟΥ ΠΡΟΣΘΕΤΟΥ: {e}"
+# PASSWORD NOT KEPT, NO KEYRING: {e}
+noKeyring = "Ο ΚΩΔΙΚΟΣ ΔΕΝ ΑΠΟΘΗΚΕΥΤΗΚΕ, ΔΕΝ ΥΠΑΡΧΕΙ ΜΠΡΕΛΟΚ ΚΛΕΙΔΙΩΝ: {e}"
 # PLUG-IN {name} STOPPED: {why}
 stopped = "ΤΟ ΠΡΟΣΘΕΤΟ {name} ΣΤΑΜΑΤΗΣΕ: {why}"
 # Plug-ins add sources, file types, sound effects and visualizations to Popamp. They are off until you turn them on.
@@ -1245,6 +1255,8 @@ permissions = "Δικαιώματα"
 access = "Πρόσβαση"
 # Servers it may send to: host:port, separated by ;
 streamServersHelp = "Διακομιστές στους οποίους μπορεί να μεταδίδει: host:port, χωρισμένοι με ;"
+# In the library, load the whole tree at once
+wholeTree = "Στη βιβλιοθήκη, φόρτωση όλου του δέντρου μαζί"
 # Start broadcasting
 startBroadcasting = "Έναρξη μετάδοσης"
 # Stop broadcasting

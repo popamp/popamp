@@ -497,6 +497,10 @@ newPlaylist = "Nieuwe afspeellijst"
 playlistName = "Naam van de afspeellijst:"
 # Rename playlist
 renamePlaylist = "Afspeellijst hernoemen"
+# Rename track
+renameTrack = "Nummer hernoemen"
+# Title (empty for the catalog's own):
+trackTitle = "Titel (leeg voor die van de catalogus):"
 # Delete playlist
 deletePlaylist = "Afspeellijst verwijderen"
 # Delete the playlist “{name}”?\n\nIts tracks stay in the library.
@@ -771,6 +775,8 @@ cannotOpenFolder = "BIBLIOTHEEK: KAN DE MAP NIET OPENEN"
   newPlaylist = "Nieuwe afspeellijst…"
   # Rename “{name}”…
   renameName = "‘{name}’ hernoemen…"
+  # Rename…
+  rename = "Hernoemen…"
   # Delete “{name}”
   deleteName = "‘{name}’ verwijderen"
   # New smart playlist…
@@ -783,6 +789,8 @@ cannotOpenFolder = "BIBLIOTHEEK: KAN DE MAP NIET OPENEN"
   addFolder = "Map toevoegen…"
   # Rescan folders
   rescanFolders = "Mappen opnieuw scannen"
+  # Refresh “{name}”
+  refreshName = "„{name}” vernieuwen"
   # Remove “{name}” from the library
   removeNameFromLibrary = "‘{name}’ uit de bibliotheek verwijderen"
   # Maximized
@@ -1213,6 +1221,8 @@ ratedNDownloads = ["{rated}, {n} download", "{rated}, {n} downloads"]
 [plugins]
 # CANNOT REMOVE PLUG-IN: {e}
 cannotRemove = "KAN PLUG-IN NIET VERWIJDEREN: {e}"
+# PASSWORD NOT KEPT, NO KEYRING: {e}
+noKeyring = "WACHTWOORD NIET BEWAARD, GEEN SLEUTELBOS: {e}"
 # PLUG-IN {name} STOPPED: {why}
 stopped = "PLUG-IN {name} GESTOPT: {why}"
 # Plug-ins add sources, file types, sound effects and visualizations to Popamp. They are off until you turn them on.
@@ -1245,6 +1255,8 @@ permissions = "Rechten"
 access = "Toegang"
 # Servers it may send to: host:port, separated by ;
 streamServersHelp = "Servers waarnaar het mag uitzenden: host:poort, gescheiden door ;"
+# In the library, load the whole tree at once
+wholeTree = "In de bibliotheek de hele boom in één keer laden"
 # Start broadcasting
 startBroadcasting = "Uitzending starten"
 # Stop broadcasting

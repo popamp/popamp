@@ -497,6 +497,10 @@ newPlaylist = "Nova playlist"
 playlistName = "Nome da playlist:"
 # Rename playlist
 renamePlaylist = "Renomear playlist"
+# Rename track
+renameTrack = "Renomear faixa"
+# Title (empty for the catalog's own):
+trackTitle = "Título (vazio para o do catálogo):"
 # Delete playlist
 deletePlaylist = "Excluir playlist"
 # Delete the playlist “{name}”?\n\nIts tracks stay in the library.
@@ -771,6 +775,8 @@ cannotOpenFolder = "BIBLIOTECA: NÃO FOI POSSÍVEL ABRIR A PASTA"
   newPlaylist = "Nova playlist…"
   # Rename “{name}”…
   renameName = "Renomear “{name}”…"
+  # Rename…
+  rename = "Renomear…"
   # Delete “{name}”
   deleteName = "Excluir “{name}”"
   # New smart playlist…
@@ -783,6 +789,8 @@ cannotOpenFolder = "BIBLIOTECA: NÃO FOI POSSÍVEL ABRIR A PASTA"
   addFolder = "Adicionar pasta…"
   # Rescan folders
   rescanFolders = "Analisar as pastas de novo"
+  # Refresh “{name}”
+  refreshName = "Atualizar “{name}”"
   # Remove “{name}” from the library
   removeNameFromLibrary = "Remover “{name}” da biblioteca"
   # Maximized
@@ -1213,6 +1221,8 @@ ratedNDownloads = ["{rated}, {n} download", "{rated}, {n} downloads"]
 [plugins]
 # CANNOT REMOVE PLUG-IN: {e}
 cannotRemove = "NÃO FOI POSSÍVEL REMOVER O PLUG-IN: {e}"
+# PASSWORD NOT KEPT, NO KEYRING: {e}
+noKeyring = "SENHA NÃO GUARDADA, SEM CHAVEIRO: {e}"
 # PLUG-IN {name} STOPPED: {why}
 stopped = "PLUG-IN {name} PARADO: {why}"
 # Plug-ins add sources, file types, sound effects and visualizations to Popamp. They are off until you turn them on.
@@ -1245,6 +1255,8 @@ permissions = "Permissões"
 access = "Acesso"
 # Servers it may send to: host:port, separated by ;
 streamServersHelp = "Servidores para os quais pode transmitir: host:porta, separados por ;"
+# In the library, load the whole tree at once
+wholeTree = "Na biblioteca, carregar a árvore inteira de uma vez"
 # Start broadcasting
 startBroadcasting = "Começar a transmitir"
 # Stop broadcasting

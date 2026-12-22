@@ -134,6 +134,15 @@ pub fn addresses(m: &Manifest, config: &PluginConfig) -> Vec<(String, bool)> {
     m.permissions.net.iter().map(|a| (a.clone(), if needs_decision(a) { on.contains(a) } else { !off.contains(a) })).collect()
 }
 
+/// The addresses of the servers the user entered in the settings of `m`,
+/// or the plug-in's defaults: where the user points it is the user's call.
+fn servers<'a>(m: &'a Manifest, config: &'a PluginConfig) -> impl Iterator<Item = String> + 'a {
+    m.settings
+        .iter()
+        .filter(|s| s.kind == SettingKind::Server)
+        .filter_map(|s| crate::net::server_entry(config.value(&m.id, &s.key).unwrap_or(&s.default)))
+}
+
 /// Why address `a` waits for the user's decision.
 pub fn caution(a: &str) -> Option<&'static str> {
     NetEntry::parse(a).ok().and_then(|e| e.caution())
@@ -181,7 +190,7 @@ fn access_of(m: &Manifest, config: &PluginConfig, journals: Option<&Path>, close
     let folders = if m.permissions.files.is_some() { files::parse_folders(&folders_text(m, config, home), home) } else { Vec::new() };
     Access {
         journal: Arc::new(journal_of(journals, &m.id)),
-        hosts: addresses(m, config).into_iter().filter(|(_, open)| *open).map(|(a, _)| a).collect(),
+        hosts: addresses(m, config).into_iter().filter(|(_, open)| *open).map(|(a, _)| a).chain(servers(m, config)).collect(),
         folders,
         closed: closed.clone(),
         state: config.state_file(&m.id),
@@ -231,14 +240,18 @@ pub fn load_all(roots: &[PathBuf], config: &PluginConfig, cx: &Context, own: &[P
         .collect()
 }
 
-/// The user's values for the settings of `m` (missing ones are left out),
-/// passwords from their own file.
+/// The user's value for setting `s` of plug-in `id`, a password from the
+/// keyring.
+pub fn stored(id: &str, s: &Setting, config: &PluginConfig) -> Option<String> {
+    match s.kind {
+        SettingKind::Password => config.secret(id, &s.key),
+        _ => config.value(id, &s.key).map(str::to_string),
+    }
+}
+
+/// The user's values for the settings of `m` (missing ones are left out).
 pub fn values(m: &Manifest, config: &PluginConfig) -> HashMap<String, String> {
-    let value = |s: &Setting| match s.kind {
-        SettingKind::Password => config.secret(&m.id, &s.key),
-        _ => config.value(&m.id, &s.key),
-    };
-    m.settings.iter().filter_map(|s| value(s).map(|v| (s.key.clone(), v.to_string()))).collect()
+    m.settings.iter().filter_map(|s| stored(&m.id, s, config).map(|v| (s.key.clone(), v))).collect()
 }
 
 /// The plug-ins of one kind that are on, in folder order.
@@ -297,7 +310,7 @@ mod tests {
             "" => String::new(),
             p => format!("[[permissions.exec]]\nid = \"a\"\nprogram = \"{p}\"\nargs = []\n"),
         };
-        format!("id = \"{id}\"\nname = \"N\"\nversion = \"1\"\napi = \"1.0\"\nkind = \"source\"\n[source]\nhosts = [\"x.invalid\"]\n{exec}")
+        format!("id = \"{id}\"\nname = \"N\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"source\"\n[source]\nhosts = [\"x.invalid\"]\n{exec}")
     }
 
     fn grant_of(text: &str) -> String {
@@ -338,7 +351,7 @@ mod tests {
 
     fn broadcast(stream: &str) -> crate::manifest::Manifest {
         crate::manifest::Manifest::parse(&format!(
-            "id = \"radio\"\nname = \"R\"\nversion = \"1\"\napi = \"1.2\"\nkind = \"broadcast\"\n[permissions]\nstream = [{stream}]\n"
+            "id = \"radio\"\nname = \"R\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"broadcast\"\n[permissions]\nstream = [{stream}]\n"
         ))
         .unwrap()
     }
@@ -365,20 +378,43 @@ mod tests {
     }
 
     #[test]
-    fn a_password_reaches_the_plugin_from_its_own_file() {
+    fn a_password_reaches_the_plugin_from_the_keyring() {
         let m = crate::manifest::Manifest::parse(
-            "id = \"radio\"\nname = \"R\"\nversion = \"1\"\napi = \"1.2\"\nkind = \"broadcast\"\n\
+            "id = \"radio\"\nname = \"R\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"broadcast\"\n\
              [[setting]]\nkey = \"password\"\nlabel = \"P\"\ntype = \"password\"\n\
              [[setting]]\nkey = \"server\"\nlabel = \"S\"\ntype = \"text\"\n",
         )
         .unwrap();
         let root = std::env::temp_dir().join(format!("popamp-installed-secret-{}", std::process::id()));
         let mut c = popamp_core::config::Config::load(root.join("popamp.ini"));
-        c.set_plugin_secret("radio", "password", "hackme");
+        c.use_keyring(popamp_core::keyring::Keyring::in_memory());
+        c.set_plugin_secret("radio", "password", "hackme").unwrap();
         c.set_plugin_value("radio", "server", "a.example:8000");
         c.set_plugin_value("radio", "password", "not this one");
         let v = values(&m, &c.plugins());
         assert_eq!((v["password"].as_str(), v["server"].as_str()), ("hackme", "a.example:8000"));
+    }
+
+    #[test]
+    fn the_server_the_user_enters_is_one_the_plugin_may_reach() {
+        let m = crate::manifest::Manifest::parse(
+            "id = \"music\"\nname = \"M\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"source\"\n[library]\ntitle = \"Music\"\n\
+             [permissions]\nnet = [\"api.example\"]\n\
+             [[setting]]\nkey = \"server\"\nlabel = \"S\"\ntype = \"server\"\ndefault = \"http://localhost:4533\"\n",
+        )
+        .unwrap();
+        let root = std::env::temp_dir().join(format!("popamp-installed-server-{}", std::process::id()));
+        let hosts = |typed: Option<&str>| {
+            let mut c = popamp_core::config::Config::load(root.join("popamp.ini"));
+            if let Some(t) = typed {
+                c.set_plugin_value("music", "server", t);
+            }
+            access_of(&m, &c.plugins(), None, &Closed::default()).hosts
+        };
+        assert_eq!(hosts(None), ["api.example", "localhost:4533"], "the plug-in's own default, shown to the user");
+        assert_eq!(hosts(Some("https://music.example.org/navidrome")), ["api.example", "music.example.org:443"]);
+        assert_eq!(hosts(Some("")), ["api.example"], "none entered, none reached");
+        assert_eq!(hosts(Some("music.example.org")), ["api.example"], "no scheme, no address");
     }
 
     #[test]

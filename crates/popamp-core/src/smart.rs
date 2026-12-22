@@ -570,7 +570,7 @@ pub fn to_text(lists: &[SmartList]) -> String {
 
 /// Writes `lists` as the whole of `path`.
 pub fn save(path: &Path, lists: &[SmartList]) -> std::io::Result<()> {
-    crate::files::replace(path, &to_text(lists))
+    crate::files::replace(path, to_text(lists))
 }
 
 /// The lists in `text`, and what was wrong with the ones left out.

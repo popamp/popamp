@@ -180,11 +180,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
 }
 
 fn absolutize(f: String) -> String {
-    if popamp_core::playlist::is_url(&f) {
-        return f;
-    }
     if let Some(path) = popamp_core::text::file_url_to_path(&f) {
         return path;
+    }
+    if !popamp_core::playlist::is_file(&f) {
+        return f;
     }
     let p = PathBuf::from(&f);
     if p.is_absolute() {
@@ -266,6 +266,12 @@ mod tests {
         };
         let o = p(&[url]);
         assert_eq!(o.remotes, [Remote::Open(vec![path.into()])]);
+    }
+
+    #[test]
+    fn links_and_catalogs_tracks_open_as_they_are() {
+        let o = p(&["https://radio.example/s", "radio:jazz/96064"]);
+        assert_eq!(o.remotes, [Remote::Open(vec!["https://radio.example/s".into(), "radio:jazz/96064".into()])]);
     }
 
     #[test]

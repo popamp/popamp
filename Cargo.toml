@@ -21,7 +21,7 @@ homepage = "https://github.com/popamp/popamp"
 popamp-core = { path = "crates/popamp-core" }
 popamp-audio = { path = "crates/popamp-audio" }
 popamp-skin = { path = "crates/popamp-skin" }
-popamp-plugin-api = { git = "https://github.com/popamp/popamp-plugin-api", branch = "main" }
+popamp-plugin-api = { git = "https://github.com/popamp/popamp-plugin-api", branch = "api-2" }
 popamp-plugins = { path = "crates/popamp-plugins" }
 # Popamp's default skin, a repository of its own so it can be forked alone.
 popamp-skin-default = { git = "https://github.com/popamp/popamp-skin-default", branch = "main" }
@@ -47,6 +47,9 @@ crossbeam-channel = "0.5"
 parking_lot = "0.12"
 fastrand = "2"
 ureq = "2"
+url = "2"
+# Plug-in passwords in the system's keyring; each system's store is the app's.
+keyring-core = "1"
 serde_json = "1"
 sha2 = "0.10"
 lofty = "0.25"

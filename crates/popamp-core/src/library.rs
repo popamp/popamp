@@ -11,12 +11,17 @@
 
 use crate::atf::Fields;
 use crate::meta::{TrackFields, TrackMeta};
+use crate::playlist::is_file;
 use crate::replaygain::Stamp;
 use crate::stats::Stats;
 use crate::text::natural_cmp;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
+
+/// What a catalog of a plug-in is asked, and what a folder of it holds.
+pub use popamp_plugin_api::{Browse, Contents, Folder, Track as CatalogTrack};
 
 /// One audio file of the library, with the tags it had when it was read.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -28,6 +33,10 @@ pub struct Track {
     /// When the library first saw it, in seconds since the Unix epoch.
     #[serde(default, skip_serializing_if = "crate::text::is_zero")]
     pub added: u64,
+    /// The title the user gave it, shown in place of the tags' one; a
+    /// catalog asked again keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     #[serde(flatten)]
     pub meta: TrackMeta,
 }
@@ -59,11 +68,11 @@ impl Track {
         if meta.title.is_none() {
             meta.title = Path::new(&path).file_stem().map(|s| s.to_string_lossy().into_owned());
         }
-        Track { path, stamp, added, meta }
+        Track { path, stamp, added, name: None, meta }
     }
 
     pub fn title(&self) -> &str {
-        text(&self.meta.title)
+        self.name.as_deref().unwrap_or(text(&self.meta.title))
     }
 
     pub fn artist(&self) -> &str {
@@ -109,6 +118,7 @@ impl Track {
             "filesize" => known(self.stamp.size),
             "modified" => known(self.stamp.modified),
             "added" => known(self.added),
+            "title" => Some(self.title().to_string()).filter(|t| !t.is_empty()),
             _ => TrackFields { location: &self.path, meta: Some(&self.meta) }.field(key).filter(|v| !v.is_empty()),
         }
     }
@@ -199,6 +209,13 @@ pub struct Library {
     /// How often the tracks were played and how they are rated; kept in
     /// `stats.txt`, not in `library.jsonl`.
     pub stats: Stats,
+}
+
+/// The catalog a location is of: `radio` for `radio:jazz/1`; none for a
+/// file or a URL.
+pub fn catalog_of(location: &str) -> Option<&str> {
+    let (id, rest) = location.split_once(':')?;
+    (!is_file(location) && !rest.starts_with("//")).then_some(id)
 }
 
 /// Whether `path` is in `folder`, at any depth.
@@ -322,7 +339,7 @@ impl Library {
 
     /// Writes the whole library; a crash midway leaves the old file.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        crate::files::replace(path, &self.to_text())
+        crate::files::replace(path, self.to_text())
     }
 
     /// Adds a folder; false when the library has it already, itself or as
@@ -343,10 +360,56 @@ impl Library {
         self.drop_strays();
     }
 
-    /// Forgets the tracks that are in none of the folders.
+    /// Forgets the files that are in none of the folders; a catalog's
+    /// tracks are its own to forget.
     fn drop_strays(&mut self) {
         let folders = &self.folders;
-        self.tracks.retain(|t| folders.iter().any(|f| is_under(&t.path, f)));
+        self.tracks.retain(|t| !is_file(&t.path) || folders.iter().any(|f| is_under(&t.path, f)));
+    }
+
+    /// Takes the tracks catalog `id` gave, at `now`: a new one is added,
+    /// one the library has takes the new tags and keeps when it came and
+    /// the user's title.
+    pub fn take_catalog(&mut self, id: &str, tracks: Vec<CatalogTrack>, now: u64) {
+        let mut at: HashMap<String, usize> = self.catalog_places(id).map(|i| (self.tracks[i].path.clone(), i)).collect();
+        for t in tracks {
+            let fresh = Track::new(t.location, Stamp::default(), now, &t.meta);
+            match at.get(&fresh.path) {
+                Some(&i) => self.tracks[i].meta = fresh.meta,
+                None => {
+                    at.insert(fresh.path.clone(), self.tracks.len());
+                    self.tracks.push(fresh);
+                }
+            }
+        }
+    }
+
+    /// Forgets the tracks of catalog `id` that are not among `kept`.
+    pub fn keep_catalog(&mut self, id: &str, kept: &HashSet<&str>) {
+        self.tracks.retain(|t| catalog_of(&t.path) != Some(id) || kept.contains(t.path.as_str()));
+    }
+
+    /// The places of catalog `id`'s tracks in `tracks`.
+    fn catalog_places(&self, id: &str) -> impl Iterator<Item = usize> + '_ {
+        let id = id.to_string();
+        (0..self.tracks.len()).filter(move |&i| catalog_of(&self.tracks[i].path) == Some(id.as_str()))
+    }
+
+    /// The tracks at `locations` that the library has, as places in
+    /// `tracks`, in that order; with `query`, only those that have its words.
+    pub fn places(&self, locations: &[String], query: &str) -> Vec<usize> {
+        let at: HashMap<&str, usize> = self.tracks.iter().enumerate().map(|(i, t)| (t.path.as_str(), i)).collect();
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        let found = locations.iter().filter_map(|p| at.get(p.as_str()).copied());
+        found.filter(|&i| words.is_empty() || self.tracks[i].has(&words)).collect()
+    }
+
+    /// Gives the track at `path` the user's `title`; an empty one gives the
+    /// tags' back. False when the library has no such track.
+    pub fn rename(&mut self, path: &str, title: &str) -> bool {
+        let Some(t) = self.tracks.iter_mut().find(|t| t.path == path) else { return false };
+        t.name = Some(title.trim().to_string()).filter(|t| !t.is_empty());
+        true
     }
 
     /// Takes what a scan of `folder` found in place of what the library
@@ -362,7 +425,8 @@ impl Library {
     pub fn find(&self, filter: &Filter, sort: Sort, reverse: bool) -> Vec<usize> {
         let words: Vec<String> = filter.query.split_whitespace().map(str::to_lowercase).collect();
         let passes = |t: &Track| {
-            filter.folder.is_none_or(|f| is_under(&t.path, f))
+            is_file(&t.path)
+                && filter.folder.is_none_or(|f| is_under(&t.path, f))
                 && filter.artist.is_none_or(|a| t.artist() == a)
                 && filter.album.is_none_or(|a| t.album() == a)
                 && (words.is_empty() || t.has(&words))
@@ -460,6 +524,40 @@ mod tests {
 
     fn titles(lib: &Library, found: &[usize]) -> Vec<String> {
         found.iter().map(|&i| lib.tracks[i].title().to_string()).collect()
+    }
+
+    fn station(location: &str, title: &str) -> popamp_plugin_api::Track {
+        let meta = TrackMeta { title: Some(title.into()), ..TrackMeta::default() };
+        popamp_plugin_api::Track { location: location.into(), meta }
+    }
+
+    #[test]
+    fn a_catalogs_tracks_are_the_librarys_but_not_its_music_and_a_scan_leaves_them() {
+        let mut lib = sample();
+        lib.take_catalog("radio", vec![station("radio:1", "Jazz FM"), station("radio:2", "Rock FM")], 100);
+        assert_eq!(lib.tracks.len(), 7);
+        assert_eq!(lib.find(&Filter::default(), Sort::Title, false).len(), 5, "all music is the folders' files");
+        lib.replace_folder("/music", Vec::new());
+        let left: Vec<&str> = lib.tracks.iter().map(|t| t.path.as_str()).collect();
+        assert_eq!(left, ["radio:1", "radio:2"], "a scan of the folders keeps the catalogs' tracks");
+        assert_eq!(lib.tracks[0].added, 100);
+    }
+
+    #[test]
+    fn a_catalog_asked_again_keeps_when_a_track_came_and_the_title_the_user_gave_it() {
+        let mut lib = Library::default();
+        lib.take_catalog("radio", vec![station("radio:1", "http://jazz.example/live"), station("radio:2", "Rock")], 100);
+        assert!(lib.rename("radio:1", " Jazz "));
+        assert!(!lib.rename("radio:9", "Nothing"), "no such track");
+        lib.take_catalog("radio", vec![station("radio:1", "http://jazz.example/live2"), station("radio:3", "Pop")], 200);
+        let got: Vec<(&str, &str, u64)> = lib.tracks.iter().map(|t| (t.path.as_str(), t.title(), t.added)).collect();
+        assert_eq!(got, [("radio:1", "Jazz", 100), ("radio:2", "Rock", 100), ("radio:3", "Pop", 200)]);
+        lib.keep_catalog("radio", &["radio:1", "radio:3"].into());
+        let got: Vec<&str> = lib.tracks.iter().map(|t| t.path.as_str()).collect();
+        assert_eq!(got, ["radio:1", "radio:3"], "what the tree no longer holds goes");
+        assert!(lib.rename("radio:1", ""), "an empty title gives the catalog's back");
+        lib.take_catalog("radio", vec![station("radio:1", "Jazz FM")], 300);
+        assert_eq!(lib.tracks[0].title(), "Jazz FM");
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 use crate::prefetch::{Link, LinkState, Prefetch};
 use parking_lot::Mutex;
+use std::collections::BTreeMap;
 use std::io::{self, Read};
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -71,16 +72,16 @@ pub type Opened = (Box<dyn MediaSource>, Option<&'static str>, StreamHeaders, Ti
 /// Connects to `url`. Returns a media source, an extension hint and headers.
 /// `buffer_s` seconds are gathered before it plays. `link` follows the
 /// connection: connecting, gathering, lost.
-pub fn open(url: &str, proxy: &str, buffer_s: NonZeroU32, link: Arc<LinkState>) -> Result<Opened, String> {
+pub fn open(url: &str, sent: &BTreeMap<String, String>, proxy: &str, buffer_s: NonZeroU32, link: Arc<LinkState>) -> Result<Opened, String> {
     link.set(Some(Link::Connecting));
-    let opened = connect(url, proxy, buffer_s, link.clone());
+    let opened = connect(url, sent, proxy, buffer_s, link.clone());
     if opened.is_err() {
         link.set(None); // the error says why
     }
     opened
 }
 
-fn connect(url: &str, proxy: &str, buffer_s: NonZeroU32, link: Arc<LinkState>) -> Result<Opened, String> {
+fn connect(url: &str, sent: &BTreeMap<String, String>, proxy: &str, buffer_s: NonZeroU32, link: Arc<LinkState>) -> Result<Opened, String> {
     let mut builder = ureq::AgentBuilder::new()
         .timeout_connect(std::time::Duration::from_secs(10))
         .timeout_read(std::time::Duration::from_secs(20))
@@ -89,7 +90,8 @@ fn connect(url: &str, proxy: &str, buffer_s: NonZeroU32, link: Arc<LinkState>) -
         let p = ureq::Proxy::new(proxy.trim()).map_err(|e| format!("bad proxy: {e}"))?;
         builder = builder.proxy(p);
     }
-    let resp = builder.build().get(url).set("Icy-MetaData", "1").call().map_err(|e| format!("cannot connect: {e}"))?;
+    let request = sent.iter().fold(builder.build().get(url).set("Icy-MetaData", "1"), |r, (k, v)| r.set(k, v));
+    let resp = request.call().map_err(|e| format!("cannot connect: {e}"))?;
     let header = |k: &str| resp.header(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     // Radio sends no length; a file on a web server does.
     let endless = header("content-length").is_none();

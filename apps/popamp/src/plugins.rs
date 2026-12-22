@@ -189,6 +189,7 @@ impl Model {
         self.decoders = Decoders::new(installed::decoders(&list));
         self.push_engine_settings();
         self.sources.set_plugins(installed::sources(&list), self.decoders.clone());
+        self.library_catalogs_changed();
         self.engine.send(EngineCmd::Effects(effects));
         let still =
             self.plugins.station.as_ref().is_some_and(|(id, _)| installed::broadcasts(&list).iter().any(|p| &p.manifest().id == id));
@@ -242,14 +243,14 @@ impl Model {
         let heard = self.plugins.heard;
         let stream_title = self.status.stream_title.clone().filter(|_| self.status.playing_id == Some(id));
         let Some(e) = self.entry_by_id(id) else { return };
-        let tags = e.meta.as_deref().map(popamp_plugins::host::tags_of).unwrap_or_default();
+        let tags = e.meta.as_deref().cloned().unwrap_or_default();
         let track = NowPlaying {
             id: heard,
             title: tags.title,
             artist: tags.artist,
             album: tags.album,
             length_ms: e.length_ms,
-            stream: e.is_url() && e.length_ms.is_none(),
+            stream: !e.is_file() && e.length_ms.is_none(),
             stream_title,
             location: Some(e.location.clone()),
         };
@@ -384,7 +385,7 @@ impl Model {
             return;
         }
         let Some(e) = self.entry_by_id(id) else { return };
-        let mut tags = e.meta.as_deref().map(popamp_plugins::host::tags_of).unwrap_or_default();
+        let mut tags = e.meta.as_deref().cloned().unwrap_or_default();
         tags.title = tags.title.or_else(|| Some(e.display.clone()));
         if let Some((_, station)) = &self.plugins.station {
             station.track(tags);
@@ -439,6 +440,8 @@ struct PluginRow {
     folders: Option<usize>,
     /// The field with the servers it may stream to, if it streams.
     streams: Option<usize>,
+    /// The tick that asks a catalog for its whole tree at once.
+    whole: Option<usize>,
     fields: Vec<Field>,
     /// What only a plug-in that is on lets the user change.
     tunables: Vec<usize>,
@@ -473,10 +476,20 @@ impl PluginRow {
         if let Some(i) = self.streams {
             model.config.set_plugin_limit(&self.id, installed::STREAMS, form.text(i));
         }
+        if let Some(i) = self.whole {
+            model.config.set_plugin_limit(&self.id, crate::library::WHOLE, if form.checked(i) { "true" } else { "" });
+        }
         for f in &self.fields {
             let (key, value) = (&f.setting.key, f.value(form));
             match f.setting.kind {
-                SettingKind::Password => model.config.set_plugin_secret(&self.id, key, &value),
+                // Untouched, the keyring is not asked again.
+                SettingKind::Password if value == f.before => {}
+                SettingKind::Password => {
+                    if let Err(e) = model.config.set_plugin_secret(&self.id, key, &value) {
+                        log::warn!("plug-in {}: password {key} not kept: {e}", self.id);
+                        model.flash(tr!("plugins.noKeyring", e));
+                    }
+                }
                 _ => model.config.set_plugin_value(&self.id, key, &value),
             }
         }
@@ -517,7 +530,7 @@ impl Field {
             SettingKind::Bool => form.checked(i).to_string(),
             SettingKind::Choice => self.setting.options.get(form.choice(i)).cloned().unwrap_or_default(),
             SettingKind::Number => number_in(form.text(i), &self.setting).unwrap_or_else(|| self.before.clone()),
-            SettingKind::Path | SettingKind::Text | SettingKind::Password => form.text(i).to_string(),
+            SettingKind::Path | SettingKind::Text | SettingKind::Password | SettingKind::Server => form.text(i).to_string(),
         }
     }
 }
@@ -761,6 +774,7 @@ fn plugin_page(
         hosts: Vec::new(),
         folders: None,
         streams: None,
+        whole: None,
         fields: Vec::new(),
         tunables: Vec::new(),
         commands: Vec::new(),
@@ -879,11 +893,7 @@ fn settings_fields(
 ) -> Vec<Field> {
     let mut fields = Vec::new();
     for &s in settings {
-        let stored = match s.kind {
-            SettingKind::Password => config.secret(&m.id, &s.key),
-            _ => config.value(&m.id, &s.key),
-        };
-        let before = stored.unwrap_or(&s.default).to_string();
+        let before = installed::stored(&m.id, s, config).unwrap_or_else(|| s.default.clone());
         let control = setting_control(form, (page, col), *y, tunables, n, s, &before);
         tunables.push(control);
         fields.push(Field { setting: s.clone(), control, before });
@@ -934,6 +944,14 @@ fn permissions(
     config: &PluginConfig,
     row: &mut PluginRow,
 ) {
+    if m.library.is_some() {
+        let checked = config.limit(&m.id, crate::library::WHOLE) == Some("true");
+        let check = Widget::Check { label: tr!("plugins.wholeTree").into(), checked, action: Act::Plugin(PluginAct::Setting(n)) };
+        let i = form.add_on(page, col.at(HEADING, *y, 20), check);
+        row.whole = Some(i);
+        row.tunables.push(i);
+        *y += 28;
+    }
     let asks = &m.permissions;
     if asks.exec.is_empty() && asks.net.is_empty() && asks.files.is_none() && asks.stream.is_empty() {
         return;
@@ -1075,7 +1093,7 @@ mod tests {
         m
     }
 
-    const YT: &str = "id = \"yt\"\nname = \"YT\"\nversion = \"2\"\napi = \"1.0\"\nkind = \"source\"\ndescription = \"Videos.\"\n[source]\nhosts = [\"x.invalid\"]\n[[permissions.exec]]\nid = \"get\"\nprogram = \"yt-dlp\"\nargs = [\"-j\", \"{url}\"]\n[permissions.exec.vars]\nurl = { type = \"url\", hosts = [\"x.invalid\"] }\n[[setting]]\nkey = \"format\"\nlabel = \"Format\"\ntype = \"text\"\ndefault = \"best\"\n";
+    const YT: &str = "id = \"yt\"\nname = \"YT\"\nversion = \"2\"\napi = \"2.0\"\nkind = \"source\"\ndescription = \"Videos.\"\n[source]\nhosts = [\"x.invalid\"]\n[[permissions.exec]]\nid = \"get\"\nprogram = \"yt-dlp\"\nargs = [\"-j\", \"{url}\"]\n[permissions.exec.vars]\nurl = { type = \"url\", hosts = [\"x.invalid\"] }\n[[setting]]\nkey = \"format\"\nlabel = \"Format\"\ntype = \"text\"\ndefault = \"best\"\n";
 
     fn grant_of(manifest: &str) -> String {
         popamp_plugins::manifest::Manifest::parse(manifest).unwrap().permissions.grant()
@@ -1191,14 +1209,14 @@ mod tests {
 
     #[test]
     fn a_plugin_without_settings_or_permissions_has_only_its_tick() {
-        let plain = "id = \"p\"\nname = \"P\"\nversion = \"1\"\napi = \"1.0\"\nkind = \"dsp\"\n";
+        let plain = "id = \"p\"\nname = \"P\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"dsp\"\n";
         let m = with_plugins(&[("p", plain)], &[("p", "exec=;net=")]);
         let shown = labels(&Panel::open(PanelKind::Plugins, &m));
         assert!(shown.contains(&"[x] Enabled".to_string()), "{shown:?}");
         assert!(!shown.contains(&"Permissions".to_string()) && !shown.contains(&"Settings".to_string()), "{shown:?}");
     }
 
-    const NET: &str = "id = \"n\"\nname = \"N\"\nversion = \"1\"\napi = \"1.0\"\nkind = \"source\"\n[source]\nhosts = [\"x.invalid\"]\n[permissions]\nnet = [\"a.invalid\", \"b.invalid\"]\nfiles = \"read\"\n[[setting]]\nkey = \"own\"\nlabel = \"Own\"\ntype = \"text\"\ndefault = \"d\"\n";
+    const NET: &str = "id = \"n\"\nname = \"N\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"source\"\n[source]\nhosts = [\"x.invalid\"]\n[permissions]\nnet = [\"a.invalid\", \"b.invalid\"]\nfiles = \"read\"\n[[setting]]\nkey = \"own\"\nlabel = \"Own\"\ntype = \"text\"\ndefault = \"d\"\n";
 
     #[test]
     fn hosts_can_be_unticked_and_folders_chosen_above_the_plugins_own_settings() {
@@ -1290,7 +1308,7 @@ mod tests {
         assert!(r.y + r.h < ok.y, "scrolled into view: {r:?}");
     }
 
-    const TYPED: &str = "id = \"t\"\nname = \"T\"\nversion = \"1\"\napi = \"1.2\"\nkind = \"dsp\"\n\
+    const TYPED: &str = "id = \"t\"\nname = \"T\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"dsp\"\n\
         [[setting]]\nkey = \"password\"\nlabel = \"Password\"\ntype = \"password\"\n\
         [[setting]]\nkey = \"format\"\nlabel = \"Format\"\ntype = \"choice\"\noptions = [\"mp3\", \"opus\"]\ndefault = \"mp3\"\n\
         [[setting]]\nkey = \"bitrate\"\nlabel = \"Bitrate\"\ntype = \"number\"\nmin = 32\nmax = 320\ndefault = \"128\"\n\
@@ -1308,8 +1326,9 @@ mod tests {
     }
 
     #[test]
-    fn each_type_of_setting_has_its_own_control_and_a_password_its_own_file() {
+    fn each_type_of_setting_has_its_own_control_and_a_password_the_keyring() {
         let mut m = with_plugins(&[("t", TYPED)], &[("t", "exec=;net=")]);
+        m.config.use_keyring(popamp_core::keyring::Keyring::in_memory());
         let mut p = Panel::open(PanelKind::Plugins, &m);
         let [password, bitrate] = inputs(&p)[..] else { panic!("two fields: {:?}", labels(&p)) };
         assert!(p.form().masked(password) && !p.form().masked(bitrate));
@@ -1322,7 +1341,7 @@ mod tests {
         click_on(&mut p, &mut m, "[ ] Listed");
         assert!(!press(&mut p, &mut m, Key::Enter));
         let c = m.config.plugins();
-        assert_eq!((c.secret("t", "password"), c.value("t", "password")), (Some("hackme"), None));
+        assert_eq!((c.secret("t", "password").as_deref(), c.value("t", "password")), (Some("hackme"), None));
         assert_eq!(c.value("t", "bitrate"), Some("320"), "1280 is above its max");
         assert_eq!((c.value("t", "format"), c.value("t", "public")), (Some("opus"), Some("true")));
         let again = Panel::open(PanelKind::Plugins, &m);
@@ -1341,7 +1360,7 @@ mod tests {
         assert_eq!(m.config.plugins().value("t", "bitrate"), Some("128"));
     }
 
-    const TABBED: &str = "id = \"r\"\nname = \"R\"\nversion = \"1\"\napi = \"1.2\"\nkind = \"broadcast\"\n\
+    const TABBED: &str = "id = \"r\"\nname = \"R\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"broadcast\"\n\
         [permissions]\nnet = [\"a.invalid\"]\n\
         [[setting]]\nkey = \"server\"\nlabel = \"Server\"\ntype = \"text\"\ntab = \"Server\"\n\
         [[setting]]\nkey = \"bitrate\"\nlabel = \"Bitrate\"\ntype = \"number\"\nmin = 32\nmax = 320\ndefault = \"128\"\ntab = \"Sound\"\n";
@@ -1466,7 +1485,7 @@ mod tests {
 
     #[test]
     fn ok_loads_the_plugins_again_only_when_something_changed() {
-        let plain = "id = \"p\"\nname = \"P\"\nversion = \"1\"\napi = \"1.0\"\nkind = \"dsp\"\n";
+        let plain = "id = \"p\"\nname = \"P\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"dsp\"\n";
         let mut m = with_plugins(&[("p", plain)], &[]);
         let loads = m.plugins.loads;
         let mut p = Panel::open(PanelKind::Plugins, &m);

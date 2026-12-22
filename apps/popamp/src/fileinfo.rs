@@ -189,7 +189,7 @@ fn editable(e: &Entry) -> Option<Writable> {
 /// Why the tags of what is at `location` are shown but cannot be changed.
 fn why_shown(location: &str) -> &'static str {
     let path = Path::new(location);
-    if is_url(location) {
+    if !popamp_core::playlist::is_file(location) {
         tr!("fileInfo.streamTagsFixed")
     } else if cue::split_location(location).is_some() {
         tr!("fileInfo.cueTrackTags")
@@ -229,8 +229,12 @@ fn shown(path: &Path) -> Option<Bitmap> {
     cover_of(path).map(|b| fit(&b, largest(COVER), largest(COVER)))
 }
 
-/// The cover of the track at `path`: in its tags, else a file beside it.
+/// The cover of the track at `path`: in its tags, else a file beside it;
+/// for a catalog's track, the one kept for it.
 pub fn cover_of(path: &Path) -> Option<Bitmap> {
+    if let Some(kept) = path.to_str().and_then(crate::library::catalog_covers::file_of) {
+        return decode_file(&kept);
+    }
     match cover::find(path)? {
         Cover::Tagged(p) => Bitmap::decode(&p.data).ok(),
         Cover::File(f) => decode_file(&f),
@@ -419,7 +423,7 @@ pub(crate) mod tests {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../crates/popamp-audio/tests/fixtures/silence.{ext}"));
         std::fs::copy(fixture, &path).unwrap();
         let mut m = Model::for_tests();
-        let item = Item { location: path.to_string_lossy().into_owned(), title: None, length_ms: None };
+        let item = Item { location: path.to_string_lossy().into_owned(), ..Item::default() };
         m.on_expanded(vec![item], crate::model::AddMode::Append);
         m.playlist.select_only(0);
         (m, path)
@@ -557,10 +561,7 @@ pub(crate) mod tests {
         assert!(texts(&p).contains(&"Popamp can change the tags of MP3, FLAC, Ogg Vorbis and MP4 files.".to_string()));
         assert!(!press(&mut p, &mut m, Key::Enter), "Enter closes");
         let mut m = Model::for_tests();
-        m.on_expanded(
-            vec![Item { location: "http://radio.example/live".into(), title: None, length_ms: None }],
-            crate::model::AddMode::Append,
-        );
+        m.on_expanded(vec![Item { location: "http://radio.example/live".into(), ..Item::default() }], crate::model::AddMode::Append);
         m.playlist.select_only(0);
         let p = Panel::open(PanelKind::FileInfo, &m);
         assert!(texts(&p).contains(&"A stream's tags cannot be changed.".to_string()));

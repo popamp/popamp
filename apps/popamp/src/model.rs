@@ -218,13 +218,15 @@ pub struct Model {
 
 /// How a bookmark shows in menus and lists: its title, else its location.
 fn bookmark_label(b: &Item) -> String {
-    b.title.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| b.location.clone())
+    b.meta.title.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| b.location.clone())
 }
 
 /// Local files get their tags read; other entries only when they came
 /// without a title (listings already carry one) and their source has tags.
-fn wants_meta(e: &Entry) -> bool {
-    !e.is_url() || e.file_title.is_none()
+/// Whether the tags of `e` are still to be read: a catalog's track from
+/// the library has them.
+pub(crate) fn wants_meta(e: &Entry) -> bool {
+    e.meta.is_none() && (!e.is_url() || e.file_title.is_none())
 }
 
 fn spawn_meta_workers(events: Events, sources: Arc<Sources>) -> crossbeam_channel::Sender<(u64, String)> {
@@ -251,7 +253,7 @@ fn expand(sources: &Sources, locations: Vec<String>, cx: &Context) -> Vec<Item> 
     for loc in locations {
         match sources.of(&loc).expand(&loc, cx) {
             Ok(Some(items)) => out.extend(items),
-            Ok(None) => out.push(Item { location: loc, title: None, length_ms: None }),
+            Ok(None) => out.push(Item { location: loc, ..Item::default() }),
             Err(e) => log::warn!("cannot expand {loc}: {e}"),
         }
     }
@@ -346,6 +348,12 @@ impl Model {
         lib.stats = Stats::load(&paths.stats_file());
         let mut library = crate::library::LibraryPane::new(lib);
         library.covers = crate::albums::Covers::new(crate::albums::spawn_reader(events.clone()));
+        #[cfg(not(test))] // tests keep them in a folder of their own
+        crate::library::catalog_covers::keep_in(paths.catalog_covers());
+        library.catalog_covers = crate::library::catalog_covers::CatalogCovers::new(crate::library::catalog_covers::spawn_fetcher(
+            events.clone(),
+            sources.clone(),
+        ));
         library.smart = popamp_core::smart::load(&paths.smart_file());
         library.plain = popamp_core::plain::load(&paths.playlists_dir());
         library.columns = crate::library::Columns::parse(&config.settings.ml_columns);
@@ -491,7 +499,7 @@ impl Model {
         if locations.is_empty() {
             return;
         }
-        if let Some(first) = locations.iter().find(|l| !is_url(l)) {
+        if let Some(first) = locations.iter().find(|l| popamp_core::playlist::is_file(l)) {
             // The folder that holds it: a file's neighbours, or the folder
             // beside the one picked, are a click away next time.
             self.last_dir = Path::new(first).parent().map(Path::to_path_buf);
@@ -513,7 +521,7 @@ impl Model {
         let items = expand(&self.sources, locations, &self.source_context());
         self.on_expanded(items, mode);
         let local: Vec<(u64, String)> =
-            self.playlist.entries().iter().filter(|e| !e.is_url()).map(|e| (e.id, e.location.clone())).collect();
+            self.playlist.entries().iter().filter(|e| e.is_file()).map(|e| (e.id, e.location.clone())).collect();
         for (id, path) in local {
             if let Some(res) = self.sources.of_now(&path).describe(&path) {
                 self.on_meta(id, res);
@@ -527,7 +535,7 @@ impl Model {
                 self.add(waiting, AddMode::Append);
             }
         }
-        let entries: Vec<Entry> = items.into_iter().map(Item::into_entry).collect();
+        let entries: Vec<Entry> = items.into_iter().map(Entry::from).collect();
         if entries.is_empty() {
             self.flash(tr!("player.nothingToAdd"));
             return;
@@ -592,7 +600,7 @@ impl Model {
     pub fn load_session(&mut self) {
         let path = self.paths.playlist_file();
         if let Ok(items) = plformats::read_file(&path) {
-            let entries: Vec<Entry> = items.into_iter().map(Item::into_entry).collect();
+            let entries: Vec<Entry> = items.into_iter().map(Entry::from).collect();
             for e in &entries {
                 if wants_meta(e) {
                     let _ = self.meta_tx.send((e.id, e.location.clone()));
@@ -1020,7 +1028,8 @@ impl Model {
     pub fn play_again(&mut self, played: &Played) {
         let at = self.playlist.entries().iter().position(|e| e.location == played.location);
         let at = at.unwrap_or_else(|| {
-            let item = Item { location: played.location.clone(), title: Some(played.title.clone()), length_ms: None };
+            let item =
+                Item { location: played.location.clone(), meta: TrackMeta { title: Some(played.title.clone()), ..TrackMeta::default() } };
             self.on_expanded(vec![item], AddMode::Append);
             self.playlist.len() - 1
         });
@@ -1265,6 +1274,11 @@ impl Model {
                 text: tr!("dialog.playlistName").into(),
                 initial: self.library.plain.get(*index).map_or(String::new(), |l| l.name.clone()),
             },
+            DialogKind::RenameTrack { path } => Request::Entry {
+                title: tr!("dialog.renameTrack").into(),
+                text: tr!("dialog.trackTitle").into(),
+                initial: self.library.lib.tracks.iter().find(|t| t.path == *path).map_or(String::new(), |t| t.title().to_string()),
+            },
             DialogKind::DeletePlaylist { index } => Request::Question {
                 default_no: false,
                 title: tr!("dialog.deletePlaylist").into(),
@@ -1485,6 +1499,11 @@ impl Model {
                     self.library_playlist_rename(index, &name);
                 }
             }
+            DialogKind::RenameTrack { path } => {
+                if let Some(title) = first {
+                    self.library_rename(&path, &title);
+                }
+            }
             DialogKind::DeletePlaylist { index } => {
                 if first.as_deref() == Some("yes") {
                     self.library_playlist_remove(index);
@@ -1616,6 +1635,12 @@ impl Model {
                 }
             }
             C::LibraryPlaylistRemoveTracks => self.library_playlist_remove_tracks(),
+            C::LibraryRenameTrack => {
+                if let Some(path) = self.library.renamable() {
+                    self.request_dialog(DialogKind::RenameTrack { path });
+                }
+            }
+            C::LibraryCatalogRefresh => self.library.refresh_catalog_view(),
             C::LibraryDropOnPlaylist => self.library_drop_on_playlist(),
             C::PlGenerateHtml => self.request_dialog(DialogKind::SaveHtml),
             C::EqLoadDefault => {
@@ -1774,7 +1799,7 @@ impl Model {
                     .selected_indices()
                     .iter()
                     .filter_map(|&i| self.playlist.entry(i))
-                    .filter(|e| !e.is_url())
+                    .filter(|e| e.is_file())
                     .map(|e| e.location.clone())
                     .collect();
                 if !paths.is_empty() {
@@ -2264,7 +2289,7 @@ impl Model {
     /// streams have none.
     pub fn explore_folders(&self) -> Vec<String> {
         let mut folders: Vec<String> = Vec::new();
-        let picked = self.playlist.entries().iter().filter(|e| e.selected && !e.is_url());
+        let picked = self.playlist.entries().iter().filter(|e| e.selected && e.is_file());
         for folder in picked.filter_map(|e| std::path::Path::new(&e.location).parent()) {
             let folder = folder.to_string_lossy().into_owned();
             if !folder.is_empty() && !folders.contains(&folder) {
@@ -2423,6 +2448,7 @@ impl Model {
                 album: meta.and_then(|m| m.album.clone()),
                 url: e.location.clone(),
                 length_ms: e.length_ms,
+                cover: self.library.catalog_covers.here(&e.location),
             }
         });
         crate::media::Snapshot {
@@ -2520,8 +2546,12 @@ mod tests {
     /// A model whose playlist holds `n` local entries titled "Song 1"...
     fn with_songs(n: usize) -> Model {
         let mut m = Model::for_tests();
-        let items =
-            (1..=n).map(|i| Item { location: format!("/music/{i}.mp3"), title: Some(format!("Song {i}")), length_ms: None }).collect();
+        let items = (1..=n)
+            .map(|i| Item {
+                location: format!("/music/{i}.mp3"),
+                meta: TrackMeta { title: Some(format!("Song {i}")), ..TrackMeta::default() },
+            })
+            .collect();
         m.on_expanded(items, AddMode::Append);
         m
     }
@@ -2551,7 +2581,7 @@ mod tests {
     }
 
     fn titles(m: &Model) -> Vec<String> {
-        m.bookmarks.iter().map(|b| b.title.clone().unwrap_or_default()).collect()
+        m.bookmarks.iter().map(|b| b.meta.title.clone().unwrap_or_default()).collect()
     }
 
     #[test]
@@ -2898,11 +2928,8 @@ mod tests {
     #[test]
     fn explore_opens_each_folder_of_the_picked_files_once() {
         let mut m = with_songs(2);
-        let more = ["/other/a.flac", "http://radio.example/stream", "/music/sub/b.ogg"].map(|l| Item {
-            location: l.to_string(),
-            title: None,
-            length_ms: None,
-        });
+        let more = ["/other/a.flac", "http://radio.example/stream", "/music/sub/b.ogg"]
+            .map(|l| Item { location: l.to_string(), ..Item::default() });
         m.on_expanded(more.into(), AddMode::Append);
         m.playlist.select_range(0, 4);
         assert_eq!(m.explore_folders(), ["/music", "/other", "/music/sub"]);
@@ -2914,7 +2941,7 @@ mod tests {
     #[test]
     fn selected_playlist_files_are_rated_from_the_menu() {
         let mut m = with_songs(3);
-        m.on_expanded(vec![Item { location: "http://radio.example/stream".into(), title: None, length_ms: None }], AddMode::Append);
+        m.on_expanded(vec![Item { location: "http://radio.example/stream".into(), ..Item::default() }], AddMode::Append);
         let rate = m.playlist_row_menu().into_iter().find(|i| i.label == "Rate item(s)").expect("in the item menu");
         let labels: Vec<&str> = rate.sub.iter().map(|i| i.label.as_str()).collect();
         assert_eq!(labels, ["★★★★★", "★★★★☆", "★★★☆☆", "★★☆☆☆", "★☆☆☆☆", "No rating"]);
@@ -3011,7 +3038,7 @@ mod tests {
         m.lib_queue.extend(["/lib/a.mp3", "/lib/b.mp3"].map(Entry::new));
         m.play_in(Source::Library, 0);
         sounding(&m);
-        let item = Item { location: "/lib/z.mp3".into(), title: None, length_ms: None };
+        let item = Item { location: "/lib/z.mp3".into(), ..Item::default() };
         m.on_expanded(vec![item], AddMode::PlayNext);
         assert_eq!(m.playlist.len(), 3, "Play next adds to the playlist");
         m.next();
