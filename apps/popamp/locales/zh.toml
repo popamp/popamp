@@ -897,8 +897,14 @@ yesterdayTime = "昨天 {time}"
 deviceNotFound = "{device}（未找到）"
 # Output device
 outputDevice = "输出设备"
-# Open with Popamp
-openWithPopamp = "用 Popamp 打开"
+# Popamp opens the ticked types.
+fileTypesHelp = "勾选的类型由 Popamp 打开。"
+# Audio only
+ticksAudio = "仅音频"
+# All
+ticksAll = "全部"
+# None
+ticksNone = "无"
 # Windows lets you choose the default player in its Settings.
 windowsDefaultApps = "可以在 Windows 设置中选择默认播放器。"
 # Default apps
@@ -921,6 +927,8 @@ forgotMissing = ["已清除 {n} 个丢失文件的播放记录和评分。"]
   mediaLibrary = "媒体库"
   # Desktop
   desktop = "桌面"
+  # File types
+  fileTypes = "文件类型"
   # Internet
   internet = "网络"
   # Shortcuts
@@ -1067,12 +1075,6 @@ forgotMissing = ["已清除 {n} 个丢失文件的播放记录和评分。"]
   volDown = "音量减小"
 
 [fileTypes]
-# Audio files
-audioFiles = "音频文件"
-# Playlists
-playlists = "播放列表"
-# Skins
-skins = "皮肤"
 # File types: cannot add Popamp to the menu: {e}
 cannotAddToMenu = "文件类型：无法将 Popamp 添加到菜单：{e}"
 # File types: cannot write {file}: {e}

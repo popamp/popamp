@@ -897,8 +897,14 @@ yesterdayTime = "Χθες {time}"
 deviceNotFound = "{device} (δεν βρέθηκε)"
 # Output device
 outputDevice = "Συσκευή εξόδου"
-# Open with Popamp
-openWithPopamp = "Άνοιγμα με το Popamp"
+# Popamp opens the ticked types.
+fileTypesHelp = "Το Popamp ανοίγει τους επιλεγμένους τύπους."
+# Audio only
+ticksAudio = "Μόνο ήχος"
+# All
+ticksAll = "Όλα"
+# None
+ticksNone = "Κανένα"
 # Windows lets you choose the default player in its Settings.
 windowsDefaultApps = "Τα Windows επιτρέπουν την επιλογή προεπιλεγμένου προγράμματος στις Ρυθμίσεις τους."
 # Default apps
@@ -921,6 +927,8 @@ forgotMissing = ["Ξεχάστηκαν οι αναπαραγωγές και οι
   mediaLibrary = "Βιβλιοθήκη"
   # Desktop
   desktop = "Επιφάνεια εργασίας"
+  # File types
+  fileTypes = "Τύποι αρχείων"
   # Internet
   internet = "Διαδίκτυο"
   # Shortcuts
@@ -1067,12 +1075,6 @@ forgotMissing = ["Ξεχάστηκαν οι αναπαραγωγές και οι
   volDown = "Ένταση -"
 
 [fileTypes]
-# Audio files
-audioFiles = "Αρχεία ήχου"
-# Playlists
-playlists = "Λίστες αναπαραγωγής"
-# Skins
-skins = "Θέματα"
 # File types: cannot add Popamp to the menu: {e}
 cannotAddToMenu = "Τύποι αρχείων: δεν ήταν δυνατή η προσθήκη του Popamp στο μενού: {e}"
 # File types: cannot write {file}: {e}

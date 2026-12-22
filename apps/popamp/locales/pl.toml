@@ -897,8 +897,14 @@ yesterdayTime = "Wczoraj {time}"
 deviceNotFound = "{device} (nie znaleziono)"
 # Output device
 outputDevice = "Urządzenie wyjściowe"
-# Open with Popamp
-openWithPopamp = "Otwieraj w Popamp"
+# Popamp opens the ticked types.
+fileTypesHelp = "Popamp otwiera zaznaczone typy."
+# Audio only
+ticksAudio = "Tylko audio"
+# All
+ticksAll = "Wszystkie"
+# None
+ticksNone = "Żadne"
 # Windows lets you choose the default player in its Settings.
 windowsDefaultApps = "Domyślny odtwarzacz wybiera się w Ustawieniach systemu Windows."
 # Default apps
@@ -921,6 +927,8 @@ forgotMissing = ["Zapomniano odtworzenia i oceny {n} brakującego pliku.", "Zapo
   mediaLibrary = "Biblioteka"
   # Desktop
   desktop = "Pulpit"
+  # File types
+  fileTypes = "Typy plików"
   # Internet
   internet = "Internet"
   # Shortcuts
@@ -1067,12 +1075,6 @@ forgotMissing = ["Zapomniano odtworzenia i oceny {n} brakującego pliku.", "Zapo
   volDown = "Ciszej"
 
 [fileTypes]
-# Audio files
-audioFiles = "Pliki audio"
-# Playlists
-playlists = "Playlisty"
-# Skins
-skins = "Skórki"
 # File types: cannot add Popamp to the menu: {e}
 cannotAddToMenu = "Typy plików: nie można dodać Popamp do menu: {e}"
 # File types: cannot write {file}: {e}

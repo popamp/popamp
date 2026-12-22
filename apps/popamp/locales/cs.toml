@@ -897,8 +897,14 @@ yesterdayTime = "Včera {time}"
 deviceNotFound = "{device} (nenalezeno)"
 # Output device
 outputDevice = "Výstupní zařízení"
-# Open with Popamp
-openWithPopamp = "Otevírat v Popamp"
+# Popamp opens the ticked types.
+fileTypesHelp = "Popamp otevírá zaškrtnuté typy."
+# Audio only
+ticksAudio = "Jen zvuk"
+# All
+ticksAll = "Vše"
+# None
+ticksNone = "Nic"
 # Windows lets you choose the default player in its Settings.
 windowsDefaultApps = "Výchozí přehrávač se ve Windows volí v Nastavení."
 # Default apps
@@ -921,6 +927,8 @@ forgotMissing = ["Zapomenuta přehrání a hodnocení {n} chybějícího souboru
   mediaLibrary = "Knihovna médií"
   # Desktop
   desktop = "Plocha"
+  # File types
+  fileTypes = "Typy souborů"
   # Internet
   internet = "Internet"
   # Shortcuts
@@ -1067,12 +1075,6 @@ forgotMissing = ["Zapomenuta přehrání a hodnocení {n} chybějícího souboru
   volDown = "Tišeji"
 
 [fileTypes]
-# Audio files
-audioFiles = "Zvukové soubory"
-# Playlists
-playlists = "Playlisty"
-# Skins
-skins = "Skiny"
 # File types: cannot add Popamp to the menu: {e}
 cannotAddToMenu = "Typy souborů: Popamp nelze přidat do nabídky: {e}"
 # File types: cannot write {file}: {e}
