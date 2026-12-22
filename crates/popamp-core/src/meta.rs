@@ -107,6 +107,10 @@ impl Fields for TrackFields<'_> {
             "grouping" => get(|m| &m.grouping),
             "musicbrainz_trackid" => get(|m| &m.musicbrainz_track_id),
             "bitspersample" => m.and_then(|m| m.bits_per_sample).map(|b| b.to_string()),
+            "replaygain_track_gain" => m.and_then(|m| m.replaygain_track_gain).map(|g| g.to_string()),
+            "replaygain_album_gain" => m.and_then(|m| m.replaygain_album_gain).map(|g| g.to_string()),
+            "replaygain_track_peak" => m.and_then(|m| m.replaygain_track_peak).map(|g| g.to_string()),
+            "replaygain_album_peak" => m.and_then(|m| m.replaygain_album_peak).map(|g| g.to_string()),
             other => m.and_then(|m| m.extra.get(other)).map(|v| match v {
                 serde_json::Value::String(s) => s.clone(),
                 v => v.to_string(),

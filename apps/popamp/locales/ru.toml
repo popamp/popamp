@@ -693,6 +693,56 @@ cannotOpenFolder = "МЕДИАТЕКА: НЕ УДАЛОСЬ ОТКРЫТЬ ПА�
   lastPlayed = "Последнее прослушивание"
   # Added
   added = "Добавлен"
+  # Album artist
+  albumArtist = "Исполнитель альбома"
+  # Disc
+  disc = "Диск"
+  # Composer
+  composer = "Композитор"
+  # Original date
+  originalDate = "Исходная дата"
+  # BPM
+  bpm = "BPM"
+  # Label
+  label = "Лейбл"
+  # Grouping
+  grouping = "Группировка"
+  # MusicBrainz ID
+  musicBrainz = "MusicBrainz ID"
+  # Format
+  codec = "Формат"
+  # Sample rate
+  sampleRate = "Частота"
+  # Channels
+  channels = "Каналы"
+  # Bit depth
+  bitDepth = "Разрядность"
+  # Track gain
+  trackGain = "Усиление трека"
+  # Album gain
+  albumGain = "Усиление альбома"
+  # Size
+  size = "Размер"
+  # Modified
+  modified = "Изменён"
+  # Published
+  published = "Опубликован"
+  # Popularity
+  popularity = "Популярность"
+  # Description
+  description = "Описание"
+  # Country
+  country = "Страна"
+  # Language
+  language = "Язык"
+  # Website
+  homepage = "Сайт"
+  # More tags
+  moreTags = "Ещё теги"
+  # File and sound
+  fileAndSound = "Файл и звук"
+  # Internet
+  internet = "Интернет"
   # {kind}, {b} kbps
   kindBitrate = "{kind}, {b} кбит/с"
   # Albums

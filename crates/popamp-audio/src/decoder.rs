@@ -211,7 +211,9 @@ impl Decoder {
         meta.channels = Some(channels);
         meta.codec = Some(codec_name.clone());
         meta.bitrate_kbps = bitrate_kbps;
-        meta.bits_per_sample = params.bits_per_sample;
+        // A lossy codec's bit depth is what it decodes to, not what was recorded.
+        let lossless = codec_name.starts_with("PCM") || ["FLAC", "ALAC", "WAVPACK"].contains(&codec_name.as_str());
+        meta.bits_per_sample = params.bits_per_sample.filter(|_| lossless);
         let info = StreamInfo { sample_rate, channels, length_ms, bitrate_kbps, codec: codec_name, seekable };
         Ok((
             Decoder {
@@ -434,6 +436,13 @@ mod tests {
             let level = rms(&out[4_800..out.len() - 4_800]);
             assert!((0.32..0.39).contains(&level), "{name}: RMS {level}");
         }
+    }
+
+    #[test]
+    fn only_a_lossless_file_has_a_bit_depth() {
+        let depth = |name| read_meta(&fixture(name)).unwrap().bits_per_sample;
+        assert_eq!((depth("silence.flac"), depth("silence.wav")), (Some(16), Some(16)));
+        assert_eq!((depth("tone.webm"), depth("silence.mp3")), (None, None), "a lossy codec's depth is what it decodes to");
     }
 
     /// `first`, then `second`, as an Ogg radio sends one song after another:

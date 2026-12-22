@@ -693,6 +693,56 @@ cannotOpenFolder = "媒体库：无法打开文件夹"
   lastPlayed = "上次播放"
   # Added
   added = "添加日期"
+  # Album artist
+  albumArtist = "专辑艺术家"
+  # Disc
+  disc = "碟片"
+  # Composer
+  composer = "作曲"
+  # Original date
+  originalDate = "原始日期"
+  # BPM
+  bpm = "BPM"
+  # Label
+  label = "厂牌"
+  # Grouping
+  grouping = "分组"
+  # MusicBrainz ID
+  musicBrainz = "MusicBrainz ID"
+  # Format
+  codec = "格式"
+  # Sample rate
+  sampleRate = "采样率"
+  # Channels
+  channels = "声道"
+  # Bit depth
+  bitDepth = "位深度"
+  # Track gain
+  trackGain = "音轨增益"
+  # Album gain
+  albumGain = "专辑增益"
+  # Size
+  size = "大小"
+  # Modified
+  modified = "修改日期"
+  # Published
+  published = "发布日期"
+  # Popularity
+  popularity = "热度"
+  # Description
+  description = "描述"
+  # Country
+  country = "国家"
+  # Language
+  language = "语言"
+  # Website
+  homepage = "网站"
+  # More tags
+  moreTags = "更多标签"
+  # File and sound
+  fileAndSound = "文件与音频"
+  # Internet
+  internet = "互联网"
   # {kind}, {b} kbps
   kindBitrate = "{kind}，{b} kbps"
   # Albums

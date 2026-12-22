@@ -693,6 +693,56 @@ cannotOpenFolder = "BIBLIOTECA: NÃO FOI POSSÍVEL ABRIR A PASTA"
   lastPlayed = "Última vez"
   # Added
   added = "Adicionada"
+  # Album artist
+  albumArtist = "Artista do álbum"
+  # Disc
+  disc = "Disco"
+  # Composer
+  composer = "Compositor"
+  # Original date
+  originalDate = "Data original"
+  # BPM
+  bpm = "BPM"
+  # Label
+  label = "Gravadora"
+  # Grouping
+  grouping = "Agrupamento"
+  # MusicBrainz ID
+  musicBrainz = "ID do MusicBrainz"
+  # Format
+  codec = "Formato"
+  # Sample rate
+  sampleRate = "Taxa de amostragem"
+  # Channels
+  channels = "Canais"
+  # Bit depth
+  bitDepth = "Profundidade"
+  # Track gain
+  trackGain = "Ganho da faixa"
+  # Album gain
+  albumGain = "Ganho do álbum"
+  # Size
+  size = "Tamanho"
+  # Modified
+  modified = "Modificado"
+  # Published
+  published = "Publicado"
+  # Popularity
+  popularity = "Popularidade"
+  # Description
+  description = "Descrição"
+  # Country
+  country = "País"
+  # Language
+  language = "Idioma"
+  # Website
+  homepage = "Site"
+  # More tags
+  moreTags = "Mais tags"
+  # File and sound
+  fileAndSound = "Arquivo e som"
+  # Internet
+  internet = "Internet"
   # {kind}, {b} kbps
   kindBitrate = "{kind}, {b} kbps"
   # Albums

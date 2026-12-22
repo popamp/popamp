@@ -9,7 +9,8 @@
 //! a crash midway leaves the old file. Popamp only reads the audio files,
 //! it never changes them.
 
-use crate::meta::TrackMeta;
+use crate::atf::Fields;
+use crate::meta::{TrackFields, TrackMeta};
 use crate::replaygain::Stamp;
 use crate::stats::Stats;
 use crate::text::natural_cmp;
@@ -99,6 +100,19 @@ impl Track {
         self.meta.bitrate_kbps.unwrap_or(0)
     }
 
+    /// The value of `key`, as title formatting names it (`albumartist`,
+    /// `date`, a plug-in's own key...), or the file's `filesize`,
+    /// `modified` time or when it was `added`, in seconds.
+    pub fn field(&self, key: &str) -> Option<String> {
+        let known = |n: u64| (n > 0).then(|| n.to_string());
+        match key {
+            "filesize" => known(self.stamp.size),
+            "modified" => known(self.stamp.modified),
+            "added" => known(self.added),
+            _ => TrackFields { location: &self.path, meta: Some(&self.meta) }.field(key).filter(|v| !v.is_empty()),
+        }
+    }
+
     /// The value of the tag `by` groups tracks on.
     fn tag(&self, by: Group) -> &str {
         match by {
@@ -158,17 +172,17 @@ pub enum Sort {
     Title,
     Album,
     Length,
-    Year,
-    Genre,
     /// The newest in the library first.
     Added,
     /// The most stars first.
     Rating,
     /// By track number, then album.
     Number,
+    /// By the value of a key, see [`Track::field`]: numbers by value,
+    /// other text naturally, no value first; then by album.
+    Tag(&'static str),
     /// By the file's name, without its folder.
     File,
-    Comment,
     /// The highest first.
     Bitrate,
     /// The most played first.
@@ -233,6 +247,18 @@ fn best_fit(old: &Track, arrived: &[Track], taken: &[bool], test: fn(&Track, &Tr
 /// The last part of `path`: the file's name.
 pub fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// Numbers by value, other text naturally; no value first.
+fn by_value(a: Option<String>, b: Option<String>) -> Ordering {
+    let number = |v: &str| v.trim().parse::<f64>().ok();
+    match (a, b) {
+        (Some(a), Some(b)) => match (number(&a), number(&b)) {
+            (Some(x), Some(y)) => x.total_cmp(&y),
+            _ => natural_cmp(&a, &b),
+        },
+        (a, b) => a.is_some().cmp(&b.is_some()),
+    }
 }
 
 fn by_album(a: &Track, b: &Track) -> Ordering {
@@ -347,16 +373,14 @@ impl Library {
             Sort::Title => natural_cmp(a.title(), b.title()),
             Sort::Album => by_album(a, b),
             Sort::Length => a.length_ms().cmp(&b.length_ms()),
-            Sort::Year => natural_cmp(a.year(), b.year()).then_with(|| by_album(a, b)),
-            Sort::Genre => natural_cmp(a.genre(), b.genre()).then_with(|| by_album(a, b)),
             Sort::Added => b.added.cmp(&a.added).then_with(|| natural_cmp(&a.path, &b.path)),
             Sort::Rating => {
                 let stars = |t: &Track| self.stats.get(&t.path).rating;
                 stars(b).cmp(&stars(a)).then_with(|| natural_cmp(a.artist(), b.artist())).then_with(|| by_album(a, b))
             }
             Sort::Number => a.number().cmp(&b.number()).then_with(|| by_album(a, b)),
+            Sort::Tag(key) => by_value(a.field(key), b.field(key)).then_with(|| by_album(a, b)),
             Sort::File => natural_cmp(file_name(&a.path), file_name(&b.path)).then_with(|| natural_cmp(&a.path, &b.path)),
-            Sort::Comment => natural_cmp(a.comment(), b.comment()).then_with(|| by_album(a, b)),
             Sort::Bitrate => b.bitrate_kbps().cmp(&a.bitrate_kbps()).then_with(|| by_album(a, b)),
             Sort::Plays => {
                 let plays = |t: &Track| self.stats.get(&t.path).plays;
@@ -540,8 +564,8 @@ mod tests {
     fn tracks_sort_by_year_and_genre_too() {
         let mut lib = sample();
         (lib.tracks[3].meta.year, lib.tracks[1].meta.genre) = (Some("1980".into()), Some("Ambient".into()));
-        assert_eq!(titles(&lib, &lib.find(&Filter::default(), Sort::Year, true))[0], "One");
-        assert_eq!(titles(&lib, &lib.find(&Filter::default(), Sort::Genre, true))[0], "Ten");
+        assert_eq!(titles(&lib, &lib.find(&Filter::default(), Sort::Tag("date"), true))[0], "One");
+        assert_eq!(titles(&lib, &lib.find(&Filter::default(), Sort::Tag("genre"), true))[0], "Ten");
     }
 
     #[test]
@@ -552,8 +576,25 @@ mod tests {
         assert_eq!(first(Sort::Number), "Loose", "no number comes first");
         assert_eq!(titles(&lib, &lib.find(&Filter::default(), Sort::Number, true))[0], "Ten");
         assert_eq!(first(Sort::File), "One", "1.mp3, by the name alone");
-        assert_eq!(titles(&lib, &lib.find(&Filter::default(), Sort::Comment, true))[0], "Loose");
+        assert_eq!(titles(&lib, &lib.find(&Filter::default(), Sort::Tag("comment"), true))[0], "Loose");
         assert_eq!(first(Sort::Bitrate), "Nine", "the highest first");
+    }
+
+    #[test]
+    fn any_key_shows_and_sorts_numbers_by_value_and_text_naturally_with_no_value_first() {
+        let mut lib = sample();
+        lib.tracks[0].meta.replaygain_track_gain = Some(-10.5);
+        lib.tracks[1].meta.replaygain_track_gain = Some(-6.25);
+        lib.tracks[2].meta.extra.insert("country".into(), "US".into());
+        lib.tracks[3].stamp = Stamp { size: 900, modified: 5 };
+        assert_eq!(lib.tracks[1].field("replaygain_track_gain").as_deref(), Some("-6.25"));
+        assert_eq!((lib.tracks[3].field("filesize").as_deref(), lib.tracks[3].field("modified").as_deref()), (Some("900"), Some("5")));
+        assert_eq!(lib.tracks[2].field("country").as_deref(), Some("US"), "a plug-in's own key");
+        assert_eq!(lib.tracks[4].field("filesize"), None, "no file size is no value");
+        let by = |key| titles(&lib, &lib.find(&Filter::default(), Sort::Tag(key), false));
+        assert_eq!(by("replaygain_track_gain")[3..], ["Two", "Ten"], "-10.5 before -6.25: by value, after those without");
+        assert_eq!(by("country")[4], "Nine");
+        assert_eq!(by("tracknumber")[..3], ["Loose", "One", "Two"], "no value first, then 1, 2, 9, 10 as numbers");
     }
 
     #[test]

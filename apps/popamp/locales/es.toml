@@ -693,6 +693,56 @@ cannotOpenFolder = "BIBLIOTECA: NO SE PUEDE ABRIR LA CARPETA"
   lastPlayed = "Última vez"
   # Added
   added = "Añadida"
+  # Album artist
+  albumArtist = "Artista del álbum"
+  # Disc
+  disc = "Disco"
+  # Composer
+  composer = "Compositor"
+  # Original date
+  originalDate = "Fecha original"
+  # BPM
+  bpm = "BPM"
+  # Label
+  label = "Sello"
+  # Grouping
+  grouping = "Agrupación"
+  # MusicBrainz ID
+  musicBrainz = "ID de MusicBrainz"
+  # Format
+  codec = "Formato"
+  # Sample rate
+  sampleRate = "Frecuencia"
+  # Channels
+  channels = "Canales"
+  # Bit depth
+  bitDepth = "Profundidad"
+  # Track gain
+  trackGain = "Ganancia de pista"
+  # Album gain
+  albumGain = "Ganancia de álbum"
+  # Size
+  size = "Tamaño"
+  # Modified
+  modified = "Modificado"
+  # Published
+  published = "Publicado"
+  # Popularity
+  popularity = "Popularidad"
+  # Description
+  description = "Descripción"
+  # Country
+  country = "País"
+  # Language
+  language = "Idioma"
+  # Website
+  homepage = "Sitio web"
+  # More tags
+  moreTags = "Más etiquetas"
+  # File and sound
+  fileAndSound = "Archivo y sonido"
+  # Internet
+  internet = "Internet"
   # {kind}, {b} kbps
   kindBitrate = "{kind}, {b} kbps"
   # Albums

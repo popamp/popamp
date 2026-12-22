@@ -160,6 +160,61 @@ enum Column {
     Plays,
     LastPlayed,
     Added,
+    AlbumArtist,
+    Disc,
+    Composer,
+    OriginalDate,
+    Bpm,
+    Label,
+    Grouping,
+    MusicBrainz,
+    Codec,
+    SampleRate,
+    Channels,
+    BitDepth,
+    TrackGain,
+    AlbumGain,
+    Size,
+    Modified,
+    Published,
+    Popularity,
+    Description,
+    Country,
+    Language,
+    Homepage,
+}
+
+/// How a column shows its value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Show {
+    Text,
+    /// A number of bytes, as `4.2 MB`.
+    Bytes,
+    /// Seconds since 1970, as a date.
+    Date,
+}
+
+/// Where the menu of columns lists a column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shelf {
+    /// In the menu itself.
+    Main,
+    Tags,
+    File,
+    Internet,
+}
+
+impl Shelf {
+    const SUBMENUS: [Shelf; 3] = [Shelf::Tags, Shelf::File, Shelf::Internet];
+
+    fn label(self) -> &'static str {
+        match self {
+            Shelf::Main => "",
+            Shelf::Tags => tr!("library.column.moreTags"),
+            Shelf::File => tr!("library.column.fileAndSound"),
+            Shelf::Internet => tr!("library.column.internet"),
+        }
+    }
 }
 
 /// What sets a column apart.
@@ -179,14 +234,37 @@ struct About {
     keep: u8,
     /// The menu command that shows or hides it.
     toggle: Command,
+    /// The key of the track's record it shows, see `Track::field`; none
+    /// for a column with its own way.
+    tag: Option<&'static str>,
+    show: Show,
+    shelf: Shelf,
 }
 
 const fn about(key: &'static str, header: &'static str, menu: &'static str, sort: Sort, right: bool) -> About {
-    About { key, header, menu, sort, right, width: 60, keep: 0, toggle: Command::LibraryColumnsReset }
+    About {
+        key,
+        header,
+        menu,
+        sort,
+        right,
+        width: 60,
+        keep: 0,
+        toggle: Command::LibraryColumnsReset,
+        tag: None,
+        show: Show::Text,
+        shelf: Shelf::Main,
+    }
+}
+
+/// A column showing the value of `key`, sorted by it; its name in the
+/// settings is the key too.
+const fn tag(key: &'static str, name: &'static str, right: bool, width: u16, toggle: Command, show: Show, shelf: Shelf) -> About {
+    About { width, toggle, tag: Some(key), show, shelf, ..about(key, name, name, Sort::Tag(key), right) }
 }
 
 /// By `Column`, in its order.
-const ABOUT: [About; 14] = [
+const ABOUT: [About; 36] = [
     About {
         width: 70,
         keep: 8,
@@ -215,13 +293,15 @@ const ABOUT: [About; 14] = [
         width: 60,
         keep: 1,
         toggle: Command::LibraryColumnGenre,
-        ..about("genre", tr_const!("library.column.genre"), tr_const!("library.column.genre"), Sort::Genre, false)
+        tag: Some("genre"),
+        ..about("genre", tr_const!("library.column.genre"), tr_const!("library.column.genre"), Sort::Tag("genre"), false)
     },
     About {
         width: 40,
         keep: 3,
         toggle: Command::LibraryColumnYear,
-        ..about("year", tr_const!("library.column.year"), tr_const!("library.column.year"), Sort::Year, true)
+        tag: Some("date"),
+        ..about("year", tr_const!("library.column.year"), tr_const!("library.column.year"), Sort::Tag("date"), true)
     },
     About {
         width: 60,
@@ -244,7 +324,8 @@ const ABOUT: [About; 14] = [
     About {
         width: 90,
         toggle: Command::LibraryColumnComment,
-        ..about("comment", tr_const!("library.column.comment"), tr_const!("library.column.comment"), Sort::Comment, false)
+        tag: Some("comment"),
+        ..about("comment", tr_const!("library.column.comment"), tr_const!("library.column.comment"), Sort::Tag("comment"), false)
     },
     About {
         width: 50,
@@ -266,10 +347,40 @@ const ABOUT: [About; 14] = [
         toggle: Command::LibraryColumnAdded,
         ..about("added", tr_const!("library.column.added"), tr_const!("library.column.added"), Sort::Added, false)
     },
+    tag("albumartist", tr_const!("library.column.albumArtist"), false, 70, Command::LibraryColumnAlbumArtist, Show::Text, Shelf::Tags),
+    tag("discnumber", tr_const!("library.column.disc"), true, 30, Command::LibraryColumnDisc, Show::Text, Shelf::Tags),
+    tag("composer", tr_const!("library.column.composer"), false, 70, Command::LibraryColumnComposer, Show::Text, Shelf::Tags),
+    tag("originaldate", tr_const!("library.column.originalDate"), true, 50, Command::LibraryColumnOriginalDate, Show::Text, Shelf::Tags),
+    tag("bpm", tr_const!("library.column.bpm"), true, 30, Command::LibraryColumnBpm, Show::Text, Shelf::Tags),
+    tag("label", tr_const!("library.column.label"), false, 70, Command::LibraryColumnLabel, Show::Text, Shelf::Tags),
+    tag("grouping", tr_const!("library.column.grouping"), false, 70, Command::LibraryColumnGrouping, Show::Text, Shelf::Tags),
+    tag(
+        "musicbrainz_trackid",
+        tr_const!("library.column.musicBrainz"),
+        false,
+        100,
+        Command::LibraryColumnMusicBrainz,
+        Show::Text,
+        Shelf::Tags,
+    ),
+    tag("codec", tr_const!("library.column.codec"), false, 50, Command::LibraryColumnCodec, Show::Text, Shelf::File),
+    tag("samplerate", tr_const!("library.column.sampleRate"), true, 50, Command::LibraryColumnSampleRate, Show::Text, Shelf::File),
+    tag("channels", tr_const!("library.column.channels"), true, 40, Command::LibraryColumnChannels, Show::Text, Shelf::File),
+    tag("bitspersample", tr_const!("library.column.bitDepth"), true, 40, Command::LibraryColumnBitDepth, Show::Text, Shelf::File),
+    tag("replaygain_track_gain", tr_const!("library.column.trackGain"), true, 50, Command::LibraryColumnTrackGain, Show::Text, Shelf::File),
+    tag("replaygain_album_gain", tr_const!("library.column.albumGain"), true, 50, Command::LibraryColumnAlbumGain, Show::Text, Shelf::File),
+    tag("filesize", tr_const!("library.column.size"), true, 50, Command::LibraryColumnSize, Show::Bytes, Shelf::File),
+    tag("modified", tr_const!("library.column.modified"), false, 80, Command::LibraryColumnModified, Show::Date, Shelf::File),
+    tag("published", tr_const!("library.column.published"), false, 80, Command::LibraryColumnPublished, Show::Text, Shelf::Internet),
+    tag("popularity", tr_const!("library.column.popularity"), true, 50, Command::LibraryColumnPopularity, Show::Text, Shelf::Internet),
+    tag("description", tr_const!("library.column.description"), false, 100, Command::LibraryColumnDescription, Show::Text, Shelf::Internet),
+    tag("country", tr_const!("library.column.country"), false, 50, Command::LibraryColumnCountry, Show::Text, Shelf::Internet),
+    tag("language", tr_const!("library.column.language"), false, 50, Command::LibraryColumnLanguage, Show::Text, Shelf::Internet),
+    tag("homepage", tr_const!("library.column.homepage"), false, 100, Command::LibraryColumnHomepage, Show::Text, Shelf::Internet),
 ];
 
 impl Column {
-    const ALL: [Column; 14] = [
+    const ALL: [Column; 36] = [
         Column::Artist,
         Column::Title,
         Column::Album,
@@ -284,6 +395,28 @@ impl Column {
         Column::Plays,
         Column::LastPlayed,
         Column::Added,
+        Column::AlbumArtist,
+        Column::Disc,
+        Column::Composer,
+        Column::OriginalDate,
+        Column::Bpm,
+        Column::Label,
+        Column::Grouping,
+        Column::MusicBrainz,
+        Column::Codec,
+        Column::SampleRate,
+        Column::Channels,
+        Column::BitDepth,
+        Column::TrackGain,
+        Column::AlbumGain,
+        Column::Size,
+        Column::Modified,
+        Column::Published,
+        Column::Popularity,
+        Column::Description,
+        Column::Country,
+        Column::Language,
+        Column::Homepage,
     ];
 
     fn about(self) -> &'static About {
@@ -1328,21 +1461,28 @@ impl LibraryPane {
             Ok(at) if secs > 0 => at.to_zoned(self.tz.clone()).strftime("%Y-%m-%d").to_string(),
             _ => String::new(),
         };
+        let about = col.about();
+        if let Some(key) = about.tag {
+            let value = t.field(key).unwrap_or_default();
+            return match about.show {
+                Show::Text => value,
+                Show::Bytes => value.parse().map(bytes).unwrap_or_default(),
+                Show::Date => date(value.parse().unwrap_or(0)),
+            };
+        }
         match col {
             Column::Artist => t.artist().to_string(),
             Column::Title => t.title().to_string(),
             Column::Album => t.album().to_string(),
             Column::Time => t.length_ms().map(format_duration_ms).unwrap_or_default(),
-            Column::Genre => t.genre().to_string(),
-            Column::Year => t.year().to_string(),
             Column::Rating => stars(self.lib.stats.get(&t.path).rating),
             Column::Number => known(t.number().into()),
             Column::File => popamp_core::library::file_name(&t.path).to_string(),
-            Column::Comment => t.comment().to_string(),
             Column::Bitrate => known(t.bitrate_kbps().into()),
             Column::Plays => known(self.lib.stats.get(&t.path).plays.into()),
             Column::LastPlayed => date(self.lib.stats.get(&t.path).last_played),
             Column::Added => date(t.added),
+            _ => unreachable!("{col:?} shows its tag"),
         }
     }
 
@@ -2089,6 +2229,23 @@ fn rate_label(n: u8) -> String {
 }
 
 /// A rating as filled and hollow stars out of five; nothing unrated.
+/// A size in bytes as people read it: `830 B`, `4.2 MB`.
+fn bytes(n: u64) -> String {
+    let units = ["KB", "MB", "GB", "TB"];
+    let (mut size, mut unit) = (n as f64, "B");
+    for u in units {
+        if size < 1024.0 {
+            break;
+        }
+        (size, unit) = (size / 1024.0, u);
+    }
+    if unit == "B" {
+        format!("{n} B")
+    } else {
+        format!("{size:.1} {unit}")
+    }
+}
+
 fn stars(r: Rating) -> String {
     if r == Rating::NONE {
         return String::new();
@@ -2502,10 +2659,13 @@ impl Model {
     fn columns_menu(&self) -> Vec<crate::menu::MenuItem> {
         use crate::menu::MenuItem;
         let cols = &self.library.columns;
-        let mut items: Vec<MenuItem> = Column::ALL
-            .iter()
-            .map(|&c| MenuItem::cmd(crate::i18n::tr(c.about().menu), "", c.about().toggle).checked(cols.has(c)))
-            .collect();
+        let on = |shelf: Shelf| -> Vec<MenuItem> {
+            let of = Column::ALL.into_iter().filter(|c| c.about().shelf == shelf);
+            of.map(|c| MenuItem::cmd(crate::i18n::tr(c.about().menu), "", c.about().toggle).checked(cols.has(c))).collect()
+        };
+        let mut items = on(Shelf::Main);
+        items.push(MenuItem::sep());
+        items.extend(Shelf::SUBMENUS.map(|s| MenuItem::sub(s.label(), on(s))));
         items.extend([MenuItem::sep(), MenuItem::cmd(tr!("library.menu.resetColumns"), "", Command::LibraryColumnsReset)]);
         items
     }
@@ -3065,6 +3225,39 @@ mod tests {
     }
 
     #[test]
+    fn a_tag_column_shows_its_key_of_the_record_sizes_and_dates_as_people_read_them() {
+        let mut p = pane();
+        p.tz = jiff::tz::TimeZone::UTC;
+        let t = &mut p.lib.tracks[0];
+        t.meta.album_artist = Some("Various".into());
+        t.meta.sample_rate = Some(44_100);
+        t.meta.extra.insert("country".into(), "US".into());
+        t.stamp = Stamp { size: 4_404_019, modified: 1_794_144_449 };
+        let t = p.lib.tracks[0].clone();
+        let cell = |c| p.cell(&t, c);
+        assert_eq!(
+            (cell(Column::AlbumArtist), cell(Column::SampleRate), cell(Column::Country)),
+            ("Various".into(), "44100".into(), "US".into())
+        );
+        assert_eq!((cell(Column::Size), cell(Column::Modified)), ("4.2 MB".into(), "2026-11-08".into()));
+        assert_eq!((bytes(830), bytes(2048)), ("830 B".into(), "2.0 KB".into()));
+        assert_eq!(cell(Column::Bpm), "", "no value shows nothing");
+    }
+
+    #[test]
+    fn the_menu_of_columns_keeps_the_first_ones_and_shelves_the_rest_in_submenus() {
+        let m = Model::for_tests();
+        let menu = m.columns_menu();
+        let subs: Vec<(&str, usize)> = menu.iter().filter(|i| !i.sub.is_empty()).map(|i| (i.label.as_str(), i.sub.len())).collect();
+        assert_eq!(
+            subs,
+            [(tr!("library.column.moreTags"), 8), (tr!("library.column.fileAndSound"), 8), (tr!("library.column.internet"), 6)]
+        );
+        let shelved = Column::ALL.iter().filter(|c| c.about().shelf != Shelf::Main).count();
+        assert_eq!(shelved, 22);
+    }
+
+    #[test]
     fn the_new_columns_show_the_number_file_bit_rate_and_plays() {
         let mut p = pane();
         let t = &mut p.lib.tracks[0];
@@ -3072,10 +3265,10 @@ mod tests {
         p.lib.stats = popamp_core::stats::Stats::parse("P\t1794144449\t/music/1.mp3\nP\t1794144449\t/music/1.mp3\n");
         p.tz = jiff::tz::TimeZone::UTC;
         let t = p.lib.tracks[0].clone();
-        let cells: Vec<String> = Column::ALL[7..].iter().map(|&c| p.cell(&t, c)).collect();
+        let cells: Vec<String> = Column::ALL[7..14].iter().map(|&c| p.cell(&t, c)).collect();
         assert_eq!(cells, ["7", "1.mp3", "live", "320", "2", "2026-11-08", "2026-11-08"]);
         let none = p.lib.tracks[1].clone();
-        let empty: Vec<String> = Column::ALL[7..].iter().map(|&c| p.cell(&none, c)).collect();
+        let empty: Vec<String> = Column::ALL[7..14].iter().map(|&c| p.cell(&none, c)).collect();
         assert_eq!(empty, ["", "2.mp3", "", "", "", "", ""], "nothing known shows nothing");
     }
 

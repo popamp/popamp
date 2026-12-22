@@ -693,6 +693,56 @@ cannotOpenFolder = "BIBLIOTEKA: NIE MOŻNA OTWORZYĆ FOLDERU"
   lastPlayed = "Ostatnio"
   # Added
   added = "Dodano"
+  # Album artist
+  albumArtist = "Wykonawca albumu"
+  # Disc
+  disc = "Płyta"
+  # Composer
+  composer = "Kompozytor"
+  # Original date
+  originalDate = "Data oryginalna"
+  # BPM
+  bpm = "BPM"
+  # Label
+  label = "Wytwórnia"
+  # Grouping
+  grouping = "Grupowanie"
+  # MusicBrainz ID
+  musicBrainz = "ID MusicBrainz"
+  # Format
+  codec = "Format"
+  # Sample rate
+  sampleRate = "Częstotliwość"
+  # Channels
+  channels = "Kanały"
+  # Bit depth
+  bitDepth = "Głębia bitowa"
+  # Track gain
+  trackGain = "Wzmocnienie utworu"
+  # Album gain
+  albumGain = "Wzmocnienie albumu"
+  # Size
+  size = "Rozmiar"
+  # Modified
+  modified = "Zmieniono"
+  # Published
+  published = "Opublikowano"
+  # Popularity
+  popularity = "Popularność"
+  # Description
+  description = "Opis"
+  # Country
+  country = "Kraj"
+  # Language
+  language = "Język"
+  # Website
+  homepage = "Strona"
+  # More tags
+  moreTags = "Więcej tagów"
+  # File and sound
+  fileAndSound = "Plik i dźwięk"
+  # Internet
+  internet = "Internet"
   # {kind}, {b} kbps
   kindBitrate = "{kind}, {b} kb/s"
   # Albums

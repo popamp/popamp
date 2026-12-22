@@ -1688,6 +1688,28 @@ impl Model {
             | C::LibraryColumnPlays
             | C::LibraryColumnLastPlayed
             | C::LibraryColumnAdded
+            | C::LibraryColumnAlbumArtist
+            | C::LibraryColumnDisc
+            | C::LibraryColumnComposer
+            | C::LibraryColumnOriginalDate
+            | C::LibraryColumnBpm
+            | C::LibraryColumnLabel
+            | C::LibraryColumnGrouping
+            | C::LibraryColumnMusicBrainz
+            | C::LibraryColumnCodec
+            | C::LibraryColumnSampleRate
+            | C::LibraryColumnChannels
+            | C::LibraryColumnBitDepth
+            | C::LibraryColumnTrackGain
+            | C::LibraryColumnAlbumGain
+            | C::LibraryColumnSize
+            | C::LibraryColumnModified
+            | C::LibraryColumnPublished
+            | C::LibraryColumnPopularity
+            | C::LibraryColumnDescription
+            | C::LibraryColumnCountry
+            | C::LibraryColumnLanguage
+            | C::LibraryColumnHomepage
             | C::LibraryColumnsReset => {
                 self.library_column_command(cmd);
             }

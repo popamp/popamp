@@ -693,6 +693,56 @@ cannotOpenFolder = "MEDIATHEK: ORDNER KANN NICHT GEÖFFNET WERDEN"
   lastPlayed = "Zuletzt gespielt"
   # Added
   added = "Hinzugefügt"
+  # Album artist
+  albumArtist = "Albuminterpret"
+  # Disc
+  disc = "Disc"
+  # Composer
+  composer = "Komponist"
+  # Original date
+  originalDate = "Erstveröffentlichung"
+  # BPM
+  bpm = "BPM"
+  # Label
+  label = "Label"
+  # Grouping
+  grouping = "Gruppierung"
+  # MusicBrainz ID
+  musicBrainz = "MusicBrainz-ID"
+  # Format
+  codec = "Format"
+  # Sample rate
+  sampleRate = "Abtastrate"
+  # Channels
+  channels = "Kanäle"
+  # Bit depth
+  bitDepth = "Bittiefe"
+  # Track gain
+  trackGain = "Titelverstärkung"
+  # Album gain
+  albumGain = "Albumverstärkung"
+  # Size
+  size = "Größe"
+  # Modified
+  modified = "Geändert"
+  # Published
+  published = "Veröffentlicht"
+  # Popularity
+  popularity = "Beliebtheit"
+  # Description
+  description = "Beschreibung"
+  # Country
+  country = "Land"
+  # Language
+  language = "Sprache"
+  # Website
+  homepage = "Website"
+  # More tags
+  moreTags = "Weitere Tags"
+  # File and sound
+  fileAndSound = "Datei und Klang"
+  # Internet
+  internet = "Internet"
   # {kind}, {b} kbps
   kindBitrate = "{kind}, {b} kbit/s"
   # Albums

@@ -693,6 +693,56 @@ cannotOpenFolder = "라이브러리: 폴더를 열 수 없음"
   lastPlayed = "마지막 재생"
   # Added
   added = "추가한 날짜"
+  # Album artist
+  albumArtist = "앨범 아티스트"
+  # Disc
+  disc = "디스크"
+  # Composer
+  composer = "작곡가"
+  # Original date
+  originalDate = "원래 날짜"
+  # BPM
+  bpm = "BPM"
+  # Label
+  label = "레이블"
+  # Grouping
+  grouping = "그룹"
+  # MusicBrainz ID
+  musicBrainz = "MusicBrainz ID"
+  # Format
+  codec = "형식"
+  # Sample rate
+  sampleRate = "샘플링 레이트"
+  # Channels
+  channels = "채널"
+  # Bit depth
+  bitDepth = "비트 심도"
+  # Track gain
+  trackGain = "트랙 게인"
+  # Album gain
+  albumGain = "앨범 게인"
+  # Size
+  size = "크기"
+  # Modified
+  modified = "수정한 날짜"
+  # Published
+  published = "게시일"
+  # Popularity
+  popularity = "인기도"
+  # Description
+  description = "설명"
+  # Country
+  country = "국가"
+  # Language
+  language = "언어"
+  # Website
+  homepage = "웹사이트"
+  # More tags
+  moreTags = "추가 태그"
+  # File and sound
+  fileAndSound = "파일 및 사운드"
+  # Internet
+  internet = "인터넷"
   # {kind}, {b} kbps
   kindBitrate = "{kind}, {b} kbps"
   # Albums

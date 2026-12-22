@@ -18,6 +18,16 @@ All notable changes to this project are documented here. The format follows
   original date, label, grouping, MusicBrainz track ID, ReplayGain,
   sample rate, channels, bit depth and codec of each track.
 
+### Added
+
+- **22 more library columns**, hidden until picked in the menu of
+  columns, in three submenus: more tags (album artist, disc, composer,
+  original date, BPM, label, grouping, MusicBrainz ID), file and sound
+  (format, sample rate, channels, bit depth, track and album gain, size,
+  modified) and internet (published, popularity, description, country,
+  language, website) for tracks from plug-ins. Each shows one key of
+  the track's record and sorts by it: numbers by value, text naturally.
+
 ### Fixed
 
 - **Ratings and plays of internet streams are kept.** Tidying the

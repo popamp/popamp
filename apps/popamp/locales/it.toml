@@ -693,6 +693,56 @@ cannotOpenFolder = "LIBRERIA: IMPOSSIBILE APRIRE LA CARTELLA"
   lastPlayed = "Ultimo ascolto"
   # Added
   added = "Aggiunto"
+  # Album artist
+  albumArtist = "Artista album"
+  # Disc
+  disc = "Disco"
+  # Composer
+  composer = "Compositore"
+  # Original date
+  originalDate = "Data originale"
+  # BPM
+  bpm = "BPM"
+  # Label
+  label = "Etichetta"
+  # Grouping
+  grouping = "Raggruppamento"
+  # MusicBrainz ID
+  musicBrainz = "ID MusicBrainz"
+  # Format
+  codec = "Formato"
+  # Sample rate
+  sampleRate = "Frequenza"
+  # Channels
+  channels = "Canali"
+  # Bit depth
+  bitDepth = "Profondità"
+  # Track gain
+  trackGain = "Guadagno brano"
+  # Album gain
+  albumGain = "Guadagno album"
+  # Size
+  size = "Dimensione"
+  # Modified
+  modified = "Modificato"
+  # Published
+  published = "Pubblicato"
+  # Popularity
+  popularity = "Popolarità"
+  # Description
+  description = "Descrizione"
+  # Country
+  country = "Paese"
+  # Language
+  language = "Lingua"
+  # Website
+  homepage = "Sito web"
+  # More tags
+  moreTags = "Altri tag"
+  # File and sound
+  fileAndSound = "File e suono"
+  # Internet
+  internet = "Internet"
   # {kind}, {b} kbps
   kindBitrate = "{kind}, {b} kbps"
   # Albums
