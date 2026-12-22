@@ -3340,6 +3340,7 @@ dependencies = [
  "symphonia",
  "symphonia-metadata",
  "ureq 2.12.1",
+ "url",
  "windows",
 ]
 

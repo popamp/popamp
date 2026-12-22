@@ -92,6 +92,7 @@
   - History (Ctrl+H): the last 5000 plays, searchable, kept in
     `history.txt`.
   - HTTP(S)/Icecast/SHOUTcast streams with ICY titles.
+  - HLS (`.m3u8`) live streams: AAC or MP3, bare or in MPEG-TS.
   - YouTube videos, playlists and channels through the
     [YouTube plug-in](https://github.com/popamp/plugin-youtube).
 - **Equalizer:** 10 bands plus preamp, with either the Winamp or the ISO

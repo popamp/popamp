@@ -1455,6 +1455,89 @@ mod tests {
         assert_eq!(meter.lock().0, 44_100, "the current track was cut short");
     }
 
+    /// An HLS station on this machine: `/master.m3u8` names `/live.m3u8`,
+    /// whose `k`-th reading lists pieces `k` to `k + 2`, the third reading
+    /// last; `/recording.m3u8` lists three pieces. Each piece is a second
+    /// of a tone in MPEG-TS. Returns the address and the pieces asked for.
+    fn hls_station() -> (String, Arc<parking_lot::Mutex<Vec<String>>>) {
+        use std::io::{BufRead, BufReader, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", server.local_addr().unwrap());
+        let asked = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let pieces = asked.clone();
+        std::thread::spawn(move || {
+            let fixture = |n: usize| std::fs::read(format!("{}/tests/fixtures/hls/tone{}.ts", env!("CARGO_MANIFEST_DIR"), n % 3)).unwrap();
+            let list = |first: usize, ended: bool| {
+                let pieces: String = (first..first + 3).map(|n| format!("#EXTINF:1.0,\np{n}.ts\n")).collect();
+                format!(
+                    "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:{first}\n{pieces}{}",
+                    if ended { "#EXT-X-ENDLIST\n" } else { "" }
+                )
+            };
+            let mut readings = 0;
+            for mut c in server.incoming().flatten() {
+                let mut line = String::new();
+                let _ = BufReader::new(&c).read_line(&mut line);
+                let path = line.split_whitespace().nth(1).unwrap_or("").to_string();
+                let (kind, body) = match path.as_str() {
+                    "/master.m3u8" => {
+                        ("application/vnd.apple.mpegurl", b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=32000\nlive.m3u8\n".to_vec())
+                    }
+                    "/live.m3u8" => {
+                        readings += 1;
+                        ("application/vnd.apple.mpegurl", list(readings - 1, readings >= 3).into_bytes())
+                    }
+                    "/recording.m3u8" => ("application/vnd.apple.mpegurl", list(0, true).into_bytes()),
+                    piece => {
+                        pieces.lock().push(piece.to_string());
+                        let n = piece.trim_start_matches("/p").trim_end_matches(".ts").parse().unwrap_or(0);
+                        ("video/mp2t", fixture(n))
+                    }
+                };
+                let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = c.write_all(&body);
+            }
+        });
+        (address, asked)
+    }
+
+    /// Plays `url` to its end; the events, the frames played and the loudest sample.
+    fn play_hls(url: String) -> (Vec<String>, u64, f32) {
+        let meter = Arc::new(parking_lot::Mutex::new((0, 0.0)));
+        let (_engine, events) = engine_given(
+            Sources::default(),
+            vec![
+                EngineCmd::Config { device: "null".into(), buffer_ms: 150, fade_ms: 0, crossfade_ms: 0, cx: Context::default() },
+                EngineCmd::Effects(vec![Box::new(Meter(meter.clone()))]),
+                EngineCmd::Open { id: 1, location: url, start_ms: 0 },
+            ],
+        );
+        let seen = events_until_finished(&events).into_iter().filter(|e| !e.starts_with("Listened")).collect();
+        let (frames, peak) = *meter.lock();
+        (seen, frames, peak)
+    }
+
+    #[test]
+    fn an_hls_recording_plays_its_pieces_one_after_another() {
+        let (address, asked) = hls_station();
+        let (seen, frames, peak) = play_hls(format!("{address}/recording.m3u8"));
+        assert_eq!(seen, ["started 1", "finished 1"]);
+        assert!((2 * 44_100..4 * 44_100).contains(&frames), "three seconds of sound, not {frames} frames");
+        assert!(peak > 0.1, "a tone, not silence: {peak}");
+        assert_eq!(*asked.lock(), ["/p0.ts", "/p1.ts", "/p2.ts"]);
+    }
+
+    /// A live list is read again for the pieces added to it, each piece
+    /// played once, until the station ends it.
+    #[test]
+    fn an_hls_station_is_read_again_for_its_new_pieces() {
+        let (address, asked) = hls_station();
+        let (seen, frames, _) = play_hls(format!("{address}/master.m3u8"));
+        assert_eq!(seen, ["started 1", "finished 1"]);
+        assert_eq!(*asked.lock(), ["/p0.ts", "/p1.ts", "/p2.ts", "/p3.ts", "/p4.ts"]);
+        assert!(frames > 4 * 44_100, "five pieces, not {frames} frames");
+    }
+
     /// Writes down what the engine asks of it.
     struct Recorder(Arc<parking_lot::Mutex<Vec<String>>>);
 
