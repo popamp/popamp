@@ -90,6 +90,8 @@ struct Events {
 #[serde(deny_unknown_fields)]
 pub struct SourceSpec {
     /// `example.com` takes that host only; `*.example.com` its subdomains.
+    /// A catalog, which takes its own locations, may name none.
+    #[serde(default)]
     pub hosts: Vec<String>,
     /// True when opening takes long enough to say "connecting".
     #[serde(default)]
@@ -378,6 +380,7 @@ fn kind_of(kind: &str, source: Option<SourceSpec>, decoder: Option<DecoderSpec>,
         "source" | "dsp" | "visual" | "broadcast" | "panel" if decoder.is_some() => extra("decoder"),
         "decoder" | "dsp" | "visual" | "broadcast" | "panel" if source.is_some() => extra("source"),
         "source" => Ok(Kind::Source(match source {
+            Some(spec) if catalog && spec.hosts.is_empty() => spec,
             Some(spec) => check_hosts(spec)?,
             None if catalog => SourceSpec::default(),
             None => return Err("a source needs a [source] table with its hosts".into()),
@@ -782,6 +785,8 @@ tab = "Server"
             "setting \"s\": default \"localhost:4533\" is not an http:// or https:// address"
         );
         assert!(with("").is_ok(), "a catalog is reached by its own locations");
+        let slow = with("[source]\nslow = true\n").unwrap();
+        assert!(matches!(&slow.kind, Kind::Source(spec) if spec.slow && spec.hosts.is_empty()), "{:?}", slow.kind);
         let plain = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"source\"\n";
         assert_eq!(Manifest::parse(plain).unwrap_err(), "a source needs a [source] table with its hosts");
     }
