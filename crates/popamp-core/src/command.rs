@@ -194,6 +194,8 @@ commands! {
     LibraryColumnCountry = 50110,
     LibraryColumnLanguage = 50111,
     LibraryColumnHomepage = 50112,
+    LibraryRenameTrack = 50113,
+    LibraryCatalogRefresh = 50114,
 }
 
 #[cfg(test)]

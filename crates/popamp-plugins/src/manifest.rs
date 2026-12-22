@@ -773,10 +773,14 @@ tab = "Server"
                 "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"source\"\n[library]\ntitle = \"Music\"\n{setting}"
             ))
         };
-        let server = |default: &str| with(&format!("[[setting]]\nkey = \"s\"\nlabel = \"S\"\ntype = \"server\"\ndefault = \"{default}\"\n"));
+        let server =
+            |default: &str| with(&format!("[[setting]]\nkey = \"s\"\nlabel = \"S\"\ntype = \"server\"\ndefault = \"{default}\"\n"));
         assert!(server("http://localhost:4533").is_ok());
         assert!(server("").is_ok(), "the user enters it");
-        assert_eq!(server("localhost:4533").unwrap_err(), "setting \"s\": default \"localhost:4533\" is not an http:// or https:// address");
+        assert_eq!(
+            server("localhost:4533").unwrap_err(),
+            "setting \"s\": default \"localhost:4533\" is not an http:// or https:// address"
+        );
         assert!(with("").is_ok(), "a catalog is reached by its own locations");
         let plain = "id = \"m\"\nname = \"M\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"source\"\n";
         assert_eq!(Manifest::parse(plain).unwrap_err(), "a source needs a [source] table with its hosts");

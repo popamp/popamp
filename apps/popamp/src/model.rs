@@ -223,8 +223,10 @@ fn bookmark_label(b: &Item) -> String {
 
 /// Local files get their tags read; other entries only when they came
 /// without a title (listings already carry one) and their source has tags.
-fn wants_meta(e: &Entry) -> bool {
-    !e.is_url() || e.file_title.is_none()
+/// Whether the tags of `e` are still to be read: a catalog's track from
+/// the library has them.
+pub(crate) fn wants_meta(e: &Entry) -> bool {
+    e.meta.is_none() && (!e.is_url() || e.file_title.is_none())
 }
 
 fn spawn_meta_workers(events: Events, sources: Arc<Sources>) -> crossbeam_channel::Sender<(u64, String)> {
@@ -1266,6 +1268,11 @@ impl Model {
                 text: tr!("dialog.playlistName").into(),
                 initial: self.library.plain.get(*index).map_or(String::new(), |l| l.name.clone()),
             },
+            DialogKind::RenameTrack { path } => Request::Entry {
+                title: tr!("dialog.renameTrack").into(),
+                text: tr!("dialog.trackTitle").into(),
+                initial: self.library.lib.tracks.iter().find(|t| t.path == *path).map_or(String::new(), |t| t.title().to_string()),
+            },
             DialogKind::DeletePlaylist { index } => Request::Question {
                 default_no: false,
                 title: tr!("dialog.deletePlaylist").into(),
@@ -1486,6 +1493,11 @@ impl Model {
                     self.library_playlist_rename(index, &name);
                 }
             }
+            DialogKind::RenameTrack { path } => {
+                if let Some(title) = first {
+                    self.library_rename(&path, &title);
+                }
+            }
             DialogKind::DeletePlaylist { index } => {
                 if first.as_deref() == Some("yes") {
                     self.library_playlist_remove(index);
@@ -1617,6 +1629,12 @@ impl Model {
                 }
             }
             C::LibraryPlaylistRemoveTracks => self.library_playlist_remove_tracks(),
+            C::LibraryRenameTrack => {
+                if let Some(path) = self.library.renamable() {
+                    self.request_dialog(DialogKind::RenameTrack { path });
+                }
+            }
+            C::LibraryCatalogRefresh => self.library.refresh_catalog_view(),
             C::LibraryDropOnPlaylist => self.library_drop_on_playlist(),
             C::PlGenerateHtml => self.request_dialog(DialogKind::SaveHtml),
             C::EqLoadDefault => {

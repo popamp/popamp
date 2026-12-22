@@ -497,6 +497,10 @@ newPlaylist = "Nový playlist"
 playlistName = "Název playlistu:"
 # Rename playlist
 renamePlaylist = "Přejmenovat playlist"
+# Rename track
+renameTrack = "Přejmenovat skladbu"
+# Title (empty for the catalog's own):
+trackTitle = "Název (prázdné pro název z katalogu):"
 # Delete playlist
 deletePlaylist = "Smazat playlist"
 # Delete the playlist “{name}”?\n\nIts tracks stay in the library.
@@ -771,6 +775,8 @@ cannotOpenFolder = "KNIHOVNA: SLOŽKU NELZE OTEVŘÍT"
   newPlaylist = "Nový playlist…"
   # Rename “{name}”…
   renameName = "Přejmenovat „{name}“…"
+  # Rename…
+  rename = "Přejmenovat…"
   # Delete “{name}”
   deleteName = "Smazat „{name}“"
   # New smart playlist…
@@ -783,6 +789,8 @@ cannotOpenFolder = "KNIHOVNA: SLOŽKU NELZE OTEVŘÍT"
   addFolder = "Přidat složku…"
   # Rescan folders
   rescanFolders = "Znovu prohledat složky"
+  # Refresh “{name}”
+  refreshName = "Obnovit „{name}“"
   # Remove “{name}” from the library
   removeNameFromLibrary = "Odebrat „{name}“ z knihovny"
   # Maximized
@@ -1245,6 +1253,8 @@ permissions = "Oprávnění"
 access = "Přístup"
 # Servers it may send to: host:port, separated by ;
 streamServersHelp = "Servery, na které smí vysílat: host:port, oddělené ;"
+# In the library, load the whole tree at once
+wholeTree = "V knihovně načíst celý strom najednou"
 # Start broadcasting
 startBroadcasting = "Spustit vysílání"
 # Stop broadcasting

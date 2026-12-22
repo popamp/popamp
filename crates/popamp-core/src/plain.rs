@@ -4,7 +4,6 @@
 
 use crate::library::Library;
 use crate::plformats::{self, Item};
-use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -75,9 +74,7 @@ impl PlainList {
     /// The list's tracks that are in `lib`, as places in `lib.tracks`, in
     /// the list's order; with `query`, only those that have its words.
     pub fn tracks(&self, lib: &Library, query: &str) -> Vec<usize> {
-        let at: HashMap<&str, usize> = lib.tracks.iter().enumerate().map(|(i, t)| (t.path.as_str(), i)).collect();
-        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-        self.tracks.iter().filter_map(|p| at.get(p.as_str()).copied()).filter(|&i| words.is_empty() || lib.tracks[i].has(&words)).collect()
+        lib.places(&self.tracks, query)
     }
 }
 

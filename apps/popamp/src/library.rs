@@ -43,6 +43,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
+mod catalogs;
+#[cfg(feature = "plugins")]
+pub use catalogs::WHOLE;
+
+/// The spinner's clock.
+static SPINNER_START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+pub use catalogs::Browsed;
+use catalogs::Catalog;
+
 /// What a row of the views tree shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum View {
@@ -59,6 +68,9 @@ enum View {
     Plain(usize),
     /// A folder of the library, or a folder somewhere in one.
     Folder(String),
+    /// A folder of a catalog: its id, and the folder's node, empty for
+    /// its top, the catalog's root row.
+    Catalog(String, String),
 }
 
 /// The branches of the views tree.
@@ -104,6 +116,7 @@ struct Row {
 enum Node {
     Branch(Branch),
     Folder(String),
+    Catalog(String, String),
 }
 
 impl Node {
@@ -111,6 +124,7 @@ impl Node {
         match view {
             View::Branch(b) => Some(Node::Branch(*b)),
             View::Folder(f) => Some(Node::Folder(f.clone())),
+            View::Catalog(id, node) => Some(Node::Catalog(id.clone(), node.clone())),
             _ => None,
         }
     }
@@ -771,6 +785,8 @@ pub enum LibEvent {
     Covers(Vec<String>, usize),
     /// An album's cover was read for its tile; none when it has none.
     Cover(crate::albums::Ask, Option<Bitmap>),
+    /// What a catalog gave for a folder.
+    Browsed(Browsed),
 }
 
 /// A plain press on a table row: it carries the picked tracks once the
@@ -879,6 +895,10 @@ pub struct LibraryPane {
     /// The picked tracks held by the mouse, to be let go over the playlist.
     carry: Option<Carry>,
     pub scan: Option<Scan>,
+    /// The catalogs of the plug-ins, roots of the tree after the folders.
+    pub catalogs: Vec<Catalog>,
+    /// The folders of catalogs to ask for: id and node.
+    wanted: Vec<(String, String)>,
     scans: u64,
     /// When the last scan ended, or the library was opened: the timer of
     /// `ml_rescan_minutes` runs from it.
@@ -930,6 +950,8 @@ impl LibraryPane {
             dragging: None,
             carry: None,
             scan: None,
+            catalogs: Vec::new(),
+            wanted: Vec::new(),
             scans: 0,
             scanned_at: Instant::now(),
         };
@@ -952,6 +974,9 @@ impl LibraryPane {
             for f in &self.lib.folders {
                 self.grow_folder(&mut rows, f, 1);
             }
+        }
+        for c in &self.catalogs {
+            self.grow_catalog(&mut rows, c, "", 0);
         }
         self.tree = rows;
     }
@@ -1009,6 +1034,7 @@ impl LibraryPane {
                 self.lib.folders.contains(f)
                     || self.lib.folders.iter().any(|r| is_under(f, r)) && self.lib.tracks.iter().any(|t| is_under(&t.path, f))
             }
+            View::Catalog(id, node) => self.catalog_has(id, node),
         }
     }
 
@@ -1023,6 +1049,7 @@ impl LibraryPane {
             .map(|n| match n {
                 Node::Branch(b) => format!("b:{}", b.key()),
                 Node::Folder(f) => format!("f:{}", escape_field(f)),
+                Node::Catalog(id, node) => format!("c:{id}:{}", escape_field(node)),
             })
             .collect();
         open.sort();
@@ -1032,6 +1059,7 @@ impl LibraryPane {
             View::Smart(n) => format!("smart:{}", escape_field(&self.smart[*n].name)),
             View::Plain(n) => format!("plain:{}", escape_field(&self.plain[*n].name)),
             View::Folder(f) => format!("folder:{}", escape_field(f)),
+            View::Catalog(id, node) => format!("catalog:{id}:{}", escape_field(node)),
         };
         (open.join("\t"), view)
     }
@@ -1044,6 +1072,7 @@ impl LibraryPane {
             .filter_map(|item| match item.split_once(':')? {
                 ("b", key) => Branch::ALL.into_iter().find(|b| b.key() == key).map(Node::Branch),
                 ("f", folder) => Some(Node::Folder(unescape_field(folder))),
+                ("c", rest) => rest.split_once(':').map(|(id, node)| Node::Catalog(id.into(), unescape_field(node))),
                 _ => None,
             })
             .collect();
@@ -1052,6 +1081,7 @@ impl LibraryPane {
             Some(("smart", name)) => named(self.smart.iter().map(|l| &l.name).collect(), name).map(View::Smart),
             Some(("plain", name)) => named(self.plain.iter().map(|l| &l.name).collect(), name).map(View::Plain),
             Some(("folder", f)) => Some(View::Folder(unescape_field(f))),
+            Some(("catalog", rest)) => rest.split_once(':').map(|(id, node)| View::Catalog(id.into(), unescape_field(node))),
             _ => (view == "albums").then_some(View::Albums),
         };
         self.view = View::All;
@@ -1062,6 +1092,9 @@ impl LibraryPane {
     /// Opens a node of the tree that is shut, shuts one that is open.
     fn fold(&mut self, node: Node) {
         if !self.open.remove(&node) {
+            if let Node::Catalog(id, folder) = &node {
+                self.want(id, folder);
+            }
             self.open.insert(node);
         }
         self.grow_tree();
@@ -1075,6 +1108,7 @@ impl LibraryPane {
             View::Smart(n) => format!("{} ({})", smart_name(&self.smart[*n].name), self.counts.0.get(*n).unwrap_or(&0)),
             View::Plain(n) => format!("{} ({})", self.plain[*n].name, self.counts.1.get(*n).unwrap_or(&0)),
             View::Folder(f) => folder_label(f),
+            View::Catalog(id, node) => self.catalog_label(id, node),
         }
     }
 
@@ -1092,7 +1126,7 @@ impl LibraryPane {
 
     fn has_panes(&self) -> bool {
         match self.view {
-            View::Smart(_) | View::Plain(_) => self.list_panes,
+            View::Smart(_) | View::Plain(_) | View::Catalog(..) => self.list_panes,
             View::Albums => false,
             _ => true,
         }
@@ -1179,6 +1213,7 @@ impl LibraryPane {
         match self.view {
             View::Smart(n) => Some(self.smart[n].tracks(&self.lib, &self.query, popamp_core::history::now(), self.seed)),
             View::Plain(n) => Some(self.plain[n].tracks(&self.lib, &self.query)),
+            View::Catalog(ref id, ref node) => Some(self.catalog_tracks(id, node)),
             _ => None,
         }
     }
@@ -1570,8 +1605,27 @@ impl LibraryPane {
             if let Some(open) = r.fold {
                 Self::draw_mark(pen, mark, open, color);
             }
-            let text = rect(mark.x + mark.w - 2, row.y, (row.x + row.w - mark.x - mark.w + 2).max(0), row.h);
+            let spinner = self.asking_row(r).then(|| rect(row.x + row.w - row.h, row.y, row.h, row.h));
+            let end = spinner.map_or(row.x + row.w, |s| s.x);
+            let text = rect(mark.x + mark.w - 2, row.y, (end - mark.x - mark.w + 2).max(0), row.h);
             pen.left(text, &self.view_label(&r.view), color);
+            if let Some(at) = spinner {
+                Self::draw_spinner(pen, at, color);
+            }
+        }
+    }
+
+    /// Eight dots in a ring, the brightest going round: something is being
+    /// fetched.
+    fn draw_spinner(pen: &mut Pen, at: Rect, color: u32) {
+        let step = (SPINNER_START.elapsed().as_millis() / 125 % 8) as i32;
+        let (cx, cy, r) = (at.x + at.w / 2, at.y + at.h / 2, (at.h / 2 - 3).max(2) as f32);
+        for k in 0..8 {
+            let angle = k as f32 * std::f32::consts::FRAC_PI_4;
+            let (x, y) = (cx + (r * angle.cos()).round() as i32, cy + (r * angle.sin()).round() as i32);
+            let size = if (k - step).rem_euclid(8) < 2 { 2 } else { 1 };
+            let c = if size == 2 { color } else { pen.dim };
+            pen.b.fill(x - size / 2, y - size / 2, size, size, c);
         }
     }
 
@@ -1772,6 +1826,9 @@ impl LibraryPane {
     fn open_view(&mut self, v: View) {
         if matches!(v, View::Branch(_)) || v == self.view {
             return;
+        }
+        if let View::Catalog(id, node) = &v {
+            self.want(id, node);
         }
         (self.view, self.artist, self.album, self.tile) = (v, None, None, None);
         self.seed = fastrand::u64(..);
@@ -2322,6 +2379,10 @@ fn queue_entry(t: &Track) -> Entry {
     e.file_title = Some(name.clone());
     e.display = name;
     e.length_ms = t.length_ms();
+    // The catalog gave its tags already, and the user's title wins.
+    if popamp_core::library::catalog_of(&t.path).is_some() {
+        e.meta = Some(Arc::new(popamp_core::meta::TrackMeta { title: Some(t.title().to_string()), ..t.meta.clone() }));
+    }
     e
 }
 
@@ -2461,14 +2522,16 @@ impl Model {
     }
 
     pub fn on_library(&mut self, ev: LibEvent) {
-        if let LibEvent::Cover(ask, art) = ev {
-            return self.library.covers.put(ask, art);
-        }
+        let ev = match ev {
+            LibEvent::Cover(ask, art) => return self.library.covers.put(ask, art),
+            LibEvent::Browsed(b) => return self.on_browsed(b),
+            ev => ev,
+        };
         let pane = &mut self.library;
         let id = match &ev {
             LibEvent::Progress(id, _) | LibEvent::Folder(id, ..) | LibEvent::Done(id) => *id,
             LibEvent::Covers(done, failed) => return self.covers_written(done, *failed),
-            LibEvent::Cover(..) => unreachable!("handled above"),
+            LibEvent::Cover(..) | LibEvent::Browsed(_) => unreachable!("handled above"),
         };
         if pane.scan.as_ref().is_none_or(|s| s.id != id) {
             return;
@@ -2489,7 +2552,7 @@ impl Model {
                 self.save_library();
                 self.follow_moves(&before);
             }
-            LibEvent::Covers(..) | LibEvent::Cover(..) => {}
+            LibEvent::Covers(..) | LibEvent::Cover(..) | LibEvent::Browsed(_) => {}
         }
     }
 
@@ -2566,7 +2629,7 @@ impl Model {
         before - self.library.lib.stats.len()
     }
 
-    fn save_library(&self) {
+    pub(crate) fn save_library(&self) {
         if let Err(e) = self.library.lib.save(&self.paths.library_file()) {
             log::warn!("cannot save the library: {e}");
         }
@@ -2716,6 +2779,9 @@ impl Model {
                 let name = &self.library.plain[n].name;
                 items.push(MenuItem::cmd(&tr!("library.menu.removeFromName", name), "", Command::LibraryPlaylistRemoveTracks));
             }
+            if self.library.renamable().is_some() {
+                items.push(MenuItem::cmd(tr!("library.menu.rename"), "", Command::LibraryRenameTrack));
+            }
         }
         if self.library.picked_album_folder().is_some() {
             items.extend([MenuItem::sep(), MenuItem::cmd(tr!("library.menu.openFolder"), "", Command::LibraryOpenFolder)]);
@@ -2760,6 +2826,10 @@ impl Model {
                 "",
                 Command::LibraryRemoveFolder,
             ));
+        }
+        if let Some((id, node)) = self.library.catalog_view() {
+            let name = self.library.catalog_label(id, node);
+            items.extend([MenuItem::sep(), MenuItem::cmd(&tr!("library.menu.refreshName", name), "", Command::LibraryCatalogRefresh)]);
         }
         let maximized = MenuItem::cmd(tr!("library.menu.maximized"), "", Command::ToggleLibraryMaximize).checked(self.settings().ml_max);
         items.extend([MenuItem::sep(), maximized]);

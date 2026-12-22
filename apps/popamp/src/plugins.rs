@@ -189,6 +189,7 @@ impl Model {
         self.decoders = Decoders::new(installed::decoders(&list));
         self.push_engine_settings();
         self.sources.set_plugins(installed::sources(&list), self.decoders.clone());
+        self.library_catalogs_changed();
         self.engine.send(EngineCmd::Effects(effects));
         let still =
             self.plugins.station.as_ref().is_some_and(|(id, _)| installed::broadcasts(&list).iter().any(|p| &p.manifest().id == id));
@@ -439,6 +440,8 @@ struct PluginRow {
     folders: Option<usize>,
     /// The field with the servers it may stream to, if it streams.
     streams: Option<usize>,
+    /// The tick that asks a catalog for its whole tree at once.
+    whole: Option<usize>,
     fields: Vec<Field>,
     /// What only a plug-in that is on lets the user change.
     tunables: Vec<usize>,
@@ -472,6 +475,9 @@ impl PluginRow {
         }
         if let Some(i) = self.streams {
             model.config.set_plugin_limit(&self.id, installed::STREAMS, form.text(i));
+        }
+        if let Some(i) = self.whole {
+            model.config.set_plugin_limit(&self.id, crate::library::WHOLE, if form.checked(i) { "true" } else { "" });
         }
         for f in &self.fields {
             let (key, value) = (&f.setting.key, f.value(form));
@@ -761,6 +767,7 @@ fn plugin_page(
         hosts: Vec::new(),
         folders: None,
         streams: None,
+        whole: None,
         fields: Vec::new(),
         tunables: Vec::new(),
         commands: Vec::new(),
@@ -934,6 +941,14 @@ fn permissions(
     config: &PluginConfig,
     row: &mut PluginRow,
 ) {
+    if m.library.is_some() {
+        let checked = config.limit(&m.id, crate::library::WHOLE) == Some("true");
+        let check = Widget::Check { label: tr!("plugins.wholeTree").into(), checked, action: Act::Plugin(PluginAct::Setting(n)) };
+        let i = form.add_on(page, col.at(HEADING, *y, 20), check);
+        row.whole = Some(i);
+        row.tunables.push(i);
+        *y += 28;
+    }
     let asks = &m.permissions;
     if asks.exec.is_empty() && asks.net.is_empty() && asks.files.is_none() && asks.stream.is_empty() {
         return;

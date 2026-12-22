@@ -81,6 +81,11 @@ impl Tree {
         }
     }
 
+    /// The title of folder `node`, as the folder that holds it gave it.
+    pub fn title(&self, node: &str) -> Option<&str> {
+        self.opened.values().flat_map(|o| &o.folders).find(|f| f.id == node).map(|f| f.title.as_str())
+    }
+
     /// Every location the tree holds.
     pub fn locations(&self) -> HashSet<&str> {
         self.opened.values().flat_map(|o| o.tracks.iter().map(String::as_str)).collect()
@@ -111,6 +116,7 @@ mod tests {
         assert!(tree.get("").unwrap().folders.iter().all(|f| f.contents.is_none()), "the tree keeps contents once, under their node");
         assert_eq!(tree.get("jazz").unwrap().tracks, ["r:1"]);
         assert_eq!(tree.get("rock"), None, "not opened yet");
+        assert_eq!((tree.title("rock"), tree.title("pop")), (Some("ROCK"), None));
         tree.take("rock", Contents { tracks: vec![track("r:2")], ..Contents::default() }, false);
         tree.take("rock", Contents { tracks: vec![track("r:3")], ..Contents::default() }, true);
         assert_eq!(tree.get("rock").unwrap().tracks, ["r:2", "r:3"]);

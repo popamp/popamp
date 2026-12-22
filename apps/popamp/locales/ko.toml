@@ -497,6 +497,10 @@ newPlaylist = "새 재생목록"
 playlistName = "재생목록 이름:"
 # Rename playlist
 renamePlaylist = "재생목록 이름 바꾸기"
+# Rename track
+renameTrack = "트랙 이름 바꾸기"
+# Title (empty for the catalog's own):
+trackTitle = "제목 (비우면 카탈로그 제목):"
 # Delete playlist
 deletePlaylist = "재생목록 삭제"
 # Delete the playlist “{name}”?\n\nIts tracks stay in the library.
@@ -771,6 +775,8 @@ cannotOpenFolder = "라이브러리: 폴더를 열 수 없음"
   newPlaylist = "새 재생목록…"
   # Rename “{name}”…
   renameName = "“{name}” 이름 바꾸기…"
+  # Rename…
+  rename = "이름 바꾸기…"
   # Delete “{name}”
   deleteName = "“{name}” 삭제"
   # New smart playlist…
@@ -783,6 +789,8 @@ cannotOpenFolder = "라이브러리: 폴더를 열 수 없음"
   addFolder = "폴더 추가…"
   # Rescan folders
   rescanFolders = "폴더 다시 스캔"
+  # Refresh “{name}”
+  refreshName = "“{name}” 새로 고침"
   # Remove “{name}” from the library
   removeNameFromLibrary = "라이브러리에서 “{name}” 빼기"
   # Maximized
@@ -1245,6 +1253,8 @@ permissions = "권한"
 access = "접근"
 # Servers it may send to: host:port, separated by ;
 streamServersHelp = "방송할 수 있는 서버: 호스트:포트, ;로 구분"
+# In the library, load the whole tree at once
+wholeTree = "라이브러리에서 트리 전체를 한 번에 불러오기"
 # Start broadcasting
 startBroadcasting = "방송 시작"
 # Stop broadcasting

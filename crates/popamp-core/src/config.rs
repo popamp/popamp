@@ -505,6 +505,10 @@ impl Paths {
     pub fn library_file(&self) -> PathBuf {
         self.config_dir.join("library.jsonl")
     }
+    /// What the library knows of catalog `id`'s tree.
+    pub fn catalog_file(&self, id: &str) -> PathBuf {
+        self.config_dir.join("catalogs").join(format!("{id}.jsonl"))
+    }
     pub fn eq_library(&self) -> PathBuf {
         self.config_dir.join("popamp.q1")
     }

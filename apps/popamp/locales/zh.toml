@@ -497,6 +497,10 @@ newPlaylist = "新建播放列表"
 playlistName = "播放列表名称："
 # Rename playlist
 renamePlaylist = "重命名播放列表"
+# Rename track
+renameTrack = "重命名曲目"
+# Title (empty for the catalog's own):
+trackTitle = "标题（留空则用目录中的）："
 # Delete playlist
 deletePlaylist = "删除播放列表"
 # Delete the playlist “{name}”?\n\nIts tracks stay in the library.
@@ -771,6 +775,8 @@ cannotOpenFolder = "媒体库：无法打开文件夹"
   newPlaylist = "新建播放列表…"
   # Rename “{name}”…
   renameName = "重命名“{name}”…"
+  # Rename…
+  rename = "重命名…"
   # Delete “{name}”
   deleteName = "删除“{name}”"
   # New smart playlist…
@@ -783,6 +789,8 @@ cannotOpenFolder = "媒体库：无法打开文件夹"
   addFolder = "添加文件夹…"
   # Rescan folders
   rescanFolders = "重新扫描文件夹"
+  # Refresh “{name}”
+  refreshName = "刷新“{name}”"
   # Remove “{name}” from the library
   removeNameFromLibrary = "从媒体库中移除“{name}”"
   # Maximized
@@ -1245,6 +1253,8 @@ permissions = "权限"
 access = "访问"
 # Servers it may send to: host:port, separated by ;
 streamServersHelp = "可以广播到的服务器：主机:端口，用 ; 分隔"
+# In the library, load the whole tree at once
+wholeTree = "在媒体库中一次载入整个目录树"
 # Start broadcasting
 startBroadcasting = "开始广播"
 # Stop broadcasting

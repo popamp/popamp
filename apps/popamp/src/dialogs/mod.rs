@@ -116,6 +116,10 @@ pub enum DialogKind {
     DeletePlaylist {
         index: usize,
     },
+    /// The user's title for the library's track at `path`.
+    RenameTrack {
+        path: String,
+    },
     /// A question of the plug-ins' pages. A build without plug-ins has
     /// none, so never asks one.
     #[allow(dead_code)]

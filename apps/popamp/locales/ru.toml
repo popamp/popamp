@@ -497,6 +497,10 @@ newPlaylist = "Новый плейлист"
 playlistName = "Название плейлиста:"
 # Rename playlist
 renamePlaylist = "Переименование плейлиста"
+# Rename track
+renameTrack = "Переименование трека"
+# Title (empty for the catalog's own):
+trackTitle = "Название (пусто — как в каталоге):"
 # Delete playlist
 deletePlaylist = "Удаление плейлиста"
 # Delete the playlist “{name}”?\n\nIts tracks stay in the library.
@@ -771,6 +775,8 @@ cannotOpenFolder = "МЕДИАТЕКА: НЕ УДАЛОСЬ ОТКРЫТЬ ПА�
   newPlaylist = "Новый плейлист…"
   # Rename “{name}”…
   renameName = "Переименовать «{name}»…"
+  # Rename…
+  rename = "Переименовать…"
   # Delete “{name}”
   deleteName = "Удалить «{name}»"
   # New smart playlist…
@@ -783,6 +789,8 @@ cannotOpenFolder = "МЕДИАТЕКА: НЕ УДАЛОСЬ ОТКРЫТЬ ПА�
   addFolder = "Добавить папку…"
   # Rescan folders
   rescanFolders = "Пересканировать папки"
+  # Refresh “{name}”
+  refreshName = "Обновить «{name}»"
   # Remove “{name}” from the library
   removeNameFromLibrary = "Убрать «{name}» из медиатеки"
   # Maximized
@@ -1245,6 +1253,8 @@ permissions = "Разрешения"
 access = "Доступ"
 # Servers it may send to: host:port, separated by ;
 streamServersHelp = "Серверы, на которые он может вещать: хост:порт через ;"
+# In the library, load the whole tree at once
+wholeTree = "В медиатеке загружать всё дерево сразу"
 # Start broadcasting
 startBroadcasting = "Начать вещание"
 # Stop broadcasting

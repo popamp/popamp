@@ -11,11 +11,11 @@
 
 use crate::atf::Fields;
 use crate::meta::{TrackFields, TrackMeta};
+use crate::playlist::is_file;
 use crate::replaygain::Stamp;
 use crate::stats::Stats;
 use crate::text::natural_cmp;
 use serde::{Deserialize, Serialize};
-use crate::playlist::is_file;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -393,6 +393,15 @@ impl Library {
     fn catalog_places(&self, id: &str) -> impl Iterator<Item = usize> + '_ {
         let id = id.to_string();
         (0..self.tracks.len()).filter(move |&i| catalog_of(&self.tracks[i].path) == Some(id.as_str()))
+    }
+
+    /// The tracks at `locations` that the library has, as places in
+    /// `tracks`, in that order; with `query`, only those that have its words.
+    pub fn places(&self, locations: &[String], query: &str) -> Vec<usize> {
+        let at: HashMap<&str, usize> = self.tracks.iter().enumerate().map(|(i, t)| (t.path.as_str(), i)).collect();
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+        let found = locations.iter().filter_map(|p| at.get(p.as_str()).copied());
+        found.filter(|&i| words.is_empty() || self.tracks[i].has(&words)).collect()
     }
 
     /// Gives the track at `path` the user's `title`; an empty one gives the
