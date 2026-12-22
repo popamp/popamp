@@ -162,6 +162,8 @@ pub struct Model {
     skin_changed_at: Option<std::time::SystemTime>,
     pub status: Status,
     pub stop_after_current: bool,
+    /// The stream playing when it can be recorded, and its file while it is.
+    pub record: Option<crate::recording::Record>,
     /// Temporary marquee text (volume, seek, errors) and when it expires.
     pub transient: Option<(String, Instant)>,
     /// A newer Popamp the site told of.
@@ -381,6 +383,7 @@ impl Model {
             builtin_frame: std::cell::OnceCell::new(),
             status: Status::default(),
             stop_after_current: false,
+            record: None,
             screen: None,
             library_area: None,
             no_bar: false,
@@ -871,13 +874,19 @@ impl Model {
 
     pub fn on_engine(&mut self, ev: EngineEvent) {
         match ev {
-            EngineEvent::Started { id, info, meta, stream } => self.track_started(id, info, meta, stream.and_then(|s| s.name)),
+            EngineEvent::Started { id, info, meta, stream } => {
+                self.end_recording();
+                self.record = stream.as_ref().and_then(|s| s.record_as).map(|ext| crate::recording::Record { ext, to: None });
+                self.track_started(id, info, meta, stream.and_then(|s| s.name))
+            }
             EngineEvent::TrackChanged { id, info, meta } => {
                 // A queued track is in the playlist, whichever list played.
                 if self.list(self.source).index_of_id(id).is_none() && self.playlist.index_of_id(id).is_some() {
                     self.source = Source::Playlist;
                 }
                 self.queue.retain(|&q| q != id);
+                self.end_recording();
+                self.record = None;
                 let list = self.list_mut(self.source);
                 if let Some(i) = list.index_of_id(id) {
                     list.set_current(Some(i));
@@ -886,6 +895,8 @@ impl Model {
                 self.track_started(id, info, meta, None)
             }
             EngineEvent::Finished { .. } => {
+                self.end_recording();
+                self.record = None;
                 self.stop_after_current = false;
                 self.status.playing_id = None;
                 // At the end of the list the cursor returns to the first entry.
@@ -900,9 +911,19 @@ impl Model {
                 self.pl_dirty += 1;
             }
             EngineEvent::Stopped => {
+                self.end_recording();
+                self.record = None;
                 self.status.playing_id = None;
             }
+            EngineEvent::RecordingFailed { message, .. } => {
+                if let Some(r) = &mut self.record {
+                    r.to = None;
+                }
+                self.flash(tr!("player.recordingFailed", message));
+            }
             EngineEvent::Error { id, message } => {
+                self.end_recording();
+                self.record = None;
                 self.flash(tr!("player.error", message));
                 self.status.playing_id = None;
                 let (source, shuffle, repeat) = (self.source, self.settings().shuffle, self.settings().repeat);
@@ -929,6 +950,45 @@ impl Model {
                 }
             }
             EngineEvent::Listened { id } => self.listened(id),
+        }
+    }
+
+    /// Starts recording the stream playing, or stops.
+    fn toggle_recording(&mut self) {
+        let Some(record) = &self.record else {
+            return self.flash(tr!("player.cannotRecord"));
+        };
+        if record.to.is_some() {
+            self.engine.send(EngineCmd::Record(None));
+            return self.end_recording();
+        }
+        let station = self.station_name().unwrap_or_default();
+        let folder = crate::recording::folder(&self.settings().record_folder, std::env::home_dir().as_deref());
+        let name = crate::recording::file_name(&station, &jiff::Zoned::now(), record.ext);
+        match crate::recording::create(&folder, &name) {
+            Ok((path, file)) => {
+                self.engine.send(EngineCmd::Record(Some(file)));
+                self.flash(tr!("player.recordingTo", name));
+                self.record = self.record.take().map(|r| crate::recording::Record { to: Some(path), ..r });
+            }
+            Err(e) => self.flash(tr!("player.recordingFailed", message = e)),
+        }
+    }
+
+    /// What the station playing is called: its title, else the name its
+    /// server gives, else its site.
+    fn station_name(&self) -> Option<String> {
+        let entry = self.playing_entry()?;
+        let titled = (entry.display != entry.location).then(|| entry.display.clone());
+        let site = || entry.location.split_once("://").and_then(|(_, rest)| rest.split(['/', ':', '?']).next()).map(str::to_string);
+        titled.or_else(|| self.status.stream_name.clone()).or_else(site)
+    }
+
+    /// Tells where the recording that ends was saved.
+    fn end_recording(&mut self) {
+        if let Some(path) = self.record.as_mut().and_then(|r| r.to.take()) {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            self.flash(tr!("player.recordingSaved", name));
         }
     }
 
@@ -1591,6 +1651,7 @@ impl Model {
             },
             C::Stop => self.engine.send(EngineCmd::Stop),
             C::StopFadeout => self.engine.send(EngineCmd::StopFade),
+            C::RecordStream => self.toggle_recording(),
             C::StopAfterCurrent => {
                 self.stop_after_current = !self.stop_after_current;
                 self.flash(if self.stop_after_current { tr!("player.stopAfterCurrentOn") } else { tr!("player.stopAfterCurrentOff") });
@@ -2129,6 +2190,8 @@ impl Model {
                     MenuItem::sep(),
                     MenuItem::cmd(tr!("menu.main.stopWithFadeout"), "Shift+V", C::StopFadeout),
                     MenuItem::cmd(tr!("menu.main.stopAfterCurrent"), "Ctrl+V", C::StopAfterCurrent).checked(self.stop_after_current),
+                    MenuItem::cmd(tr!("menu.main.recordStream"), "", C::RecordStream)
+                        .checked(self.record.as_ref().is_some_and(|r| r.to.is_some())),
                     MenuItem::cmd(tr!("menu.main.back5Seconds"), "Left", C::Back5s),
                     MenuItem::cmd(tr!("menu.main.fwd5Seconds"), "Right", C::Fwd5s),
                     MenuItem::cmd(tr!("menu.main.startOfList"), "Ctrl+Z", C::StartOfList),
@@ -3207,6 +3270,86 @@ mod tests {
         };
         m.on_engine(EngineEvent::Started { id: id_of(&m, 0), info, meta: TrackMeta::default(), stream: None });
         assert_eq!(m.playing_entry().map(|e| e.display.as_str()), Some("Jazz FM"));
+    }
+
+    /// A station playing from the catalog, sent as `record_as`.
+    fn station_playing(m: &mut Model, record_as: Option<&'static str>) {
+        let station = Item { location: "radio:96064".into(), meta: TrackMeta { title: Some("Jazz FM".into()), ..TrackMeta::default() } };
+        m.on_expanded(vec![station], AddMode::Append);
+        m.play_index(0);
+        let info = popamp_audio::StreamInfo {
+            sample_rate: 44_100,
+            channels: 2,
+            length_ms: None,
+            bitrate_kbps: None,
+            codec: "mp3".into(),
+            seekable: false,
+        };
+        let stream = popamp_audio::stream::StreamHeaders { record_as, ..Default::default() };
+        m.on_engine(EngineEvent::Started { id: id_of(m, 0), info, meta: TrackMeta::default(), stream: Some(stream) });
+    }
+
+    fn record_item(m: &Model) -> MenuItem {
+        let playback = m.main_menu().into_iter().flat_map(|i| i.sub).find(|i| i.label == "Record the stream");
+        playback.expect("in the Playback menu")
+    }
+
+    fn told(m: &Model) -> String {
+        m.transient.as_ref().map(|(t, _)| t.clone()).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_station_is_recorded_into_a_file_named_after_it_until_asked_to_stop() {
+        let mut m = Model::for_tests();
+        let folder = m.paths.config_dir.join("recordings");
+        m.settings_mut().record_folder = folder.to_string_lossy().into_owned();
+        station_playing(&mut m, Some("mp3"));
+        assert!(!record_item(&m).checked);
+        m.exec(Command::RecordStream);
+        let files: Vec<String> =
+            std::fs::read_dir(&folder).unwrap().map(|f| f.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert!(matches!(&files[..], [f] if f.starts_with("Jazz FM 20") && f.ends_with(".mp3")), "{files:?}");
+        assert_eq!(told(&m), format!("RECORDING: {}", files[0]));
+        assert!(record_item(&m).checked);
+        m.exec(Command::RecordStream);
+        assert_eq!(told(&m), format!("RECORDING SAVED: {}", files[0]));
+        assert!(!record_item(&m).checked);
+    }
+
+    #[test]
+    fn an_address_with_no_title_is_recorded_under_its_site() {
+        let mut m = Model::for_tests();
+        let folder = m.paths.config_dir.join("recordings");
+        m.settings_mut().record_folder = folder.to_string_lossy().into_owned();
+        let url = Item { location: "https://cdn.example:8443/live/index.m3u8".into(), meta: TrackMeta::default() };
+        m.on_expanded(vec![url], AddMode::Append);
+        m.play_index(0);
+        let info = popamp_audio::StreamInfo {
+            sample_rate: 48_000,
+            channels: 2,
+            length_ms: None,
+            bitrate_kbps: None,
+            codec: "aac".into(),
+            seekable: false,
+        };
+        let stream = popamp_audio::stream::StreamHeaders { record_as: Some("aac"), ..Default::default() };
+        m.on_engine(EngineEvent::Started { id: id_of(&m, 0), info, meta: TrackMeta::default(), stream: Some(stream) });
+        m.exec(Command::RecordStream);
+        assert!(told(&m).starts_with("RECORDING: cdn.example 20"), "{}", told(&m));
+    }
+
+    #[test]
+    fn a_recording_ends_with_its_stream_and_an_ogg_stream_is_not_recorded() {
+        let mut m = Model::for_tests();
+        m.settings_mut().record_folder = m.paths.config_dir.join("recordings").to_string_lossy().into_owned();
+        station_playing(&mut m, Some("aac"));
+        m.exec(Command::RecordStream);
+        m.on_engine(EngineEvent::Stopped);
+        assert!(told(&m).starts_with("RECORDING SAVED: Jazz FM "), "{}", told(&m));
+        station_playing(&mut m, None);
+        m.exec(Command::RecordStream);
+        assert_eq!(told(&m), "ONLY AN MP3 OR AAC STREAM CAN BE RECORDED");
+        assert!(!record_item(&m).checked);
     }
 
     fn cannot_open(m: &mut Model) {

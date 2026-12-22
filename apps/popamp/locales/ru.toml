@@ -81,6 +81,14 @@ skinHotkeyTaken = "СКИН: {key} ЗАНЯТА ПЛЕЕРОМ; У ОКНА {win
 stopAfterCurrentOn = "СТОП ПОСЛЕ ТЕКУЩЕГО: ВКЛ."
 # STOP AFTER CURRENT: OFF
 stopAfterCurrentOff = "СТОП ПОСЛЕ ТЕКУЩЕГО: ВЫКЛ."
+# RECORDING: {name}
+recordingTo = "ЗАПИСЬ: {name}"
+# RECORDING SAVED: {name}
+recordingSaved = "ЗАПИСЬ СОХРАНЕНА: {name}"
+# RECORDING STOPPED: {message}
+recordingFailed = "ЗАПИСЬ ОСТАНОВЛЕНА: {message}"
+# ONLY AN MP3 OR AAC STREAM CAN BE RECORDED
+cannotRecord = "ЗАПИСАТЬ МОЖНО ТОЛЬКО ПОТОК MP3 ИЛИ AAC"
 # MANUAL ADVANCE: OFF
 manualAdvanceOff = "РУЧНОЙ ПЕРЕХОД: ВЫКЛ."
 # MANUAL ADVANCE: ON
@@ -159,6 +167,8 @@ aboutName = "О программе {name}"
   stopWithFadeout = "Стоп с затуханием"
   # Stop after current
   stopAfterCurrent = "Остановить после текущего"
+  # Record the stream
+  recordStream = "Записывать поток"
   # Back 5 seconds
   back5Seconds = "Назад на 5 секунд"
   # Fwd 5 seconds
@@ -997,6 +1007,10 @@ forgotMissing = ["Забыты история и оценки {n} пропавш
   streamBufferS = "Буфер потока (с)"
   # HTTP proxy
   httpProxy = "HTTP-прокси"
+  # Folder for recordings
+  recordFolder = "Папка для записей"
+  # The folder for recordings must be a whole path, such as ~/Music/Radio.
+  recordFolderWhole = "Папка для записей должна быть полным путём, например ~/Музыка/Радио."
   # MIDI SoundFont
   midiSoundFont = "MIDI SoundFont"
   # Count a play after hearing (%)

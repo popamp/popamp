@@ -81,6 +81,14 @@ skinHotkeyTaken = "스킨: {key}은(는) 플레이어 단축키; {window} 단축
 stopAfterCurrentOn = "현재 곡 후 정지: 켬"
 # STOP AFTER CURRENT: OFF
 stopAfterCurrentOff = "현재 곡 후 정지: 끔"
+# RECORDING: {name}
+recordingTo = "녹음 중: {name}"
+# RECORDING SAVED: {name}
+recordingSaved = "녹음 저장됨: {name}"
+# RECORDING STOPPED: {message}
+recordingFailed = "녹음 중지됨: {message}"
+# ONLY AN MP3 OR AAC STREAM CAN BE RECORDED
+cannotRecord = "MP3 또는 AAC 스트림만 녹음할 수 있습니다"
 # MANUAL ADVANCE: OFF
 manualAdvanceOff = "수동 넘김: 끔"
 # MANUAL ADVANCE: ON
@@ -159,6 +167,8 @@ aboutName = "{name} 정보"
   stopWithFadeout = "페이드아웃 후 정지"
   # Stop after current
   stopAfterCurrent = "현재 곡 후 정지"
+  # Record the stream
+  recordStream = "스트림 녹음"
   # Back 5 seconds
   back5Seconds = "5초 뒤로"
   # Fwd 5 seconds
@@ -997,6 +1007,10 @@ forgotMissing = ["없어진 파일 {n}개의 재생 기록과 평점을 지웠�
   streamBufferS = "스트림 버퍼 (초)"
   # HTTP proxy
   httpProxy = "HTTP 프록시"
+  # Folder for recordings
+  recordFolder = "녹음 폴더"
+  # The folder for recordings must be a whole path, such as ~/Music/Radio.
+  recordFolderWhole = "녹음 폴더는 ~/음악/라디오처럼 전체 경로여야 합니다."
   # MIDI SoundFont
   midiSoundFont = "MIDI 사운드폰트"
   # Count a play after hearing (%)

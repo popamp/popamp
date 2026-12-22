@@ -136,6 +136,8 @@ pub fn menu(model: &Model, m: MenuRef) -> Vec<MenuItem> {
             MenuItem::cmd(tr!("menu.buttons.stop"), "Click", C::Stop),
             MenuItem::cmd(tr!("menu.buttons.stopWithFadeout"), "Shift+Click", C::StopFadeout),
             MenuItem::cmd(tr!("menu.buttons.stopAfterCurrent"), "Ctrl+Click", C::StopAfterCurrent).checked(model.stop_after_current),
+            MenuItem::cmd(tr!("menu.main.recordStream"), "", C::RecordStream)
+                .checked(model.record.as_ref().is_some_and(|r| r.to.is_some())),
         ],
         MenuRef::Next => vec![
             MenuItem::cmd(tr!("menu.buttons.next"), "Click", C::Next),

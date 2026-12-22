@@ -81,6 +81,14 @@ skinHotkeyTaken = "SKIN: {key} PATŘÍ PŘEHRÁVAČI; {window} BEZ ZKRATKY"
 stopAfterCurrentOn = "STOP PO AKTUÁLNÍ: ZAP."
 # STOP AFTER CURRENT: OFF
 stopAfterCurrentOff = "STOP PO AKTUÁLNÍ: VYP."
+# RECORDING: {name}
+recordingTo = "NAHRÁVÁNÍ: {name}"
+# RECORDING SAVED: {name}
+recordingSaved = "NAHRÁVKA ULOŽENA: {name}"
+# RECORDING STOPPED: {message}
+recordingFailed = "NAHRÁVÁNÍ ZASTAVENO: {message}"
+# ONLY AN MP3 OR AAC STREAM CAN BE RECORDED
+cannotRecord = "NAHRÁT LZE JEN STREAM MP3 NEBO AAC"
 # MANUAL ADVANCE: OFF
 manualAdvanceOff = "RUČNÍ POSUN: VYP."
 # MANUAL ADVANCE: ON
@@ -159,6 +167,8 @@ aboutName = "O aplikaci {name}"
   stopWithFadeout = "Zastavit se zeslabením"
   # Stop after current
   stopAfterCurrent = "Zastavit po aktuální"
+  # Record the stream
+  recordStream = "Nahrávat stream"
   # Back 5 seconds
   back5Seconds = "O 5 sekund zpět"
   # Fwd 5 seconds
@@ -997,6 +1007,10 @@ forgotMissing = ["Zapomenuta přehrání a hodnocení {n} chybějícího souboru
   streamBufferS = "Vyrovnávací paměť streamu (s)"
   # HTTP proxy
   httpProxy = "HTTP proxy"
+  # Folder for recordings
+  recordFolder = "Složka pro nahrávky"
+  # The folder for recordings must be a whole path, such as ~/Music/Radio.
+  recordFolderWhole = "Složka pro nahrávky musí být úplná cesta, například ~/Hudba/Radio."
   # MIDI SoundFont
   midiSoundFont = "MIDI SoundFont"
   # Count a play after hearing (%)

@@ -33,6 +33,14 @@ All notable changes to this project are documented here. The format follows
   320 kbps when the list offers several. Pieces of AAC or MP3, bare or
   in MPEG-TS, are played; encrypted and fMP4 ones are not, nor is
   seeking in a recorded HLS broadcast.
+- **Recording a station.** *Record the stream* in the Playback menu
+  (and the Stop button's) copies the station playing into a file, as it
+  was sent, without converting it, until it is picked again or the
+  station stops. Files are named after the station and the time, as
+  `BBC Radio 6 Music 2026-12-22 18-05-09.aac`, in the folder set in
+  Preferences, Internet (`Popamp` in the music folder at first). MP3
+  and AAC streams, HLS ones too, can be recorded; Ogg, Opus and FLAC
+  streams cannot yet.
 - **22 more library columns**, hidden until picked in the menu of
   columns, in three submenus: more tags (album artist, disc, composer,
   original date, BPM, label, grouping, MusicBrainz ID), file and sound

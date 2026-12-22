@@ -10,7 +10,7 @@ use crate::output::{self, Pcm};
 use crate::pipe::PipeSource;
 use crate::prefetch::{Link, LinkState};
 use crate::source::{Context, Playback, Sources};
-use crate::stream::{self, StreamHeaders, TitleSlot};
+use crate::stream::{self, Slots, StreamHeaders};
 use crate::tap::Tap;
 use crossbeam_channel::{Receiver, Sender};
 use parking_lot::Mutex;
@@ -65,6 +65,10 @@ pub enum EngineCmd {
     /// Where a copy of what plays goes, after the effects and before the
     /// volume; `None` for nowhere.
     Tap(Option<Arc<Tap>>),
+    /// Copy the stream playing, as it was sent, into this file from now
+    /// on; `None` stops. A track that is no stream ignores it, and the
+    /// recording ends with the stream.
+    Record(Option<std::fs::File>),
     ReplayGain(ReplayGainSettings),
     Config {
         /// The output device, by its name in [`crate::output::devices`].
@@ -105,6 +109,12 @@ pub enum EngineEvent {
     StreamTitle {
         id: u64,
         title: String,
+    },
+    /// Recording the stream stopped on its own: the file could not be
+    /// written.
+    RecordingFailed {
+        id: u64,
+        message: String,
     },
     /// The track was heard as long as [`EngineCmd::ListenedAt`] asks;
     /// told once each time it is played.
@@ -322,8 +332,8 @@ impl Drop for Engine {
     }
 }
 
-/// A source plus its tags, ICY title slot, stream headers and start offset.
-pub(crate) type Opened = (Box<dyn AudioSource>, TrackMeta, Option<TitleSlot>, Option<StreamHeaders>, u64);
+/// A source plus its tags, a stream's slots and headers, and its start offset.
+pub(crate) type Opened = (Box<dyn AudioSource>, TrackMeta, Option<Slots>, Option<StreamHeaders>, u64);
 
 /// What a track is opened for.
 #[derive(Clone, Copy)]
@@ -410,7 +420,7 @@ struct Track {
     id: u64,
     dec: Box<dyn AudioSource>,
     gain: f32,
-    title: Option<TitleSlot>,
+    stream: Option<Slots>,
     last_title: Option<String>,
 }
 
@@ -608,11 +618,14 @@ impl Worker {
             self.shared.length_ms.store(info.length_ms.unwrap_or(u64::MAX), Ordering::Relaxed);
             self.shared.bitrate_kbps.store(info.bitrate_kbps.unwrap_or(0), Ordering::Relaxed);
             self.shared.sample_rate.store(info.sample_rate, Ordering::Relaxed);
-            if let Some(slot) = &t.title {
-                let current = slot.lock().clone();
+            if let Some(slots) = &t.stream {
+                let current = slots.title.lock().clone();
                 if current.is_some() && current != t.last_title {
                     t.last_title = current.clone();
                     (self.emit)(EngineEvent::StreamTitle { id: t.id, title: current.unwrap_or_default() });
+                }
+                if let Some(message) = slots.recording.failure() {
+                    (self.emit)(EngineEvent::RecordingFailed { id: t.id, message });
                 }
             }
         }
@@ -643,6 +656,11 @@ impl Worker {
             EngineCmd::Eq(s) => self.eq.set(s),
             EngineCmd::Effects(list) => self.effects.set(list),
             EngineCmd::Tap(tap) => self.tap = tap,
+            EngineCmd::Record(to) => {
+                if let Some(slots) = self.track.as_ref().and_then(|t| t.stream.as_ref()) {
+                    slots.recording.set(to);
+                }
+            }
             EngineCmd::ReplayGain(rg) => {
                 self.rg = rg;
                 // Takes effect from the next track.
@@ -827,7 +845,7 @@ impl Worker {
 
     fn start_now(&mut self, id: u64, start_ms: u64, opened: Result<Opened, String>) {
         match opened {
-            Ok((mut dec, meta, title, headers, started_at)) => {
+            Ok((mut dec, meta, stream, headers, started_at)) => {
                 if let Err(e) = self.ensure_pcm(dec.info().sample_rate) {
                     self.fail(id, e);
                     return;
@@ -844,7 +862,7 @@ impl Worker {
                 let gain = self.track_gain(&meta);
                 let info = dec.info().clone();
                 self.shared.channels.store(info.channels as u32, Ordering::Relaxed);
-                self.track = Some(Track { id, dec, gain, title, last_title: None });
+                self.track = Some(Track { id, dec, gain, stream, last_title: None });
                 self.set_state(PlayState::Playing);
                 self.listening = Some(Listening::new(id));
                 (self.emit)(EngineEvent::Started { id, info, meta, stream: headers });
@@ -856,7 +874,7 @@ impl Worker {
     fn continue_with(&mut self, id: u64, opened: Result<Opened, String>, link: Arc<LinkState>) {
         self.show_link(&link);
         match opened {
-            Ok((dec, meta, title, _, _)) => {
+            Ok((dec, meta, stream, _, _)) => {
                 let same_rate = self.pcm.as_ref().is_some_and(|p| p.rate == dec.info().sample_rate);
                 if !same_rate {
                     if let Err(e) = self.ensure_pcm(dec.info().sample_rate) {
@@ -865,7 +883,7 @@ impl Worker {
                 }
                 let info = dec.info().clone();
                 let gain = self.track_gain(&meta);
-                self.track = Some(Track { id, dec, gain, title, last_title: None });
+                self.track = Some(Track { id, dec, gain, stream, last_title: None });
                 self.track_start = self.written;
                 self.seek_base_ms = 0;
                 self.pending = Some(PendingSwitch { at_frame: self.written, id, info, meta });
@@ -1115,11 +1133,11 @@ impl Worker {
         if !fits || self.pending.is_some() || left > self.rate() * self.crossfade_ms as u64 / 1000 {
             return;
         }
-        let Some(Upcoming { id, result: Ok((dec, meta, title, _, _)), link }) = self.upcoming.take() else { return };
+        let Some(Upcoming { id, result: Ok((dec, meta, stream, _, _)), link }) = self.upcoming.take() else { return };
         self.show_link(&link);
         let info = dec.info().clone();
         let gain = self.track_gain(&meta);
-        let new = Track { id, dec, gain, title, last_title: None };
+        let new = Track { id, dec, gain, stream, last_title: None };
         let old = self.track.replace(new).expect("checked above");
         self.blend = Some(Blend::new(old.dec, old.gain, left));
         self.track_start = self.written;
@@ -1178,13 +1196,13 @@ pub(crate) fn open_playback(
             Ok((Box::new(src), meta, None, None, start_ms))
         }
         Playback::Http { url, headers: sent } => {
-            let (src, ext, headers, title) = stream::open(&url, &sent, &cx.proxy, cx.stream_buffer_s, link)?;
+            let (src, ext, headers, slots) = stream::open(&url, &sent, &cx.proxy, cx.stream_buffer_s, link)?;
             let (mut dec, mut meta) = Decoder::open_source(src, ext, false)?;
-            dec.name_songs_in(title.clone());
+            dec.name_songs_in(slots.title.clone());
             if meta.title.is_none() {
                 meta.title = headers.name.clone();
             }
-            Ok((Box::new(dec), meta, Some(title), Some(headers), 0))
+            Ok((Box::new(dec), meta, Some(slots), Some(headers), 0))
         }
         Playback::Part { path, start_ms, end_ms, mut meta } => {
             let (dec, _) = crate::formats::open_part(&path, start_ms, end_ms, cx)?;
@@ -1502,7 +1520,7 @@ mod tests {
     }
 
     /// Plays `url` to its end; the events, the frames played and the loudest sample.
-    fn play_hls(url: String) -> (Vec<String>, u64, f32) {
+    fn play_to_end(url: String) -> (Vec<String>, u64, f32) {
         let meter = Arc::new(parking_lot::Mutex::new((0, 0.0)));
         let (_engine, events) = engine_given(
             Sources::default(),
@@ -1520,7 +1538,7 @@ mod tests {
     #[test]
     fn an_hls_recording_plays_its_pieces_one_after_another() {
         let (address, asked) = hls_station();
-        let (seen, frames, peak) = play_hls(format!("{address}/recording.m3u8"));
+        let (seen, frames, peak) = play_to_end(format!("{address}/recording.m3u8"));
         assert_eq!(seen, ["started 1", "finished 1"]);
         assert!((2 * 44_100..4 * 44_100).contains(&frames), "three seconds of sound, not {frames} frames");
         assert!(peak > 0.1, "a tone, not silence: {peak}");
@@ -1532,10 +1550,41 @@ mod tests {
     #[test]
     fn an_hls_station_is_read_again_for_its_new_pieces() {
         let (address, asked) = hls_station();
-        let (seen, frames, _) = play_hls(format!("{address}/master.m3u8"));
+        let (seen, frames, _) = play_to_end(format!("{address}/master.m3u8"));
         assert_eq!(seen, ["started 1", "finished 1"]);
         assert_eq!(*asked.lock(), ["/p0.ts", "/p1.ts", "/p2.ts", "/p3.ts", "/p4.ts"]);
         assert!(frames > 4 * 44_100, "five pieces, not {frames} frames");
+    }
+
+    /// Recorded from its second piece, as it was sent: the file plays on
+    /// its own, as long as what was recorded.
+    #[test]
+    fn a_stream_is_recorded_as_it_was_sent_from_when_asked() {
+        let (address, _) = hls_station();
+        let meter = Arc::new(parking_lot::Mutex::new((0, 0.0)));
+        let (engine, events) = engine_given(
+            Sources::default(),
+            vec![
+                EngineCmd::Config { device: "null".into(), buffer_ms: 150, fade_ms: 0, crossfade_ms: 0, cx: Context::default() },
+                EngineCmd::Effects(vec![Box::new(Meter(meter.clone()))]),
+                EngineCmd::Open { id: 1, location: format!("{address}/recording.m3u8"), start_ms: 0 },
+            ],
+        );
+        let Ok(EngineEvent::Started { stream: Some(headers), .. }) = events.recv_timeout(Duration::from_secs(3)) else {
+            panic!("no stream")
+        };
+        assert_eq!(headers.record_as, Some("aac"));
+        while meter.lock().0 < 44_100 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let path = std::env::temp_dir().join(format!("popamp-engine-{}-recorded.aac", std::process::id()));
+        engine.send(EngineCmd::Record(Some(std::fs::File::create(&path).unwrap())));
+        events_until_finished(&events);
+        let (seen, frames, peak) = play_to_end(path.to_string_lossy().into());
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(seen, ["started 1", "finished 1"]);
+        assert!((44_100..2 * 44_100 + 4096).contains(&frames), "the last two seconds or less, not {frames} frames");
+        assert!(peak > 0.1, "the tone: {peak}");
     }
 
     /// Writes down what the engine asks of it.

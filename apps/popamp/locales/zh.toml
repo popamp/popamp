@@ -81,6 +81,14 @@ skinHotkeyTaken = "皮肤：{key} 已被播放器占用；{window} 无快捷键"
 stopAfterCurrentOn = "播完当前后停止：开"
 # STOP AFTER CURRENT: OFF
 stopAfterCurrentOff = "播完当前后停止：关"
+# RECORDING: {name}
+recordingTo = "正在录制：{name}"
+# RECORDING SAVED: {name}
+recordingSaved = "录音已保存：{name}"
+# RECORDING STOPPED: {message}
+recordingFailed = "录制已停止：{message}"
+# ONLY AN MP3 OR AAC STREAM CAN BE RECORDED
+cannotRecord = "只能录制 MP3 或 AAC 流"
 # MANUAL ADVANCE: OFF
 manualAdvanceOff = "手动切换：关"
 # MANUAL ADVANCE: ON
@@ -159,6 +167,8 @@ aboutName = "关于 {name}"
   stopWithFadeout = "淡出后停止"
   # Stop after current
   stopAfterCurrent = "播完当前曲目后停止"
+  # Record the stream
+  recordStream = "录制流"
   # Back 5 seconds
   back5Seconds = "后退 5 秒"
   # Fwd 5 seconds
@@ -997,6 +1007,10 @@ forgotMissing = ["已清除 {n} 个丢失文件的播放记录和评分。"]
   streamBufferS = "流缓冲 (秒)"
   # HTTP proxy
   httpProxy = "HTTP 代理"
+  # Folder for recordings
+  recordFolder = "录音文件夹"
+  # The folder for recordings must be a whole path, such as ~/Music/Radio.
+  recordFolderWhole = "录音文件夹必须是完整路径，例如 ~/音乐/电台。"
   # MIDI SoundFont
   midiSoundFont = "MIDI 音色库"
   # Count a play after hearing (%)

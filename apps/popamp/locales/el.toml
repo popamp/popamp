@@ -81,6 +81,14 @@ skinHotkeyTaken = "ΘΕΜΑ: ΤΟ {key} ΑΝΗΚΕΙ ΣΤΗΝ ΕΦΑΡΜΟΓΗ·
 stopAfterCurrentOn = "ΔΙΑΚΟΠΗ ΜΕΤΑ ΤΟ ΤΡΕΧΟΝ: ΝΑΙ"
 # STOP AFTER CURRENT: OFF
 stopAfterCurrentOff = "ΔΙΑΚΟΠΗ ΜΕΤΑ ΤΟ ΤΡΕΧΟΝ: ΟΧΙ"
+# RECORDING: {name}
+recordingTo = "ΕΓΓΡΑΦΗ: {name}"
+# RECORDING SAVED: {name}
+recordingSaved = "Η ΕΓΓΡΑΦΗ ΑΠΟΘΗΚΕΥΤΗΚΕ: {name}"
+# RECORDING STOPPED: {message}
+recordingFailed = "Η ΕΓΓΡΑΦΗ ΣΤΑΜΑΤΗΣΕ: {message}"
+# ONLY AN MP3 OR AAC STREAM CAN BE RECORDED
+cannotRecord = "ΜΟΝΟ ΡΟΗ MP3 Ή AAC ΜΠΟΡΕΙ ΝΑ ΕΓΓΡΑΦΕΙ"
 # MANUAL ADVANCE: OFF
 manualAdvanceOff = "ΧΕΙΡΟΚΙΝΗΤΗ ΜΕΤΑΒΑΣΗ: ΟΧΙ"
 # MANUAL ADVANCE: ON
@@ -159,6 +167,8 @@ aboutName = "Σχετικά με το {name}"
   stopWithFadeout = "Διακοπή με σβήσιμο"
   # Stop after current
   stopAfterCurrent = "Διακοπή μετά το τρέχον"
+  # Record the stream
+  recordStream = "Εγγραφή της ροής"
   # Back 5 seconds
   back5Seconds = "Πίσω 5 δευτερόλεπτα"
   # Fwd 5 seconds
@@ -997,6 +1007,10 @@ forgotMissing = ["Ξεχάστηκαν οι αναπαραγωγές και οι
   streamBufferS = "Προσωρινή μνήμη ροής (s)"
   # HTTP proxy
   httpProxy = "Διακομιστής μεσολάβησης HTTP"
+  # Folder for recordings
+  recordFolder = "Φάκελος εγγραφών"
+  # The folder for recordings must be a whole path, such as ~/Music/Radio.
+  recordFolderWhole = "Ο φάκελος εγγραφών πρέπει να είναι πλήρης διαδρομή, όπως ~/Μουσική/Ραδιόφωνο."
   # MIDI SoundFont
   midiSoundFont = "MIDI SoundFont"
   # Count a play after hearing (%)

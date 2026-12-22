@@ -81,6 +81,14 @@ skinHotkeyTaken = "SKIN: {key} GEHÖRT DEM PLAYER; {window} OHNE TASTE"
 stopAfterCurrentOn = "STOPP NACH AKTUELLEM: AN"
 # STOP AFTER CURRENT: OFF
 stopAfterCurrentOff = "STOPP NACH AKTUELLEM: AUS"
+# RECORDING: {name}
+recordingTo = "AUFNAHME: {name}"
+# RECORDING SAVED: {name}
+recordingSaved = "AUFNAHME GESPEICHERT: {name}"
+# RECORDING STOPPED: {message}
+recordingFailed = "AUFNAHME GESTOPPT: {message}"
+# ONLY AN MP3 OR AAC STREAM CAN BE RECORDED
+cannotRecord = "NUR EIN MP3- ODER AAC-STREAM KANN AUFGENOMMEN WERDEN"
 # MANUAL ADVANCE: OFF
 manualAdvanceOff = "MANUELL WEITER: AUS"
 # MANUAL ADVANCE: ON
@@ -159,6 +167,8 @@ aboutName = "Über {name}"
   stopWithFadeout = "Stopp mit Ausblenden"
   # Stop after current
   stopAfterCurrent = "Stopp nach aktuellem Titel"
+  # Record the stream
+  recordStream = "Stream aufnehmen"
   # Back 5 seconds
   back5Seconds = "5 Sekunden zurück"
   # Fwd 5 seconds
@@ -997,6 +1007,10 @@ forgotMissing = ["Wiedergaben und Bewertungen von {n} fehlenden Datei vergessen.
   streamBufferS = "Streampuffer (s)"
   # HTTP proxy
   httpProxy = "HTTP-Proxy"
+  # Folder for recordings
+  recordFolder = "Ordner für Aufnahmen"
+  # The folder for recordings must be a whole path, such as ~/Music/Radio.
+  recordFolderWhole = "Der Ordner für Aufnahmen muss ein vollständiger Pfad sein, etwa ~/Musik/Radio."
   # MIDI SoundFont
   midiSoundFont = "MIDI-SoundFont"
   # Count a play after hearing (%)

@@ -93,6 +93,7 @@
     `history.txt`.
   - HTTP(S)/Icecast/SHOUTcast streams with ICY titles.
   - HLS (`.m3u8`) live streams: AAC or MP3, bare or in MPEG-TS.
+  - Recording the stream playing (MP3 and AAC) into a file, as sent.
   - YouTube videos, playlists and channels through the
     [YouTube plug-in](https://github.com/popamp/plugin-youtube).
 - **Equalizer:** 10 bands plus preamp, with either the Winamp or the ISO
