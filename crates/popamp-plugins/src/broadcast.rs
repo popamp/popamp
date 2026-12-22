@@ -235,7 +235,16 @@ mod tests {
         let (station, tap, log, ended) = on_air(Ok(()));
         tap.push(44_100, &[0.5; 200]);
         tap.push(44_100, &[0.5; 100]);
-        assert!(wait_for(&log, "music").contains(&"music 44100 150".to_string()), "{:?}", log.0.lock().unwrap());
+        // The station takes what is there each time it looks: both
+        // pushes at once, or one by one.
+        let frames = |seen: &[String]| -> usize {
+            seen.iter().filter_map(|s| s.strip_prefix("music 44100 ")).map(|n| n.parse::<usize>().unwrap()).sum()
+        };
+        let until = Instant::now() + Duration::from_secs(5);
+        while frames(&log.0.lock().unwrap()) < 150 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(frames(&log.0.lock().unwrap()), 150, "{:?}", log.0.lock().unwrap());
         station.track(TrackMeta { title: Some("Song".into()), ..TrackMeta::default() });
         wait_for(&log, "track");
         station.stop();
