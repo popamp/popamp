@@ -693,6 +693,56 @@ cannotOpenFolder = "KNIHOVNA: SLOŽKU NELZE OTEVŘÍT"
   lastPlayed = "Naposledy"
   # Added
   added = "Přidáno"
+  # Album artist
+  albumArtist = "Interpret alba"
+  # Disc
+  disc = "Disk"
+  # Composer
+  composer = "Skladatel"
+  # Original date
+  originalDate = "Původní datum"
+  # BPM
+  bpm = "BPM"
+  # Label
+  label = "Vydavatelství"
+  # Grouping
+  grouping = "Seskupení"
+  # MusicBrainz ID
+  musicBrainz = "MusicBrainz ID"
+  # Format
+  codec = "Formát"
+  # Sample rate
+  sampleRate = "Vzorkovací frekvence"
+  # Channels
+  channels = "Kanály"
+  # Bit depth
+  bitDepth = "Bitová hloubka"
+  # Track gain
+  trackGain = "Zesílení skladby"
+  # Album gain
+  albumGain = "Zesílení alba"
+  # Size
+  size = "Velikost"
+  # Modified
+  modified = "Změněno"
+  # Published
+  published = "Zveřejněno"
+  # Popularity
+  popularity = "Oblíbenost"
+  # Description
+  description = "Popis"
+  # Country
+  country = "Země"
+  # Language
+  language = "Jazyk"
+  # Website
+  homepage = "Web"
+  # More tags
+  moreTags = "Další tagy"
+  # File and sound
+  fileAndSound = "Soubor a zvuk"
+  # Internet
+  internet = "Internet"
   # {kind}, {b} kbps
   kindBitrate = "{kind}, {b} kb/s"
   # Albums

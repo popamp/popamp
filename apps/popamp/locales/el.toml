@@ -693,6 +693,56 @@ cannotOpenFolder = "ΒΙΒΛΙΟΘΗΚΗ: ΔΕΝ ΕΙΝΑΙ ΔΥΝΑΤΟ ΤΟ Α
   lastPlayed = "Τελευταία φορά"
   # Added
   added = "Προστέθηκε"
+  # Album artist
+  albumArtist = "Καλλιτέχνης άλμπουμ"
+  # Disc
+  disc = "Δίσκος"
+  # Composer
+  composer = "Συνθέτης"
+  # Original date
+  originalDate = "Αρχική ημερομηνία"
+  # BPM
+  bpm = "BPM"
+  # Label
+  label = "Δισκογραφική"
+  # Grouping
+  grouping = "Ομαδοποίηση"
+  # MusicBrainz ID
+  musicBrainz = "MusicBrainz ID"
+  # Format
+  codec = "Μορφή"
+  # Sample rate
+  sampleRate = "Συχνότητα"
+  # Channels
+  channels = "Κανάλια"
+  # Bit depth
+  bitDepth = "Βάθος bit"
+  # Track gain
+  trackGain = "Ενίσχυση κομματιού"
+  # Album gain
+  albumGain = "Ενίσχυση άλμπουμ"
+  # Size
+  size = "Μέγεθος"
+  # Modified
+  modified = "Τροποποιήθηκε"
+  # Published
+  published = "Δημοσιεύτηκε"
+  # Popularity
+  popularity = "Δημοτικότητα"
+  # Description
+  description = "Περιγραφή"
+  # Country
+  country = "Χώρα"
+  # Language
+  language = "Γλώσσα"
+  # Website
+  homepage = "Ιστότοπος"
+  # More tags
+  moreTags = "Περισσότερα tags"
+  # File and sound
+  fileAndSound = "Αρχείο και ήχος"
+  # Internet
+  internet = "Διαδίκτυο"
   # {kind}, {b} kbps
   kindBitrate = "{kind}, {b} kbps"
   # Albums

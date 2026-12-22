@@ -693,6 +693,56 @@ cannotOpenFolder = "BIBLIOTHEEK: KAN DE MAP NIET OPENEN"
   lastPlayed = "Laatst gespeeld"
   # Added
   added = "Toegevoegd"
+  # Album artist
+  albumArtist = "Albumartiest"
+  # Disc
+  disc = "Schijf"
+  # Composer
+  composer = "Componist"
+  # Original date
+  originalDate = "Oorspronkelijke datum"
+  # BPM
+  bpm = "BPM"
+  # Label
+  label = "Label"
+  # Grouping
+  grouping = "Groepering"
+  # MusicBrainz ID
+  musicBrainz = "MusicBrainz-ID"
+  # Format
+  codec = "Formaat"
+  # Sample rate
+  sampleRate = "Samplefrequentie"
+  # Channels
+  channels = "Kanalen"
+  # Bit depth
+  bitDepth = "Bitdiepte"
+  # Track gain
+  trackGain = "Nummerversterking"
+  # Album gain
+  albumGain = "Albumversterking"
+  # Size
+  size = "Grootte"
+  # Modified
+  modified = "Gewijzigd"
+  # Published
+  published = "Gepubliceerd"
+  # Popularity
+  popularity = "Populariteit"
+  # Description
+  description = "Beschrijving"
+  # Country
+  country = "Land"
+  # Language
+  language = "Taal"
+  # Website
+  homepage = "Website"
+  # More tags
+  moreTags = "Meer tags"
+  # File and sound
+  fileAndSound = "Bestand en geluid"
+  # Internet
+  internet = "Internet"
   # {kind}, {b} kbps
   kindBitrate = "{kind}, {b} kbps"
   # Albums

@@ -693,6 +693,56 @@ cannotOpenFolder = "МЕДІАТЕКА: НЕ ВДАЛОСЯ ВІДКРИТИ Т�
   lastPlayed = "Востаннє"
   # Added
   added = "Додано"
+  # Album artist
+  albumArtist = "Виконавець альбому"
+  # Disc
+  disc = "Диск"
+  # Composer
+  composer = "Композитор"
+  # Original date
+  originalDate = "Оригінальна дата"
+  # BPM
+  bpm = "BPM"
+  # Label
+  label = "Лейбл"
+  # Grouping
+  grouping = "Групування"
+  # MusicBrainz ID
+  musicBrainz = "MusicBrainz ID"
+  # Format
+  codec = "Формат"
+  # Sample rate
+  sampleRate = "Частота"
+  # Channels
+  channels = "Канали"
+  # Bit depth
+  bitDepth = "Розрядність"
+  # Track gain
+  trackGain = "Підсилення треку"
+  # Album gain
+  albumGain = "Підсилення альбому"
+  # Size
+  size = "Розмір"
+  # Modified
+  modified = "Змінено"
+  # Published
+  published = "Опубліковано"
+  # Popularity
+  popularity = "Популярність"
+  # Description
+  description = "Опис"
+  # Country
+  country = "Країна"
+  # Language
+  language = "Мова"
+  # Website
+  homepage = "Сайт"
+  # More tags
+  moreTags = "Ще теги"
+  # File and sound
+  fileAndSound = "Файл і звук"
+  # Internet
+  internet = "Інтернет"
   # {kind}, {b} kbps
   kindBitrate = "{kind}, {b} кбіт/с"
   # Albums
