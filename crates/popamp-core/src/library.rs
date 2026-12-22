@@ -1,106 +1,109 @@
 //! The media library: the tracks found in the folders the user gave it,
-//! kept in `library.txt`.
+//! kept in `library.jsonl`.
 //!
-//! The file is lines of tab-separated fields: `D<TAB>folder` for a folder
-//! and `T<TAB>...` for a track. It is written whole; a crash midway leaves
-//! the old file. Popamp only reads the audio files, it never changes them.
+//! The file is JSON Lines: a first line saying what it is, with the
+//! folders, then one object per track: its `path`, the file's `size` and
+//! `modified` time when it was read, when it was `added`, and its tags
+//! under their standard names (see [`TrackMeta`]). A key that is not there
+//! has no value; a key Popamp does not know is kept. It is written whole;
+//! a crash midway leaves the old file. Popamp only reads the audio files,
+//! it never changes them.
 
 use crate::meta::TrackMeta;
 use crate::replaygain::Stamp;
 use crate::stats::Stats;
-use crate::text::{escape_field as escape, natural_cmp, unescape_field as unescape};
+use crate::text::natural_cmp;
+use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::path::Path;
 
 /// One audio file of the library, with the tags it had when it was read.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Track {
     pub path: String,
     /// The file's size and change time when its tags were read.
+    #[serde(flatten)]
     pub stamp: Stamp,
     /// When the library first saw it, in seconds since the Unix epoch.
+    #[serde(default, skip_serializing_if = "crate::text::is_zero")]
     pub added: u64,
-    pub title: String,
-    pub artist: String,
-    pub album: String,
-    pub genre: String,
-    pub year: String,
-    /// The track number; 0 when the file has none.
-    pub number: u32,
-    pub length_ms: Option<u64>,
-    pub comment: String,
-    /// 0 when the file does not say.
-    pub bitrate_kbps: u32,
+    #[serde(flatten)]
+    pub meta: TrackMeta,
+}
+
+fn text(tag: &Option<String>) -> &str {
+    tag.as_deref().unwrap_or("")
 }
 
 impl Track {
-    /// A track from a file's tags. A file without a title shows its name.
+    /// A track from a file's tags, trimmed, without empty values. A file
+    /// without a title shows its name.
     pub fn new(path: String, stamp: Stamp, added: u64, meta: &TrackMeta) -> Track {
-        let field = |f: &Option<String>| f.as_deref().unwrap_or("").trim().to_string();
-        let mut title = field(&meta.title);
-        if title.is_empty() {
-            title = Path::new(&path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut meta = meta.clone();
+        for tag in [
+            &mut meta.title,
+            &mut meta.artist,
+            &mut meta.album,
+            &mut meta.album_artist,
+            &mut meta.year,
+            &mut meta.genre,
+            &mut meta.track,
+            &mut meta.disc,
+            &mut meta.comment,
+            &mut meta.composer,
+        ] {
+            *tag = tag.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
         }
-        // "3/12" is track 3 of 12.
-        let number = field(&meta.track).split('/').next().and_then(|n| n.trim().parse().ok()).unwrap_or(0);
-        Track {
-            stamp,
-            added,
-            title,
-            artist: field(&meta.artist),
-            album: field(&meta.album),
-            genre: field(&meta.genre),
-            year: field(&meta.year),
-            number,
-            length_ms: meta.length_ms,
-            comment: field(&meta.comment),
-            bitrate_kbps: meta.bitrate_kbps.unwrap_or(0),
-            path,
+        meta.bitrate_kbps = meta.bitrate_kbps.filter(|&b| b > 0);
+        if meta.title.is_none() {
+            meta.title = Path::new(&path).file_stem().map(|s| s.to_string_lossy().into_owned());
         }
+        Track { path, stamp, added, meta }
     }
 
-    fn line(&self) -> String {
-        let length = self.length_ms.map(|l| l.to_string()).unwrap_or_default();
-        let texts = [&self.path, &self.title, &self.artist, &self.album, &self.genre, &self.year].map(|t| escape(t));
-        let (stamp, bitrate, comment) = (&self.stamp, self.bitrate_kbps, escape(&self.comment));
-        let head = format!("T\t{}\t{}\t{}\t{}\t{length}", stamp.size, stamp.modified, self.added, self.number);
-        format!("{head}\t{}\t{bitrate}\t{comment}\n", texts.join("\t"))
+    pub fn title(&self) -> &str {
+        text(&self.meta.title)
     }
 
-    /// A track line's fields after the `T`. A line from before comments
-    /// and bit rates were kept has the eleven first; its stamp is dropped,
-    /// so the next scan reads the file for them.
-    fn parse(fields: &[&str]) -> Option<Track> {
-        let (tags, extra) = fields.split_at_checked(11)?;
-        let [size, modified, added, number, length, path, title, artist, album, genre, year] = tags else { return None };
-        let (stamp, bitrate_kbps, comment) = match extra {
-            [bitrate, comment] => {
-                (Stamp { size: size.parse().ok()?, modified: modified.parse().ok()? }, bitrate.parse().ok()?, unescape(comment))
-            }
-            [] => (Stamp::default(), 0, String::new()),
-            _ => return None,
-        };
-        Some(Track {
-            path: Some(unescape(path)).filter(|p| !p.is_empty())?,
-            stamp,
-            bitrate_kbps,
-            comment,
-            added: added.parse().ok()?,
-            number: number.parse().ok()?,
-            length_ms: length.parse().ok(),
-            title: unescape(title),
-            artist: unescape(artist),
-            album: unescape(album),
-            genre: unescape(genre),
-            year: unescape(year),
-        })
+    pub fn artist(&self) -> &str {
+        text(&self.meta.artist)
+    }
+
+    pub fn album(&self) -> &str {
+        text(&self.meta.album)
+    }
+
+    pub fn genre(&self) -> &str {
+        text(&self.meta.genre)
+    }
+
+    pub fn year(&self) -> &str {
+        text(&self.meta.year)
+    }
+
+    pub fn comment(&self) -> &str {
+        text(&self.meta.comment)
+    }
+
+    /// The track number, `3` of `3/12`; 0 when the file has none.
+    pub fn number(&self) -> u32 {
+        text(&self.meta.track).split('/').next().and_then(|n| n.trim().parse().ok()).unwrap_or(0)
+    }
+
+    pub fn length_ms(&self) -> Option<u64> {
+        self.meta.length_ms
+    }
+
+    /// 0 when the file does not say.
+    pub fn bitrate_kbps(&self) -> u32 {
+        self.meta.bitrate_kbps.unwrap_or(0)
     }
 
     /// The value of the tag `by` groups tracks on.
     fn tag(&self, by: Group) -> &str {
         match by {
-            Group::Artist => &self.artist,
-            Group::Album => &self.album,
+            Group::Artist => self.artist(),
+            Group::Album => self.album(),
         }
     }
 
@@ -109,7 +112,7 @@ impl Track {
     /// every `.mp3`.
     pub(crate) fn has(&self, words: &[String]) -> bool {
         let path = Path::new(&self.path).with_extension("").to_string_lossy().into_owned();
-        let hay = [&self.title, &self.artist, &self.album, &self.genre, &self.year, &path].map(|t| t.to_lowercase());
+        let hay = [self.title(), self.artist(), self.album(), self.genre(), self.year(), &path].map(|t| t.to_lowercase());
         words.iter().all(|w| hay.iter().any(|h| h.contains(w.as_str())))
     }
 }
@@ -174,13 +177,13 @@ pub enum Sort {
     LastPlayed,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Library {
     /// The folders the library is made of, as the user gave them.
     pub folders: Vec<String>,
     pub tracks: Vec<Track>,
     /// How often the tracks were played and how they are rated; kept in
-    /// `stats.txt`, not in `library.txt`.
+    /// `stats.txt`, not in `library.jsonl`.
     pub stats: Stats,
 }
 
@@ -210,12 +213,12 @@ pub fn moves(gone: &[Track], arrived: &[Track]) -> Vec<(String, String)> {
 }
 
 fn same_file(a: &Track, b: &Track) -> bool {
-    a.stamp.size > 0 && a.stamp.size == b.stamp.size && a.length_ms == b.length_ms
+    a.stamp.size > 0 && a.stamp.size == b.stamp.size && a.length_ms() == b.length_ms()
 }
 
 fn same_song(a: &Track, b: &Track) -> bool {
-    let near = matches!((a.length_ms, b.length_ms), (Some(x), Some(y)) if x.abs_diff(y) <= 1000);
-    near && !a.title.is_empty() && a.title.eq_ignore_ascii_case(&b.title) && a.artist.eq_ignore_ascii_case(&b.artist)
+    let near = matches!((a.length_ms(), b.length_ms()), (Some(x), Some(y)) if x.abs_diff(y) <= 1000);
+    near && !a.title().is_empty() && a.title().eq_ignore_ascii_case(b.title()) && a.artist().eq_ignore_ascii_case(b.artist())
 }
 
 /// The arrival not yet `taken` that `test` takes for `old`; of several,
@@ -233,43 +236,57 @@ pub fn file_name(path: &str) -> &str {
 }
 
 fn by_album(a: &Track, b: &Track) -> Ordering {
-    natural_cmp(&a.album, &b.album).then(a.number.cmp(&b.number)).then_with(|| natural_cmp(&a.title, &b.title))
+    natural_cmp(a.album(), b.album()).then(a.number().cmp(&b.number())).then_with(|| natural_cmp(a.title(), b.title()))
 }
 
-/// How tags are read, saved as the `R` line. A library saved by an older
-/// reading drops the stamps of the tracks it may have read wrong, so the next
-/// scan reads them again. 1: old tags in a legacy code page (EUC-KR, GBK, ...),
-/// and ID3v1 tags, so tracks without a title too.
-const TAG_READING: u32 = 1;
+/// How tags are read, saved in the first line as `tag_reading`. A library
+/// saved by an older reading drops the stamps of the tracks it may have
+/// read wrong, so the next scan reads them again. 1: old tags in a legacy
+/// code page (EUC-KR, GBK, ...), and ID3v1 tags, so tracks without a title
+/// too.
+pub const TAG_READING: u32 = 1;
+
+/// The first line of `library.jsonl`.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Head {
+    /// Always 1: which file this is and its version.
+    popamp_library: u32,
+    tag_reading: u32,
+    folders: Vec<String>,
+}
 
 impl Library {
-    /// The library in `text`; broken lines are skipped.
+    /// The library in `text`; broken lines are skipped, and a text that is
+    /// no library is an empty one.
     pub fn parse(text: &str) -> Library {
-        let mut lib = Library::default();
-        let mut reading = 0;
-        for line in text.lines() {
-            let fields: Vec<&str> = line.split('\t').collect();
-            match fields.split_first() {
-                Some((&"D", [folder])) if !folder.is_empty() => lib.folders.push(unescape(folder)),
-                Some((&"T", rest)) => lib.tracks.extend(Track::parse(rest)),
-                Some((&"R", [n])) => reading = n.parse().unwrap_or(0),
-                _ => {}
-            }
-        }
-        if reading < TAG_READING {
-            let reread =
-                |t: &Track| t.title.is_empty() || [&t.title, &t.artist, &t.album, &t.genre, &t.comment].iter().any(|s| !s.is_ascii());
-            for t in lib.tracks.iter_mut().filter(|t| reread(t)) {
-                t.stamp = Stamp::default();
-            }
-        }
+        let mut lines = text.lines();
+        let Some(head) = lines.next().and_then(|l| serde_json::from_str::<Head>(l).ok()).filter(|h| h.popamp_library == 1) else {
+            return Library::default();
+        };
+        let tracks = lines.filter_map(|l| serde_json::from_str::<Track>(l).ok()).filter(|t| !t.path.is_empty()).collect();
+        let mut lib = Library { folders: head.folders, tracks, ..Library::default() };
+        lib.forget_stamps_read_before(head.tag_reading);
         lib
     }
 
+    /// Drops the stamps of the tracks an older tag reading, `reading`, may
+    /// have read wrong, so the next scan reads them again.
+    pub fn forget_stamps_read_before(&mut self, reading: u32) {
+        if reading >= TAG_READING {
+            return;
+        }
+        let reread =
+            |t: &Track| t.title().is_empty() || [t.title(), t.artist(), t.album(), t.genre(), t.comment()].iter().any(|s| !s.is_ascii());
+        for t in self.tracks.iter_mut().filter(|t| reread(t)) {
+            t.stamp = Stamp::default();
+        }
+    }
+
     pub fn to_text(&self) -> String {
-        let folders = self.folders.iter().map(|f| format!("D\t{}\n", escape(f)));
-        let head = std::iter::once(format!("R\t{TAG_READING}\n"));
-        head.chain(folders).chain(self.tracks.iter().map(Track::line)).collect()
+        let head = Head { popamp_library: 1, tag_reading: TAG_READING, folders: self.folders.clone() };
+        let lines = std::iter::once(serde_json::to_string(&head)).chain(self.tracks.iter().map(serde_json::to_string));
+        lines.map(|l| l.expect("plain data always serialises") + "\n").collect()
     }
 
     /// A missing file is an empty library.
@@ -320,27 +337,27 @@ impl Library {
         let words: Vec<String> = filter.query.split_whitespace().map(str::to_lowercase).collect();
         let passes = |t: &Track| {
             filter.folder.is_none_or(|f| is_under(&t.path, f))
-                && filter.artist.is_none_or(|a| t.artist == a)
-                && filter.album.is_none_or(|a| t.album == a)
+                && filter.artist.is_none_or(|a| t.artist() == a)
+                && filter.album.is_none_or(|a| t.album() == a)
                 && (words.is_empty() || t.has(&words))
         };
         let mut found: Vec<usize> = (0..self.tracks.len()).filter(|&i| passes(&self.tracks[i])).collect();
         let order = |a: &Track, b: &Track| match sort {
-            Sort::Artist => natural_cmp(&a.artist, &b.artist).then_with(|| by_album(a, b)),
-            Sort::Title => natural_cmp(&a.title, &b.title),
+            Sort::Artist => natural_cmp(a.artist(), b.artist()).then_with(|| by_album(a, b)),
+            Sort::Title => natural_cmp(a.title(), b.title()),
             Sort::Album => by_album(a, b),
-            Sort::Length => a.length_ms.cmp(&b.length_ms),
-            Sort::Year => natural_cmp(&a.year, &b.year).then_with(|| by_album(a, b)),
-            Sort::Genre => natural_cmp(&a.genre, &b.genre).then_with(|| by_album(a, b)),
+            Sort::Length => a.length_ms().cmp(&b.length_ms()),
+            Sort::Year => natural_cmp(a.year(), b.year()).then_with(|| by_album(a, b)),
+            Sort::Genre => natural_cmp(a.genre(), b.genre()).then_with(|| by_album(a, b)),
             Sort::Added => b.added.cmp(&a.added).then_with(|| natural_cmp(&a.path, &b.path)),
             Sort::Rating => {
                 let stars = |t: &Track| self.stats.get(&t.path).rating;
-                stars(b).cmp(&stars(a)).then_with(|| natural_cmp(&a.artist, &b.artist)).then_with(|| by_album(a, b))
+                stars(b).cmp(&stars(a)).then_with(|| natural_cmp(a.artist(), b.artist())).then_with(|| by_album(a, b))
             }
-            Sort::Number => a.number.cmp(&b.number).then_with(|| by_album(a, b)),
+            Sort::Number => a.number().cmp(&b.number()).then_with(|| by_album(a, b)),
             Sort::File => natural_cmp(file_name(&a.path), file_name(&b.path)).then_with(|| natural_cmp(&a.path, &b.path)),
-            Sort::Comment => natural_cmp(&a.comment, &b.comment).then_with(|| by_album(a, b)),
-            Sort::Bitrate => b.bitrate_kbps.cmp(&a.bitrate_kbps).then_with(|| by_album(a, b)),
+            Sort::Comment => natural_cmp(a.comment(), b.comment()).then_with(|| by_album(a, b)),
+            Sort::Bitrate => b.bitrate_kbps().cmp(&a.bitrate_kbps()).then_with(|| by_album(a, b)),
             Sort::Plays => {
                 let plays = |t: &Track| self.stats.get(&t.path).plays;
                 plays(b).cmp(&plays(a)).then_with(|| by_album(a, b))
@@ -380,12 +397,12 @@ impl Library {
             let g = out.last_mut().expect("pushed above");
             g.tracks += 1;
             // Within one value the tracks still come album by album.
-            if last_album != Some(&t.album) {
+            if last_album != Some(t.album()) {
                 g.albums += 1;
-                last_album = Some(&t.album);
+                last_album = Some(t.album());
             }
             if g.year.is_empty() {
-                g.year.clone_from(&t.year);
+                t.year().clone_into(&mut g.year);
             }
         }
         out
@@ -397,15 +414,10 @@ mod tests {
     use super::*;
 
     fn track(path: &str, artist: &str, album: &str, number: u32, title: &str) -> Track {
-        Track {
-            path: path.into(),
-            artist: artist.into(),
-            album: album.into(),
-            number,
-            title: title.into(),
-            added: number as u64,
-            ..Track::default()
-        }
+        let tag = |t: &str| Some(t.to_string()).filter(|t| !t.is_empty());
+        let track = (number > 0).then(|| number.to_string());
+        let meta = TrackMeta { artist: tag(artist), album: tag(album), track, title: tag(title), ..TrackMeta::default() };
+        Track { path: path.into(), added: number as u64, meta, ..Track::default() }
     }
 
     fn sample() -> Library {
@@ -423,47 +435,35 @@ mod tests {
     }
 
     fn titles(lib: &Library, found: &[usize]) -> Vec<String> {
-        found.iter().map(|&i| lib.tracks[i].title.clone()).collect()
-    }
-
-    #[test]
-    fn a_library_saved_before_code_pages_and_id3v1_rereads_non_ascii_and_untitled_tracks_once() {
-        let mut lib = sample();
-        for t in &mut lib.tracks {
-            t.stamp = Stamp { size: 7, modified: 9 };
-        }
-        lib.tracks[0].artist = "¼\u{ad}ÅÂÁö".into();
-        lib.tracks[1].title.clear();
-        let old = lib.to_text().lines().filter(|l| !l.starts_with("R\t")).map(|l| format!("{l}\n")).collect::<String>();
-
-        let read = Library::parse(&old);
-        assert_eq!(read.tracks[0].stamp, Stamp::default(), "the next scan reads the file again");
-        assert_eq!(read.tracks[1].stamp, Stamp::default(), "an ID3v1 tag may name it now");
-        assert!(read.tracks[2..].iter().all(|t| t.stamp == Stamp { size: 7, modified: 9 }), "ASCII tags read the same as before");
-        assert_eq!(Library::parse(&read.to_text()), read, "once saved, it is not read again");
+        found.iter().map(|&i| lib.tracks[i].title().to_string()).collect()
     }
 
     #[test]
     fn a_saved_library_reads_back_the_same() {
         let mut lib = sample();
-        lib.tracks[0].title = "Tab\there\nand a line".into();
-        lib.tracks[0].length_ms = Some(123_456);
+        lib.tracks[0].meta.title = Some("Tab\there\nand a line".into());
+        lib.tracks[0].meta.length_ms = Some(123_456);
         lib.tracks[0].stamp = Stamp { size: 7, modified: 9 };
-        lib.tracks[0].genre = "Rock".into();
-        lib.tracks[0].year = "1996".into();
-        lib.tracks[0].comment = "Live\tat home".into();
-        lib.tracks[0].bitrate_kbps = 320;
+        lib.tracks[0].meta.genre = Some("Rock".into());
+        lib.tracks[0].meta.year = Some("1996".into());
+        lib.tracks[0].meta.comment = Some("Live\tat home".into());
+        lib.tracks[0].meta.bitrate_kbps = Some(320);
+        lib.tracks[0].meta.extra.insert("cover_url".into(), "https://example.com/c.jpg".into());
         assert_eq!(Library::parse(&lib.to_text()), lib);
-        assert_eq!(Library::parse("nonsense\nT\t1\t2\nD\t\n"), Library::default(), "broken lines are skipped");
     }
 
     #[test]
-    fn a_track_saved_before_comments_reads_and_is_read_again_at_the_next_scan() {
-        let lib = Library::parse("T\t7\t9\t5\t3\t1000\t/m/a.mp3\tA\tB\tC\tD\t1999\n");
-        let t = &lib.tracks[0];
-        assert_eq!((t.title.as_str(), t.year.as_str(), t.number, t.added), ("A", "1999", 3, 5));
-        assert_eq!((t.comment.as_str(), t.bitrate_kbps), ("", 0));
-        assert_eq!(t.stamp, Stamp::default(), "no file has this stamp, so a scan reads the tags again");
+    fn the_file_is_json_lines_with_standard_names_and_only_the_values_there_are() {
+        let text = sample().to_text();
+        let mut lines = text.lines();
+        assert_eq!(lines.next(), Some(r#"{"popamp_library":1,"tag_reading":1,"folders":["/music"]}"#));
+        assert_eq!(
+            lines.next(),
+            Some(r#"{"path":"/music/b/2.mp3","added":2,"title":"Two","artist":"Beta","album":"Second","tracknumber":"2"}"#)
+        );
+        let broken = format!("{}\nnonsense\n{{\"title\":\"no path\"}}\n", text.lines().take(2).collect::<Vec<_>>().join("\n"));
+        assert_eq!(Library::parse(&broken).tracks.len(), 1, "broken lines are skipped");
+        assert_eq!(Library::parse("nonsense\n"), Library::default(), "a text that is no library is an empty one");
     }
 
     #[test]
@@ -476,8 +476,10 @@ mod tests {
             ..TrackMeta::default()
         };
         let t = Track::new("/music/Keep Them Warm.flac".into(), Stamp::default(), 5, &meta);
-        assert_eq!((t.title.as_str(), t.artist.as_str(), t.number, t.added), ("Keep Them Warm", "Kangaroo Moon", 3, 5));
-        assert_eq!((t.comment.as_str(), t.bitrate_kbps), ("demo", 256));
+        let unknown = Track::new("/v.mkv".into(), Stamp::default(), 5, &TrackMeta { bitrate_kbps: Some(0), ..TrackMeta::default() });
+        assert_eq!(unknown.meta.bitrate_kbps, None, "a zero bit rate is no bit rate");
+        assert_eq!((t.title(), t.artist(), t.number(), t.added), ("Keep Them Warm", "Kangaroo Moon", 3, 5));
+        assert_eq!((t.comment(), t.bitrate_kbps()), ("demo", 256));
     }
 
     #[test]
@@ -503,7 +505,7 @@ mod tests {
     #[test]
     fn groups_count_their_tracks_and_filter_them() {
         let mut lib = sample();
-        lib.tracks[0].year = "1999".into();
+        lib.tracks[0].meta.year = Some("1999".into());
         let artists = lib.groups(Group::Artist, &Filter::default());
         let rows: Vec<(&str, usize, usize)> = artists.iter().map(|g| (g.name.as_str(), g.albums, g.tracks)).collect();
         assert_eq!(rows, [("", 1, 1), ("Alpha", 1, 2), ("Beta", 1, 2)]);
@@ -525,7 +527,7 @@ mod tests {
         let all = lib.groups(Group::Artist, &Filter::default());
         let expected: Vec<(&str, usize)> = all.iter().map(|g| (g.name.as_str(), g.tracks)).collect();
         assert_ne!(rows, expected, "fewer than the whole library");
-        let named = |i: usize| lib.tracks[i].artist.clone();
+        let named = |i: usize| lib.tracks[i].artist().to_string();
         let mut names: Vec<String> = some.iter().map(|&i| named(i)).collect();
         names.sort();
         names.dedup();
@@ -537,7 +539,7 @@ mod tests {
     #[test]
     fn tracks_sort_by_year_and_genre_too() {
         let mut lib = sample();
-        (lib.tracks[3].year, lib.tracks[1].genre) = ("1980".into(), "Ambient".into());
+        (lib.tracks[3].meta.year, lib.tracks[1].meta.genre) = (Some("1980".into()), Some("Ambient".into()));
         assert_eq!(titles(&lib, &lib.find(&Filter::default(), Sort::Year, true))[0], "One");
         assert_eq!(titles(&lib, &lib.find(&Filter::default(), Sort::Genre, true))[0], "Ten");
     }
@@ -545,7 +547,7 @@ mod tests {
     #[test]
     fn tracks_sort_by_number_file_comment_and_bitrate() {
         let mut lib = sample();
-        (lib.tracks[4].comment, lib.tracks[2].bitrate_kbps) = ("zz".into(), 320);
+        (lib.tracks[4].meta.comment, lib.tracks[2].meta.bitrate_kbps) = (Some("zz".into()), Some(320));
         let first = |sort| titles(&lib, &lib.find(&Filter::default(), sort, false))[0].clone();
         assert_eq!(first(Sort::Number), "Loose", "no number comes first");
         assert_eq!(titles(&lib, &lib.find(&Filter::default(), Sort::Number, true))[0], "Ten");
@@ -571,10 +573,10 @@ mod tests {
 
     #[test]
     fn a_renamed_or_moved_track_is_found_again() {
-        let file = |path: &str, size, length, artist: &str, title: &str| Track {
-            stamp: Stamp { size, modified: 1 },
-            length_ms: Some(length),
-            ..track(path, artist, "", 0, title)
+        let file = |path: &str, size, length, artist: &str, title: &str| {
+            let mut t = Track { stamp: Stamp { size, modified: 1 }, ..track(path, artist, "", 0, title) };
+            t.meta.length_ms = Some(length);
+            t
         };
         let gone = [
             file("/in/a.mp3", 100, 5000, "A", "One"),

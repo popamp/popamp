@@ -64,6 +64,18 @@ pub fn is_url(s: &str) -> bool {
     lower.starts_with("http://") || lower.starts_with("https://")
 }
 
+/// Whether `location` is a file on this computer, not a stream or a
+/// plug-in's track: nothing like `https:` or `radio:` in front of it. A
+/// drive letter (`C:`) is no such name.
+pub fn is_file(location: &str) -> bool {
+    let named = |name: &str| {
+        name.len() > 1
+            && name.starts_with(|c: char| c.is_ascii_alphabetic())
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+    };
+    !location.split_once(':').is_some_and(|(name, _)| named(name))
+}
+
 fn default_display(location: &str) -> String {
     if is_url(location) {
         return location.to_string();

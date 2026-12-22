@@ -503,7 +503,7 @@ impl Paths {
         self.config_dir.join("replaygain.txt")
     }
     pub fn library_file(&self) -> PathBuf {
-        self.config_dir.join("library.txt")
+        self.config_dir.join("library.jsonl")
     }
     pub fn eq_library(&self) -> PathBuf {
         self.config_dir.join("popamp.q1")

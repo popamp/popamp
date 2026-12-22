@@ -85,6 +85,7 @@ impl PlainList {
 mod tests {
     use super::*;
     use crate::library::Track;
+    use crate::meta::TrackMeta;
 
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("popamp-plain-{}-{name}", std::process::id()));
@@ -117,7 +118,11 @@ mod tests {
 
     #[test]
     fn a_list_shows_its_tracks_the_library_has_in_its_order() {
-        let track = |path: &str, title: &str| Track { path: path.into(), title: title.into(), ..Track::default() };
+        let track = |path: &str, title: &str| Track {
+            path: path.into(),
+            meta: TrackMeta { title: Some(title.into()), ..TrackMeta::default() },
+            ..Track::default()
+        };
         let lib = Library { tracks: vec![track("/m/1.mp3", "One"), track("/m/2.mp3", "Two")], ..Library::default() };
         let mut list = PlainList::default();
         list.add(["/m/2.mp3".to_string(), "/gone.mp3".into(), "/m/1.mp3".into()]);

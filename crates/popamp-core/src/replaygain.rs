@@ -39,11 +39,14 @@ impl Gains {
     }
 }
 
-/// What a file looked like when it was measured.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// What a file looked like when it was measured; zeros for no file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Stamp {
+    #[serde(skip_serializing_if = "crate::text::is_zero")]
     pub size: u64,
     /// Seconds since the Unix epoch.
+    #[serde(skip_serializing_if = "crate::text::is_zero")]
     pub modified: u64,
 }
 
