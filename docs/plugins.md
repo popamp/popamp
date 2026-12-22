@@ -357,7 +357,8 @@ named by `more`. The library shows a catalog's tracks like its own:
 they go into playlists, take ratings and count plays. A catalog's
 locations start with its id and a colon (`radio:jazz/96064`); the
 player gives them to it to `open`. A catalog needs no `[source]`
-table; it reaches its server through a `server` setting or `net`.
+table, or one with `slow = true` alone, to say "connecting" while a
+track opens; it reaches its server through a `server` setting or `net`.
 
 A track's `cover_url` is its cover, a picture (PNG, JPEG...) at an
 `http(s)://` address. The player fetches it as the catalog's own
