@@ -66,7 +66,7 @@ fn track(fields: &[&str]) -> Option<Track> {
         bitrate_kbps: (bitrate > 0).then_some(bitrate),
         ..TrackMeta::default()
     };
-    Some(Track { path: Some(unescape(path)).filter(|p| !p.is_empty())?, stamp, added: added.parse().ok()?, meta })
+    Some(Track { path: Some(unescape(path)).filter(|p| !p.is_empty())?, stamp, added: added.parse().ok()?, name: None, meta })
 }
 
 #[cfg(test)]

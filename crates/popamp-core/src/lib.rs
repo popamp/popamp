@@ -3,6 +3,7 @@
 pub mod atf;
 pub mod command;
 pub mod config;
+pub mod catalog;
 pub mod cue;
 pub mod eqf;
 pub mod files;
