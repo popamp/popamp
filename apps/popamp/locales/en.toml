@@ -645,6 +645,7 @@ ratedNDownloads = ["{rated}, {n} download", "{rated}, {n} downloads"]
 
 [plugins]
 cannotRemove = "CANNOT REMOVE PLUG-IN: {e}"
+noKeyring = "PASSWORD NOT KEPT, NO KEYRING: {e}"
 stopped = "PLUG-IN {name} STOPPED: {why}"
 intro = "Plug-ins add sources, file types, sound effects and visualizations to Popamp. They are off until you turn them on."
 howToTurnOn = "To turn one on, pick it in the list on the left, read what it does and what it may do, and tick Enabled. Its settings are under it."

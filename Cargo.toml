@@ -48,6 +48,8 @@ parking_lot = "0.12"
 fastrand = "2"
 ureq = "2"
 url = "2"
+# Plug-in passwords in the system's keyring; each system's store is the app's.
+keyring-core = "1"
 serde_json = "1"
 sha2 = "0.10"
 lofty = "0.25"

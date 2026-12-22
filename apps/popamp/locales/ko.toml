@@ -1221,6 +1221,8 @@ ratedNDownloads = ["{rated}, 다운로드 {n}회"]
 [plugins]
 # CANNOT REMOVE PLUG-IN: {e}
 cannotRemove = "플러그인을 삭제할 수 없습니다: {e}"
+# PASSWORD NOT KEPT, NO KEYRING: {e}
+noKeyring = "암호를 저장하지 못했습니다. 키링이 없습니다: {e}"
 # PLUG-IN {name} STOPPED: {why}
 stopped = "플러그인 {name} 중지됨: {why}"
 # Plug-ins add sources, file types, sound effects and visualizations to Popamp. They are off until you turn them on.

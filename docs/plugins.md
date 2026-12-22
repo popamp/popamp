@@ -184,6 +184,13 @@ the user points it is the user's choice. A setting's `tab` puts it on a tab of t
 page: every setting has one or none does, tabs come in the order they
 first appear, and `Access` is Popamp's own.
 
+A `password` is shown as dots and kept in the system's keyring, never in
+a file: the Keychain on macOS, the Credential Manager on Windows, the
+Secret Service elsewhere (GNOME Keyring, KWallet, KeePassXC), as service
+`Popamp`, `<plug-in id>/<key>`. Without a keyring Popamp says so and does
+not keep the password. Passwords of Popamp 1.4 and 1.5, kept in the
+plug-in's `secrets.ini`, move into the keyring once it takes them.
+
 The core checks the manifest strictly, like `skin.toml`: an unknown key
 or a missing file keeps the plug-in off, and the error is shown.
 Settings are stored in a folder per plug-in, `plugin-settings/<id>/` in

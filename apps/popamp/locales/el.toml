@@ -1221,6 +1221,8 @@ ratedNDownloads = ["{rated}, {n} λήψη", "{rated}, {n} λήψεις"]
 [plugins]
 # CANNOT REMOVE PLUG-IN: {e}
 cannotRemove = "ΔΕΝ ΕΙΝΑΙ ΔΥΝΑΤΗ Η ΑΦΑΙΡΕΣΗ ΤΟΥ ΠΡΟΣΘΕΤΟΥ: {e}"
+# PASSWORD NOT KEPT, NO KEYRING: {e}
+noKeyring = "Ο ΚΩΔΙΚΟΣ ΔΕΝ ΑΠΟΘΗΚΕΥΤΗΚΕ, ΔΕΝ ΥΠΑΡΧΕΙ ΜΠΡΕΛΟΚ ΚΛΕΙΔΙΩΝ: {e}"
 # PLUG-IN {name} STOPPED: {why}
 stopped = "ΤΟ ΠΡΟΣΘΕΤΟ {name} ΣΤΑΜΑΤΗΣΕ: {why}"
 # Plug-ins add sources, file types, sound effects and visualizations to Popamp. They are off until you turn them on.

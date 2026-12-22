@@ -240,14 +240,18 @@ pub fn load_all(roots: &[PathBuf], config: &PluginConfig, cx: &Context, own: &[P
         .collect()
 }
 
-/// The user's values for the settings of `m` (missing ones are left out),
-/// passwords from their own file.
+/// The user's value for setting `s` of plug-in `id`, a password from the
+/// keyring.
+pub fn stored(id: &str, s: &Setting, config: &PluginConfig) -> Option<String> {
+    match s.kind {
+        SettingKind::Password => config.secret(id, &s.key),
+        _ => config.value(id, &s.key).map(str::to_string),
+    }
+}
+
+/// The user's values for the settings of `m` (missing ones are left out).
 pub fn values(m: &Manifest, config: &PluginConfig) -> HashMap<String, String> {
-    let value = |s: &Setting| match s.kind {
-        SettingKind::Password => config.secret(&m.id, &s.key),
-        _ => config.value(&m.id, &s.key),
-    };
-    m.settings.iter().filter_map(|s| value(s).map(|v| (s.key.clone(), v.to_string()))).collect()
+    m.settings.iter().filter_map(|s| stored(&m.id, s, config).map(|v| (s.key.clone(), v))).collect()
 }
 
 /// The plug-ins of one kind that are on, in folder order.
@@ -374,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn a_password_reaches_the_plugin_from_its_own_file() {
+    fn a_password_reaches_the_plugin_from_the_keyring() {
         let m = crate::manifest::Manifest::parse(
             "id = \"radio\"\nname = \"R\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"broadcast\"\n\
              [[setting]]\nkey = \"password\"\nlabel = \"P\"\ntype = \"password\"\n\
@@ -383,7 +387,8 @@ mod tests {
         .unwrap();
         let root = std::env::temp_dir().join(format!("popamp-installed-secret-{}", std::process::id()));
         let mut c = popamp_core::config::Config::load(root.join("popamp.ini"));
-        c.set_plugin_secret("radio", "password", "hackme");
+        c.use_keyring(popamp_core::keyring::Keyring::in_memory());
+        c.set_plugin_secret("radio", "password", "hackme").unwrap();
         c.set_plugin_value("radio", "server", "a.example:8000");
         c.set_plugin_value("radio", "password", "not this one");
         let v = values(&m, &c.plugins());

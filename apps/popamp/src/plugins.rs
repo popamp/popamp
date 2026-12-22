@@ -482,7 +482,14 @@ impl PluginRow {
         for f in &self.fields {
             let (key, value) = (&f.setting.key, f.value(form));
             match f.setting.kind {
-                SettingKind::Password => model.config.set_plugin_secret(&self.id, key, &value),
+                // Untouched, the keyring is not asked again.
+                SettingKind::Password if value == f.before => {}
+                SettingKind::Password => {
+                    if let Err(e) = model.config.set_plugin_secret(&self.id, key, &value) {
+                        log::warn!("plug-in {}: password {key} not kept: {e}", self.id);
+                        model.flash(tr!("plugins.noKeyring", e));
+                    }
+                }
                 _ => model.config.set_plugin_value(&self.id, key, &value),
             }
         }
@@ -886,11 +893,7 @@ fn settings_fields(
 ) -> Vec<Field> {
     let mut fields = Vec::new();
     for &s in settings {
-        let stored = match s.kind {
-            SettingKind::Password => config.secret(&m.id, &s.key),
-            _ => config.value(&m.id, &s.key),
-        };
-        let before = stored.unwrap_or(&s.default).to_string();
+        let before = installed::stored(&m.id, s, config).unwrap_or_else(|| s.default.clone());
         let control = setting_control(form, (page, col), *y, tunables, n, s, &before);
         tunables.push(control);
         fields.push(Field { setting: s.clone(), control, before });
@@ -1323,8 +1326,9 @@ mod tests {
     }
 
     #[test]
-    fn each_type_of_setting_has_its_own_control_and_a_password_its_own_file() {
+    fn each_type_of_setting_has_its_own_control_and_a_password_the_keyring() {
         let mut m = with_plugins(&[("t", TYPED)], &[("t", "exec=;net=")]);
+        m.config.use_keyring(popamp_core::keyring::Keyring::in_memory());
         let mut p = Panel::open(PanelKind::Plugins, &m);
         let [password, bitrate] = inputs(&p)[..] else { panic!("two fields: {:?}", labels(&p)) };
         assert!(p.form().masked(password) && !p.form().masked(bitrate));
@@ -1337,7 +1341,7 @@ mod tests {
         click_on(&mut p, &mut m, "[ ] Listed");
         assert!(!press(&mut p, &mut m, Key::Enter));
         let c = m.config.plugins();
-        assert_eq!((c.secret("t", "password"), c.value("t", "password")), (Some("hackme"), None));
+        assert_eq!((c.secret("t", "password").as_deref(), c.value("t", "password")), (Some("hackme"), None));
         assert_eq!(c.value("t", "bitrate"), Some("320"), "1280 is above its max");
         assert_eq!((c.value("t", "format"), c.value("t", "public")), (Some("opus"), Some("true")));
         let again = Panel::open(PanelKind::Plugins, &m);

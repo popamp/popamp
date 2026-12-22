@@ -29,6 +29,8 @@ mod history;
 mod hold;
 mod hotkeys;
 mod ipc;
+#[cfg_attr(not(feature = "plugins"), path = "keyring_off.rs")]
+mod keyring;
 mod keys;
 mod library;
 #[cfg(any(target_os = "macos", test))]
@@ -136,7 +138,8 @@ fn main() {
     }
     let paths = Paths::resolve(opts.ini_dir.clone());
     let ini = opts.config_file.clone().unwrap_or_else(|| paths.ini_file());
-    let config = Config::load(ini);
+    let mut config = Config::load(ini);
+    config.use_keyring(keyring::system());
     if opts.del_m3u {
         let _ = std::fs::remove_file(paths.playlist_file());
     }

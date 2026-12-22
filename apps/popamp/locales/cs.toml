@@ -1221,6 +1221,8 @@ ratedNDownloads = ["{rated}, {n} stažení", "{rated}, {n} stažení", "{rated},
 [plugins]
 # CANNOT REMOVE PLUG-IN: {e}
 cannotRemove = "ZÁSUVNÝ MODUL NELZE ODEBRAT: {e}"
+# PASSWORD NOT KEPT, NO KEYRING: {e}
+noKeyring = "HESLO NEULOŽENO, CHYBÍ KLÍČENKA: {e}"
 # PLUG-IN {name} STOPPED: {why}
 stopped = "ZÁSUVNÝ MODUL {name} ZASTAVEN: {why}"
 # Plug-ins add sources, file types, sound effects and visualizations to Popamp. They are off until you turn them on.

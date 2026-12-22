@@ -1221,6 +1221,8 @@ ratedNDownloads = ["{rated}, {n} pobranie", "{rated}, {n} pobrania", "{rated}, {
 [plugins]
 # CANNOT REMOVE PLUG-IN: {e}
 cannotRemove = "NIE MOŻNA USUNĄĆ WTYCZKI: {e}"
+# PASSWORD NOT KEPT, NO KEYRING: {e}
+noKeyring = "HASŁO NIEZAPISANE, BRAK PĘKU KLUCZY: {e}"
 # PLUG-IN {name} STOPPED: {why}
 stopped = "WTYCZKA {name} ZATRZYMANA: {why}"
 # Plug-ins add sources, file types, sound effects and visualizations to Popamp. They are off until you turn them on.

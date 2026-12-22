@@ -1221,6 +1221,8 @@ ratedNDownloads = ["{rated}, {n} Download", "{rated}, {n} Downloads"]
 [plugins]
 # CANNOT REMOVE PLUG-IN: {e}
 cannotRemove = "PLUG-IN LÄSST SICH NICHT ENTFERNEN: {e}"
+# PASSWORD NOT KEPT, NO KEYRING: {e}
+noKeyring = "PASSWORT NICHT GESPEICHERT, KEIN SCHLÜSSELBUND: {e}"
 # PLUG-IN {name} STOPPED: {why}
 stopped = "PLUG-IN {name} ANGEHALTEN: {why}"
 # Plug-ins add sources, file types, sound effects and visualizations to Popamp. They are off until you turn them on.

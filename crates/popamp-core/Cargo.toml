@@ -11,6 +11,7 @@ homepage.workspace = true
 
 [dependencies]
 popamp-plugin-api.workspace = true
+keyring-core.workspace = true
 encoding_rs.workspace = true
 chardetng.workspace = true
 fastrand.workspace = true
