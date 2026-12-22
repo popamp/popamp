@@ -18,6 +18,12 @@ All notable changes to this project are documented here. The format follows
   original date, label, grouping, MusicBrainz track ID, ReplayGain,
   sample rate, channels, bit depth and codec of each track.
 
+### Fixed
+
+- **Ratings and plays of internet streams are kept.** Tidying the
+  statistics after a scan took a stream for a file gone missing and
+  forgot its stars and plays after thirty days.
+
 ## [1.5.1] - 2026-12-22
 
 ### Fixed
