@@ -2401,6 +2401,7 @@ impl App {
     fn tick_library(&mut self, state: PlayState) -> bool {
         let k = WinSlot::Library;
         self.model.library_ask();
+        self.model.want_catalog_covers();
         let scrolled = self.skins[k.index()].tick(&self.model, &mut self.fonts);
         let vis = self.skins[k.index()].shows_vis(&self.model) && (state == PlayState::Playing || !self.model.vis.at_rest());
         // A catalog's spinner turns while it is asked.

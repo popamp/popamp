@@ -250,7 +250,7 @@ impl Model {
             artist: tags.artist,
             album: tags.album,
             length_ms: e.length_ms,
-            stream: e.is_url() && e.length_ms.is_none(),
+            stream: !e.is_file() && e.length_ms.is_none(),
             stream_title,
             location: Some(e.location.clone()),
         };

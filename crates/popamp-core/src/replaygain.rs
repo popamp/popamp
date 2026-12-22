@@ -78,7 +78,7 @@ impl Scanned {
 
     /// Writes the whole store; a crash midway leaves the old file.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        crate::files::replace(path, &self.to_text())
+        crate::files::replace(path, self.to_text())
     }
 
     fn to_text(&self) -> String {

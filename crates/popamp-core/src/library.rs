@@ -339,7 +339,7 @@ impl Library {
 
     /// Writes the whole library; a crash midway leaves the old file.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        crate::files::replace(path, &self.to_text())
+        crate::files::replace(path, self.to_text())
     }
 
     /// Adds a folder; false when the library has it already, itself or as

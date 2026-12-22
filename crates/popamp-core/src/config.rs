@@ -509,6 +509,10 @@ impl Paths {
     pub fn catalog_file(&self, id: &str) -> PathBuf {
         self.config_dir.join("catalogs").join(format!("{id}.jsonl"))
     }
+    /// The covers catalogs' tracks name, fetched once.
+    pub fn catalog_covers(&self) -> PathBuf {
+        self.config_dir.join("catalogs").join("covers")
+    }
     pub fn eq_library(&self) -> PathBuf {
         self.config_dir.join("popamp.q1")
     }

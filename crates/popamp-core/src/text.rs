@@ -110,10 +110,17 @@ pub fn file_url_to_path(url: &str) -> Option<String> {
 
 /// Encodes a filesystem path as a `file://` URL.
 pub fn path_to_file_url(path: &str) -> String {
-    let mut out = String::from("file://");
-    for b in path.bytes() {
+    format!("file://{}", percent_encode(path, b"/"))
+}
+
+/// `s` with every byte but letters, digits, `-_.~` and those in `keep`
+/// written as `%XX`.
+pub fn percent_encode(s: &str, keep: &[u8]) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b if keep.contains(&b) => out.push(b as char),
             _ => out.push_str(&format!("%{b:02X}")),
         }
     }

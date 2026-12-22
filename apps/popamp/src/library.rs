@@ -43,6 +43,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
+pub(crate) mod catalog_covers;
 mod catalogs;
 #[cfg(feature = "plugins")]
 pub use catalogs::WHOLE;
@@ -799,6 +800,8 @@ pub enum LibEvent {
     Cover(crate::albums::Ask, Option<Bitmap>),
     /// What a catalog gave for a folder.
     Browsed(Browsed),
+    /// The cover of a catalog's track came, or could not.
+    CatalogCover(String, bool),
 }
 
 /// A plain press on a table row: it carries the picked tracks once the
@@ -900,7 +903,8 @@ pub struct LibraryPane {
     /// The time zone the dates show in.
     tz: jiff::tz::TimeZone,
     /// Read when first drawn, kept while the same track is at the cursor.
-    shown_cover: crate::fileinfo::OneCover,
+    pub(crate) shown_cover: crate::fileinfo::OneCover,
+    pub(crate) catalog_covers: catalog_covers::CatalogCovers,
     /// The list whose thumb the mouse holds, and how far below the
     /// thumb's top it does.
     dragging: Option<(List, i32)>,
@@ -962,6 +966,7 @@ impl LibraryPane {
             splitting: None,
             tz: jiff::tz::TimeZone::system(),
             shown_cover: crate::fileinfo::OneCover::default(),
+            catalog_covers: catalog_covers::CatalogCovers::default(),
             dragging: None,
             carry: None,
             scan: None,
@@ -1332,7 +1337,7 @@ impl LibraryPane {
     // --- the cover ------------------------------------------------------------
 
     /// The track at the cursor, when it is picked.
-    fn focused(&self) -> Option<&Track> {
+    pub(crate) fn focused(&self) -> Option<&Track> {
         self.selected.get(self.cursor).filter(|&&on| on).map(|_| &self.lib.tracks[self.shown[self.cursor]])
     }
 
@@ -2548,13 +2553,14 @@ impl Model {
         let ev = match ev {
             LibEvent::Cover(ask, art) => return self.library.covers.put(ask, art),
             LibEvent::Browsed(b) => return self.on_browsed(b),
+            LibEvent::CatalogCover(location, here) => return self.catalog_cover_came(location, here),
             ev => ev,
         };
         let pane = &mut self.library;
         let id = match &ev {
             LibEvent::Progress(id, _) | LibEvent::Folder(id, ..) | LibEvent::Done(id) => *id,
             LibEvent::Covers(done, failed) => return self.covers_written(done, *failed),
-            LibEvent::Cover(..) | LibEvent::Browsed(_) => unreachable!("handled above"),
+            LibEvent::Cover(..) | LibEvent::Browsed(_) | LibEvent::CatalogCover(..) => unreachable!("handled above"),
         };
         if pane.scan.as_ref().is_none_or(|s| s.id != id) {
             return;
@@ -2575,7 +2581,7 @@ impl Model {
                 self.save_library();
                 self.follow_moves(&before);
             }
-            LibEvent::Covers(..) | LibEvent::Cover(..) | LibEvent::Browsed(_) => {}
+            LibEvent::Covers(..) | LibEvent::Cover(..) | LibEvent::Browsed(_) | LibEvent::CatalogCover(..) => {}
         }
     }
 

@@ -348,6 +348,12 @@ impl Model {
         lib.stats = Stats::load(&paths.stats_file());
         let mut library = crate::library::LibraryPane::new(lib);
         library.covers = crate::albums::Covers::new(crate::albums::spawn_reader(events.clone()));
+        #[cfg(not(test))] // tests keep them in a folder of their own
+        crate::library::catalog_covers::keep_in(paths.catalog_covers());
+        library.catalog_covers = crate::library::catalog_covers::CatalogCovers::new(crate::library::catalog_covers::spawn_fetcher(
+            events.clone(),
+            sources.clone(),
+        ));
         library.smart = popamp_core::smart::load(&paths.smart_file());
         library.plain = popamp_core::plain::load(&paths.playlists_dir());
         library.columns = crate::library::Columns::parse(&config.settings.ml_columns);
@@ -493,7 +499,7 @@ impl Model {
         if locations.is_empty() {
             return;
         }
-        if let Some(first) = locations.iter().find(|l| !is_url(l)) {
+        if let Some(first) = locations.iter().find(|l| popamp_core::playlist::is_file(l)) {
             // The folder that holds it: a file's neighbours, or the folder
             // beside the one picked, are a click away next time.
             self.last_dir = Path::new(first).parent().map(Path::to_path_buf);
@@ -515,7 +521,7 @@ impl Model {
         let items = expand(&self.sources, locations, &self.source_context());
         self.on_expanded(items, mode);
         let local: Vec<(u64, String)> =
-            self.playlist.entries().iter().filter(|e| !e.is_url()).map(|e| (e.id, e.location.clone())).collect();
+            self.playlist.entries().iter().filter(|e| e.is_file()).map(|e| (e.id, e.location.clone())).collect();
         for (id, path) in local {
             if let Some(res) = self.sources.of_now(&path).describe(&path) {
                 self.on_meta(id, res);
@@ -1793,7 +1799,7 @@ impl Model {
                     .selected_indices()
                     .iter()
                     .filter_map(|&i| self.playlist.entry(i))
-                    .filter(|e| !e.is_url())
+                    .filter(|e| e.is_file())
                     .map(|e| e.location.clone())
                     .collect();
                 if !paths.is_empty() {
@@ -2283,7 +2289,7 @@ impl Model {
     /// streams have none.
     pub fn explore_folders(&self) -> Vec<String> {
         let mut folders: Vec<String> = Vec::new();
-        let picked = self.playlist.entries().iter().filter(|e| e.selected && !e.is_url());
+        let picked = self.playlist.entries().iter().filter(|e| e.selected && e.is_file());
         for folder in picked.filter_map(|e| std::path::Path::new(&e.location).parent()) {
             let folder = folder.to_string_lossy().into_owned();
             if !folder.is_empty() && !folders.contains(&folder) {
@@ -2442,6 +2448,7 @@ impl Model {
                 album: meta.and_then(|m| m.album.clone()),
                 url: e.location.clone(),
                 length_ms: e.length_ms,
+                cover: self.library.catalog_covers.here(&e.location),
             }
         });
         crate::media::Snapshot {

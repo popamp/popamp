@@ -102,6 +102,12 @@ pub trait Source: Send + Sync {
     fn browse(&self, _ask: &Browse) -> Result<Contents, String> {
         Err("not a catalog".into())
     }
+    /// The bytes of the picture at `url` that a track of this catalog
+    /// names as its cover, fetched as this source may reach; called on a
+    /// worker thread.
+    fn picture(&self, _url: &str) -> Result<Vec<u8>, String> {
+        Err("not a catalog".into())
+    }
 }
 
 /// The sources in the order they are asked: plug-ins, then HTTP, CUE

@@ -43,6 +43,11 @@ impl Entry {
         is_url(&self.location)
     }
 
+    /// Whether it is a file on this computer (see [`is_file`]).
+    pub fn is_file(&self) -> bool {
+        is_file(&self.location)
+    }
+
     pub fn refresh_display(&mut self, fmt: &Format) {
         self.display = match (&self.meta, &self.file_title) {
             (Some(meta), _) => {
@@ -77,7 +82,7 @@ pub fn is_file(location: &str) -> bool {
 }
 
 fn default_display(location: &str) -> String {
-    if is_url(location) {
+    if !is_file(location) {
         return location.to_string();
     }
     let file = location.rsplit('/').next().unwrap_or(location);
@@ -213,7 +218,7 @@ impl Playlist {
         self.retain_by(|e| e.selected);
     }
     pub fn remove_missing(&mut self) {
-        self.retain_by(|e| e.is_url() || std::path::Path::new(&e.location).exists());
+        self.retain_by(|e| !e.is_file() || std::path::Path::new(&e.location).exists());
     }
     pub fn remove_at(&mut self, idx: usize) {
         if idx < self.entries.len() {
@@ -408,6 +413,16 @@ impl Playlist {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removing_missing_files_keeps_streams_and_catalogs_tracks() {
+        let mut pl = Playlist::new();
+        pl.extend(["/nowhere/a.mp3", "https://radio.example/s", "radio:jazz/96064"].map(Entry::new));
+        pl.remove_missing();
+        let left: Vec<&str> = pl.entries().iter().map(|e| e.location.as_str()).collect();
+        assert_eq!(left, ["https://radio.example/s", "radio:jazz/96064"]);
+        assert_eq!(pl.entries()[1].display, "radio:jazz/96064", "shown as it is, not as a file's name");
+    }
 
     fn list(n: usize) -> Playlist {
         let mut pl = Playlist::new();

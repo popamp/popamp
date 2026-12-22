@@ -251,6 +251,9 @@ impl Model {
             }
         };
         let tracks = c.tree.take(&b.node, contents, b.part);
+        for location in super::catalog_covers::renamed(&self.library.lib.tracks, &tracks) {
+            self.library.catalog_covers.forget(&location);
+        }
         let now = popamp_core::history::now();
         self.library.lib.take_catalog(&b.id, tracks, now);
         if b.last {

@@ -1,7 +1,7 @@
 //! Playlist files: M3U / M3U8, PLS and XSPF.
 
 use crate::meta::TrackMeta;
-use crate::playlist::{is_url, Entry};
+use crate::playlist::{is_file, Entry};
 use crate::text::{decode_lossy, file_url_to_path, path_to_file_url, xml_escape, xml_unescape};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -50,11 +50,11 @@ impl From<Item> for Entry {
 /// Resolves a playlist reference relative to the playlist's directory.
 fn resolve(base: Option<&Path>, raw: &str) -> String {
     let raw = raw.trim();
-    if is_url(raw) {
-        return raw.to_string();
-    }
     if let Some(path) = file_url_to_path(raw) {
         return path;
+    }
+    if !is_file(raw) {
+        return raw.to_string();
     }
     let path = native(raw);
     let p = Path::new(&path);
@@ -207,7 +207,7 @@ fn parse_xspf(text: &str, base: Option<&Path>) -> Vec<Item> {
 }
 
 fn relative_or_absolute(location: &str, base: Option<&Path>) -> String {
-    if is_url(location) {
+    if !is_file(location) {
         return location.to_string();
     }
     if let Some(base) = base {
@@ -250,7 +250,7 @@ pub fn write(items: &[Item], format: PlaylistFormat, base: Option<&Path>) -> Str
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<playlist version=\"1\" xmlns=\"http://xspf.org/ns/0/\">\n  <trackList>\n",
             );
             for it in items {
-                let loc = if is_url(&it.location) { it.location.clone() } else { path_to_file_url(&it.location) };
+                let loc = if is_file(&it.location) { path_to_file_url(&it.location) } else { it.location.clone() };
                 out.push_str("    <track>\n");
                 out.push_str(&format!("      <location>{}</location>\n", xml_escape(&loc)));
                 if let Some(t) = &it.meta.title {
@@ -347,6 +347,16 @@ mod tests {
             assert_eq!(back[0].meta.length_ms, Some(125_000), "{fmt:?}");
             assert_eq!(back[1].location, "http://radio.example/stream", "{fmt:?}");
             assert_eq!(sniff(&text), Some(fmt).map(|f| if f == PlaylistFormat::M3u { PlaylistFormat::M3u8 } else { f }));
+        }
+    }
+
+    #[test]
+    fn a_catalogs_track_is_kept_as_its_location_in_every_format() {
+        let base = Path::new("/home/u/lists");
+        let items = vec![Item { location: "radio:jazz/96064".into(), meta: TrackMeta::default() }];
+        for fmt in [PlaylistFormat::M3u8, PlaylistFormat::Pls, PlaylistFormat::Xspf] {
+            let back = parse(&write(&items, fmt, Some(base)), fmt, Some(base));
+            assert_eq!(back.iter().map(|i| i.location.as_str()).collect::<Vec<_>>(), ["radio:jazz/96064"], "{fmt:?}");
         }
     }
 

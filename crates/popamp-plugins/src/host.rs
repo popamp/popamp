@@ -68,6 +68,8 @@ pub struct Plugin {
     compiled: Arc<CompiledPlugin>,
     pool: Pool,
     programs: Arc<Programs>,
+    /// What it may reach; the player fetches its tracks' covers through it.
+    network: Arc<Network>,
     failures: AtomicU32,
     off: AtomicBool,
     /// The failure that stopped it.
@@ -184,7 +186,7 @@ impl Plugin {
         let words = panel.as_ref().map(|p| p.words.clone());
         let settings = settings_of(&manifest, values);
         let programs = Arc::new(Programs::new(&manifest, &settings, &cx.proxy, access.journal.clone()));
-        let network = Network::new(&access.hosts, &cx.proxy, access.journal.clone());
+        let network = Arc::new(Network::new(&access.hosts, &cx.proxy, access.journal.clone()));
         let streams = Arc::new(Streams::new(&access.streams, &cx.proxy, access.journal.clone()));
         let kept = Kept::new(&manifest.permissions.beside, access.journal.clone());
         let folders = Arc::new(Folders::new(&access.folders, access.closed, access.journal));
@@ -199,7 +201,10 @@ impl Plugin {
             .with_functions([
                 exec_function(programs.clone()),
                 now_function(),
-                function(host::HTTP, move |req: HttpRequest, left| network.fetch(req, left)),
+                function(host::HTTP, {
+                    let network = network.clone();
+                    move |req: HttpRequest, left| network.fetch(req, left)
+                }),
                 function(host::LIST, {
                     let folders = folders.clone();
                     move |path: String, _| folders.list(&path)
@@ -247,6 +252,7 @@ impl Plugin {
             compiled,
             pool,
             programs,
+            network,
             failures: AtomicU32::new(0),
             off: AtomicBool::new(false),
             why: Mutex::new(None),
@@ -526,6 +532,13 @@ impl Source for Plugin {
     fn browse(&self, ask: &Browse) -> Result<Contents, String> {
         match self.catalog() {
             Some(_) => self.call(calls::BROWSE, ask),
+            None => Err(format!("plug-in {} is no catalog", self.manifest.id)),
+        }
+    }
+
+    fn picture(&self, url: &str) -> Result<Vec<u8>, String> {
+        match self.catalog() {
+            Some(_) => self.network.picture(url, CALL_TIME),
             None => Err(format!("plug-in {} is no catalog", self.manifest.id)),
         }
     }

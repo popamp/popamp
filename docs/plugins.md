@@ -352,6 +352,13 @@ locations start with its id and a colon (`radio:jazz/96064`); the
 player gives them to it to `open`. A catalog needs no `[source]`
 table; it reaches its server through a `server` setting or `net`.
 
+A track's `cover_url` is its cover, a picture (PNG, JPEG...) at an
+`http(s)://` address. The player fetches it as the catalog's own
+requests go, from the addresses the catalog may reach; it follows a
+redirect only to such an address. It does so once, when the track plays
+or is picked in the library, keeps it beside the catalog's tree and
+fetches it again only when the catalog names another address.
+
 ## How a dsp plug-in changes the sound
 
 | Call | Input | Output |

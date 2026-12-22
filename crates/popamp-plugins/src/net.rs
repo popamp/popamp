@@ -3,7 +3,8 @@
 //! that is not the usual one, and this machine or the user's network, must
 //! be written out in the manifest and are off until the user ticks them.
 //! Redirects are not followed: an address a server names is not one the
-//! user was shown.
+//! user was shown. The player follows them for a picture a catalog names
+//! ([`Network::picture`]), each address checked as a plug-in's would be.
 
 use crate::journal::Journal;
 use crate::manifest::{check_host_pattern, host_matches};
@@ -16,6 +17,8 @@ use std::time::Duration;
 
 /// A longer answer is an error: it has to fit in the plug-in's memory.
 const MAX_BODY: u64 = 8 << 20;
+/// Redirects followed for a picture.
+const REDIRECTS: usize = 5;
 const METHODS: [&str; 6] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
 
 /// An address of a manifest's `net`: `host`, `*.domain` or either with `:port`.
@@ -117,8 +120,16 @@ fn authority(rest: &str, usual: u16) -> Result<(String, u16), String> {
     }
 }
 
+/// An answer as it came, before it is text for a plug-in.
+#[derive(Debug)]
+struct Reply {
+    status: u16,
+    headers: BTreeMap<String, String>,
+    body: Vec<u8>,
+}
+
 /// Sends one request to a local address or a public one.
-type Send = Box<dyn Fn(&HttpRequest, Duration, bool) -> Result<HttpResponse, String> + std::marker::Send + Sync>;
+type Send = Box<dyn Fn(&HttpRequest, Duration, bool) -> Result<Reply, String> + std::marker::Send + Sync>;
 
 pub struct Network {
     entries: Vec<NetEntry>,
@@ -141,8 +152,28 @@ impl Network {
 
     /// Answers a plug-in's request; what went wrong is in the answer.
     pub fn fetch(&self, req: HttpRequest, time: Duration) -> HttpResponse {
-        let answered = self.allow(&req).and_then(|local| (self.send)(&req, time, local));
-        answered.unwrap_or_else(|error| HttpResponse { error: Some(error), ..Default::default() })
+        match self.allow(&req).and_then(|local| (self.send)(&req, time, local)) {
+            Ok(r) => {
+                HttpResponse { error: None, status: r.status, headers: r.headers, body: String::from_utf8_lossy(&r.body).into_owned() }
+            }
+            Err(error) => HttpResponse { error: Some(error), ..Default::default() },
+        }
+    }
+
+    /// The bytes of the picture at `url`, for the player: redirects are
+    /// followed while each address is one the plug-in may reach.
+    pub fn picture(&self, url: &str, time: Duration) -> Result<Vec<u8>, String> {
+        let mut url = url.to_string();
+        for _ in 0..=REDIRECTS {
+            let req = HttpRequest { method: "GET".into(), url: url.clone(), headers: BTreeMap::new(), body: None };
+            let reply = self.allow(&req).and_then(|local| (self.send)(&req, time, local))?;
+            match reply.status {
+                200..=299 => return Ok(reply.body),
+                300..=399 => url = redirected(&url, reply.headers.get("location"))?,
+                status => return Err(format!("{url}: HTTP {status}")),
+            }
+        }
+        Err(format!("{url}: more than {REDIRECTS} redirects"))
     }
 
     /// Whether the address is a local one, if it is allowed at all.
@@ -155,6 +186,13 @@ impl Network {
         }
         checked
     }
+}
+
+/// Where a redirect from `url` to `location` goes.
+fn redirected(url: &str, location: Option<&String>) -> Result<String, String> {
+    let location = location.ok_or_else(|| format!("{url}: a redirect without a location"))?;
+    let base = url::Url::parse(url).map_err(|e| format!("{url}: {e}"))?;
+    base.join(location).map(String::from).map_err(|e| format!("{location}: {e}"))
 }
 
 fn entries(addresses: &[String]) -> Vec<NetEntry> {
@@ -244,7 +282,7 @@ fn agent(proxy: &str, time: Duration, local: bool) -> Result<ureq::Agent, String
     .build())
 }
 
-fn send(req: &HttpRequest, proxy: &str, time: Duration, local: bool) -> Result<HttpResponse, String> {
+fn send(req: &HttpRequest, proxy: &str, time: Duration, local: bool) -> Result<Reply, String> {
     if !local && !proxy.is_empty() {
         refuse_local(&Target::of(&req.url)?.host)?;
     }
@@ -262,7 +300,7 @@ fn send(req: &HttpRequest, proxy: &str, time: Duration, local: bool) -> Result<H
     }
 }
 
-fn answer(reply: ureq::Response) -> Result<HttpResponse, String> {
+fn answer(reply: ureq::Response) -> Result<Reply, String> {
     let status = reply.status();
     let headers: BTreeMap<String, String> = reply
         .headers_names()
@@ -274,7 +312,7 @@ fn answer(reply: ureq::Response) -> Result<HttpResponse, String> {
     if body.len() as u64 > MAX_BODY {
         return Err(format!("the answer is longer than {MAX_BODY} bytes"));
     }
-    Ok(HttpResponse { error: None, status, headers, body: String::from_utf8_lossy(&body).into_owned() })
+    Ok(Reply { status, headers, body })
 }
 
 #[cfg(test)]
@@ -301,13 +339,32 @@ mod tests {
         let (log, left) = (sent.clone(), Mutex::new(replies.into_iter()));
         let send: Send = Box::new(move |req, _, local| {
             log.lock().unwrap().push((req.clone(), local));
-            left.lock().unwrap().next().ok_or("no more".to_string())
+            let r = left.lock().unwrap().next().ok_or("no more".to_string())?;
+            Ok(Reply { status: r.status, headers: r.headers, body: r.body.into_bytes() })
         });
         let addresses: Vec<String> = addresses.iter().map(|a| a.to_string()).collect();
         (Network { entries: entries(&addresses), journal: Arc::default(), send }, sent)
     }
 
     const TIME: Duration = Duration::from_secs(5);
+
+    #[test]
+    fn a_picture_follows_redirects_only_to_addresses_the_plugin_may_reach() {
+        let (net, sent) = fake(
+            &["a.example", "cdn.example"],
+            vec![reply(302, Some("/b.png")), reply(301, Some("https://cdn.example/c.png")), reply(200, None)],
+        );
+        assert_eq!(net.picture("https://a.example/a.png", TIME), Ok(b"text".to_vec()));
+        let urls: Vec<String> = sent.lock().unwrap().iter().map(|(r, _)| r.url.clone()).collect();
+        assert_eq!(urls, ["https://a.example/a.png", "https://a.example/b.png", "https://cdn.example/c.png"]);
+        let (net, sent) = fake(&["a.example"], vec![reply(302, Some("https://evil.example/x.png"))]);
+        assert_eq!(net.picture("https://a.example/a.png", TIME), Err("host evil.example is not allowed".into()));
+        assert_eq!(sent.lock().unwrap().len(), 1, "nothing was sent to evil.example");
+        let (net, _) = fake(&["a.example"], vec![reply(404, None)]);
+        assert_eq!(net.picture("https://a.example/a.png", TIME), Err("https://a.example/a.png: HTTP 404".into()));
+        let (net, _) = fake(&["a.example"], (0..=REDIRECTS).map(|_| reply(302, Some("/again"))).collect());
+        assert!(net.picture("https://a.example/a.png", TIME).unwrap_err().contains("more than 5 redirects"));
+    }
 
     #[test]
     fn a_listed_host_is_reached_and_an_unlisted_one_is_not() {
