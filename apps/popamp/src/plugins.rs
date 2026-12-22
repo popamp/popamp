@@ -242,7 +242,7 @@ impl Model {
         let heard = self.plugins.heard;
         let stream_title = self.status.stream_title.clone().filter(|_| self.status.playing_id == Some(id));
         let Some(e) = self.entry_by_id(id) else { return };
-        let tags = e.meta.as_deref().map(popamp_plugins::host::tags_of).unwrap_or_default();
+        let tags = e.meta.as_deref().cloned().unwrap_or_default();
         let track = NowPlaying {
             id: heard,
             title: tags.title,
@@ -384,7 +384,7 @@ impl Model {
             return;
         }
         let Some(e) = self.entry_by_id(id) else { return };
-        let mut tags = e.meta.as_deref().map(popamp_plugins::host::tags_of).unwrap_or_default();
+        let mut tags = e.meta.as_deref().cloned().unwrap_or_default();
         tags.title = tags.title.or_else(|| Some(e.display.clone()));
         if let Some((_, station)) = &self.plugins.station {
             station.track(tags);
@@ -1075,7 +1075,7 @@ mod tests {
         m
     }
 
-    const YT: &str = "id = \"yt\"\nname = \"YT\"\nversion = \"2\"\napi = \"1.0\"\nkind = \"source\"\ndescription = \"Videos.\"\n[source]\nhosts = [\"x.invalid\"]\n[[permissions.exec]]\nid = \"get\"\nprogram = \"yt-dlp\"\nargs = [\"-j\", \"{url}\"]\n[permissions.exec.vars]\nurl = { type = \"url\", hosts = [\"x.invalid\"] }\n[[setting]]\nkey = \"format\"\nlabel = \"Format\"\ntype = \"text\"\ndefault = \"best\"\n";
+    const YT: &str = "id = \"yt\"\nname = \"YT\"\nversion = \"2\"\napi = \"2.0\"\nkind = \"source\"\ndescription = \"Videos.\"\n[source]\nhosts = [\"x.invalid\"]\n[[permissions.exec]]\nid = \"get\"\nprogram = \"yt-dlp\"\nargs = [\"-j\", \"{url}\"]\n[permissions.exec.vars]\nurl = { type = \"url\", hosts = [\"x.invalid\"] }\n[[setting]]\nkey = \"format\"\nlabel = \"Format\"\ntype = \"text\"\ndefault = \"best\"\n";
 
     fn grant_of(manifest: &str) -> String {
         popamp_plugins::manifest::Manifest::parse(manifest).unwrap().permissions.grant()
@@ -1191,14 +1191,14 @@ mod tests {
 
     #[test]
     fn a_plugin_without_settings_or_permissions_has_only_its_tick() {
-        let plain = "id = \"p\"\nname = \"P\"\nversion = \"1\"\napi = \"1.0\"\nkind = \"dsp\"\n";
+        let plain = "id = \"p\"\nname = \"P\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"dsp\"\n";
         let m = with_plugins(&[("p", plain)], &[("p", "exec=;net=")]);
         let shown = labels(&Panel::open(PanelKind::Plugins, &m));
         assert!(shown.contains(&"[x] Enabled".to_string()), "{shown:?}");
         assert!(!shown.contains(&"Permissions".to_string()) && !shown.contains(&"Settings".to_string()), "{shown:?}");
     }
 
-    const NET: &str = "id = \"n\"\nname = \"N\"\nversion = \"1\"\napi = \"1.0\"\nkind = \"source\"\n[source]\nhosts = [\"x.invalid\"]\n[permissions]\nnet = [\"a.invalid\", \"b.invalid\"]\nfiles = \"read\"\n[[setting]]\nkey = \"own\"\nlabel = \"Own\"\ntype = \"text\"\ndefault = \"d\"\n";
+    const NET: &str = "id = \"n\"\nname = \"N\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"source\"\n[source]\nhosts = [\"x.invalid\"]\n[permissions]\nnet = [\"a.invalid\", \"b.invalid\"]\nfiles = \"read\"\n[[setting]]\nkey = \"own\"\nlabel = \"Own\"\ntype = \"text\"\ndefault = \"d\"\n";
 
     #[test]
     fn hosts_can_be_unticked_and_folders_chosen_above_the_plugins_own_settings() {
@@ -1290,7 +1290,7 @@ mod tests {
         assert!(r.y + r.h < ok.y, "scrolled into view: {r:?}");
     }
 
-    const TYPED: &str = "id = \"t\"\nname = \"T\"\nversion = \"1\"\napi = \"1.2\"\nkind = \"dsp\"\n\
+    const TYPED: &str = "id = \"t\"\nname = \"T\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"dsp\"\n\
         [[setting]]\nkey = \"password\"\nlabel = \"Password\"\ntype = \"password\"\n\
         [[setting]]\nkey = \"format\"\nlabel = \"Format\"\ntype = \"choice\"\noptions = [\"mp3\", \"opus\"]\ndefault = \"mp3\"\n\
         [[setting]]\nkey = \"bitrate\"\nlabel = \"Bitrate\"\ntype = \"number\"\nmin = 32\nmax = 320\ndefault = \"128\"\n\
@@ -1341,7 +1341,7 @@ mod tests {
         assert_eq!(m.config.plugins().value("t", "bitrate"), Some("128"));
     }
 
-    const TABBED: &str = "id = \"r\"\nname = \"R\"\nversion = \"1\"\napi = \"1.2\"\nkind = \"broadcast\"\n\
+    const TABBED: &str = "id = \"r\"\nname = \"R\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"broadcast\"\n\
         [permissions]\nnet = [\"a.invalid\"]\n\
         [[setting]]\nkey = \"server\"\nlabel = \"Server\"\ntype = \"text\"\ntab = \"Server\"\n\
         [[setting]]\nkey = \"bitrate\"\nlabel = \"Bitrate\"\ntype = \"number\"\nmin = 32\nmax = 320\ndefault = \"128\"\ntab = \"Sound\"\n";
@@ -1466,7 +1466,7 @@ mod tests {
 
     #[test]
     fn ok_loads_the_plugins_again_only_when_something_changed() {
-        let plain = "id = \"p\"\nname = \"P\"\nversion = \"1\"\napi = \"1.0\"\nkind = \"dsp\"\n";
+        let plain = "id = \"p\"\nname = \"P\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"dsp\"\n";
         let mut m = with_plugins(&[("p", plain)], &[]);
         let loads = m.plugins.loads;
         let mut p = Panel::open(PanelKind::Plugins, &m);

@@ -1251,14 +1251,14 @@ impl SkinMuseum {
 pub(crate) mod tests {
     use super::*;
     use crate::widgets::Key;
+    use popamp_core::meta::TrackMeta;
     use popamp_core::plformats::Item;
 
     pub(crate) fn songs(titles: &[&str]) -> Model {
         let mut m = Model::for_tests();
         let items = titles.iter().enumerate().map(|(i, t)| Item {
             location: format!("/music/{i}.mp3"),
-            title: Some(t.to_string()),
-            length_ms: None,
+            meta: TrackMeta { title: Some(t.to_string()), ..TrackMeta::default() },
         });
         m.on_expanded(items.collect(), crate::model::AddMode::Append);
         m
@@ -1373,7 +1373,7 @@ pub(crate) mod tests {
         let mut p = Panel::open(PanelKind::JumpToFile, &m);
         type_text(&mut p, &mut m, "a");
         m.on_expanded(
-            vec![Item { location: "/x.mp3".into(), title: Some("Delta".into()), length_ms: None }],
+            vec![Item { location: "/x.mp3".into(), meta: TrackMeta { title: Some("Delta".into()), ..TrackMeta::default() } }],
             crate::model::AddMode::Append,
         );
         p.playlist_changed(&m);

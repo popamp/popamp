@@ -74,14 +74,6 @@ pub struct DecoderSpec {
     pub extensions: Vec<String>,
 }
 
-/// The first plug-in API with decoders.
-const DECODER_API: Version = Version { major: 1, minor: 1 };
-/// The first with broadcast plug-ins, settings on tabs and the setting
-/// types after `path` and `text`.
-const BROADCAST_API: Version = Version { major: 1, minor: 2 };
-/// The first with panel plug-ins and their events.
-const PANEL_API: Version = Version { major: 1, minor: 3 };
-
 /// `[events]`: what a plug-in listens to.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -189,19 +181,6 @@ pub enum SettingKind {
     Number,
 }
 
-impl SettingKind {
-    fn name(self) -> &'static str {
-        match self {
-            SettingKind::Path => "path",
-            SettingKind::Text => "text",
-            SettingKind::Password => "password",
-            SettingKind::Bool => "bool",
-            SettingKind::Choice => "choice",
-            SettingKind::Number => "number",
-        }
-    }
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
@@ -255,12 +234,11 @@ impl Manifest {
         check_id(&f.id)?;
         let api = check_api(&f.api)?;
         let kind = kind_of(&f.kind, f.source, f.decoder)?;
-        check_kind_api(&kind, api)?;
         check_reach(&kind, &f.kind, &f.permissions)?;
         f.permissions.net.iter().try_for_each(|a| NetEntry::parse(a).map(|_| ()))?;
         f.permissions.stream.iter().filter(|a| *a != "*").try_for_each(|a| NetEntry::parse(a).map(|_| ()))?;
         check_exec(&f.permissions, &f.settings)?;
-        check_settings(&f.settings, api)?;
+        check_settings(&f.settings)?;
         let events = check_events(&kind, f.events)?;
         check_panel(&kind, f.panel.as_ref())?;
         Ok(Manifest {
@@ -289,19 +267,6 @@ impl Manifest {
             }
         }
         tabs
-    }
-}
-
-fn check_kind_api(kind: &Kind, api: Version) -> Result<(), String> {
-    let (needed, what) = match kind {
-        Kind::Decoder(_) => (DECODER_API, "a decoder"),
-        Kind::Broadcast => (BROADCAST_API, "a broadcast plug-in"),
-        Kind::Panel => (PANEL_API, "a panel plug-in"),
-        _ => return Ok(()),
-    };
-    match api.loads(needed) {
-        true => Ok(()),
-        false => Err(format!("{what} needs plug-in API {needed}, this one says {api}")),
     }
 }
 
@@ -426,11 +391,11 @@ fn check_exec(p: &Permissions, settings: &[Setting]) -> Result<(), String> {
     }
 }
 
-fn check_settings(settings: &[Setting], api: Version) -> Result<(), String> {
+fn check_settings(settings: &[Setting]) -> Result<(), String> {
     if let Some((_, s)) = settings.iter().enumerate().find(|(i, s)| settings[..*i].iter().any(|o| o.key == s.key)) {
         return Err(format!("setting {:?} is given twice", s.key));
     }
-    settings.iter().try_for_each(|s| check_setting(s, api))?;
+    settings.iter().try_for_each(check_setting)?;
     match settings.iter().any(|s| s.tab.is_some()) {
         true => match settings.iter().find(|s| s.tab.is_none()) {
             Some(s) => Err(format!("setting {:?} has no tab; either every setting has one or none does", s.key)),
@@ -440,25 +405,10 @@ fn check_settings(settings: &[Setting], api: Version) -> Result<(), String> {
     }
 }
 
-fn check_setting(s: &Setting, api: Version) -> Result<(), String> {
+fn check_setting(s: &Setting) -> Result<(), String> {
     let err = |what: String| format!("setting {:?}: {what}", s.key);
-    check_setting_api(s, api).map_err(err)?;
     check_tab(s)?;
     check_extras(s).and_then(|()| check_default(s)).map_err(err)
-}
-
-/// Tabs and the types after `path` and `text` came with API 1.2.
-fn check_setting_api(s: &Setting, api: Version) -> Result<(), String> {
-    if api.loads(BROADCAST_API) {
-        return Ok(());
-    }
-    match s.kind {
-        SettingKind::Path | SettingKind::Text if s.tab.is_some() => {
-            Err(format!("tabs need plug-in API {BROADCAST_API}, this one says {api}"))
-        }
-        SettingKind::Path | SettingKind::Text => Ok(()),
-        kind => Err(format!("type {} needs plug-in API {BROADCAST_API}, this one says {api}", kind.name())),
-    }
 }
 
 fn check_tab(s: &Setting) -> Result<(), String> {
@@ -537,7 +487,7 @@ mod tests {
 id = "youtube"
 name = "YouTube"
 version = "1.0.0"
-api = "1.0"
+api = "2.0"
 kind = "source"
 description = "Plays YouTube videos."
 
@@ -567,7 +517,7 @@ default = "yt-dlp"
     #[test]
     fn reads_a_source_manifest() {
         let m = Manifest::parse(YOUTUBE).unwrap();
-        assert_eq!((m.id.as_str(), m.api.to_string(), m.version.as_str()), ("youtube", "1.0".into(), "1.0.0"));
+        assert_eq!((m.id.as_str(), m.api.to_string(), m.version.as_str()), ("youtube", "2.0".into(), "1.0.0"));
         let Kind::Source(spec) = &m.kind else { panic!("{:?}", m.kind) };
         assert!(spec.slow);
         assert_eq!(m.permissions.exec[0].text(), "yt-dlp -j {url}");
@@ -578,19 +528,19 @@ default = "yt-dlp"
     #[test]
     fn a_plugin_for_a_newer_popamp_says_so_before_anything_else() {
         let newer = with((
-            "api = \"1.0\"",
-            "api = \"1.0\"
+            "api = \"2.0\"",
+            "api = \"2.0\"
 min_popamp = \"99.0.0\"
 future_key = 1",
         ))
         .unwrap_err();
         assert_eq!(newer, format!("needs Popamp 99.0.0 or newer; this is {}", popamp_core::version::POPAMP));
         let this = format!(
-            "api = \"1.0\"
+            "api = \"2.0\"
 min_popamp = \"{}\"",
             popamp_core::version::POPAMP
         );
-        assert!(with(("api = \"1.0\"", &this)).is_ok());
+        assert!(with(("api = \"2.0\"", &this)).is_ok());
     }
 
     #[test]
@@ -615,10 +565,12 @@ min_popamp = \"{}\"",
 
     #[test]
     fn a_bad_manifest_says_what_is_wrong() {
-        let too_new = format!("built for plug-in API 2.0, this Popamp has {VERSION}");
+        let too_new = format!("built for plug-in API 3.0, this Popamp has {VERSION}");
+        let too_old = format!("built for plug-in API 1.3, this Popamp has {VERSION}");
         for (change, error) in [
-            (("api = \"1.0\"", "api = \"2.0\""), too_new.as_str()),
-            (("api = \"1.0\"", "api = \"1\""), "bad API version \"1\", expected MAJOR.MINOR"),
+            (("api = \"2.0\"", "api = \"3.0\""), too_new.as_str()),
+            (("api = \"2.0\"", "api = \"1.3\""), too_old.as_str()),
+            (("api = \"2.0\"", "api = \"1\""), "bad API version \"1\", expected MAJOR.MINOR"),
             (("id = \"youtube\"", "id = \"You Tube\""), "id \"You Tube\" must be [a-z0-9-]"),
             (
                 ("kind = \"source\"", "kind = \"vis\""),
@@ -655,7 +607,7 @@ min_popamp = \"{}\"",
 
     #[test]
     fn a_dsp_plugin_changes_sound_and_may_do_nothing_else() {
-        let dsp = "id = \"crossfeed\"\nname = \"Crossfeed\"\nversion = \"1\"\napi = \"1.0\"\nkind = \"dsp\"\n";
+        let dsp = "id = \"crossfeed\"\nname = \"Crossfeed\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"dsp\"\n";
         assert_eq!(Manifest::parse(dsp).unwrap().kind, Kind::Dsp);
         let visual = dsp.replace("\"dsp\"", "\"visual\"");
         assert_eq!(Manifest::parse(&visual).unwrap().kind, Kind::Visual);
@@ -672,7 +624,7 @@ min_popamp = \"{}\"",
 
     #[test]
     fn a_decoder_names_formats_popamp_lacks_and_may_do_nothing_else() {
-        let head = "id = \"ape\"\nname = \"APE\"\nversion = \"1\"\napi = \"1.1\"\nkind = \"decoder\"\n";
+        let head = "id = \"ape\"\nname = \"APE\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"decoder\"\n";
         let with = |extra: &str| Manifest::parse(&format!("{head}{extra}"));
         let m = with("[decoder]\nextensions = [\"ape\", \"mac\"]\n").unwrap();
         assert_eq!(m.kind, Kind::Decoder(DecoderSpec { extensions: vec!["ape".into(), "mac".into()] }));
@@ -690,11 +642,6 @@ min_popamp = \"{}\"",
             with("[decoder]\nextensions = [\"ape\"]\n[source]\nhosts = [\"a.b\"]\n").unwrap_err(),
             "a decoder plug-in has no [source] table"
         );
-        let old = head.replace("1.1", "1.0");
-        assert_eq!(
-            Manifest::parse(&format!("{old}[decoder]\nextensions = [\"ape\"]\n")).unwrap_err(),
-            "a decoder needs plug-in API 1.1, this one says 1.0"
-        );
         let dsp = head.replace("\"decoder\"", "\"dsp\"");
         assert_eq!(
             Manifest::parse(&format!("{dsp}[decoder]\nextensions = [\"ape\"]\n")).unwrap_err(),
@@ -706,7 +653,7 @@ min_popamp = \"{}\"",
 id = "radio"
 name = "Radio"
 version = "0.1.0"
-api = "1.2"
+api = "2.0"
 kind = "broadcast"
 
 [permissions]
@@ -771,8 +718,7 @@ tab = "Server"
     }
 
     #[test]
-    fn a_broadcast_plugin_needs_api_1_2_and_may_only_reach_the_network() {
-        assert_eq!(radio(("api = \"1.2\"", "api = \"1.1\"")).unwrap_err(), "a broadcast plug-in needs plug-in API 1.2, this one says 1.1");
+    fn a_broadcast_plugin_may_only_reach_the_network() {
         let may_not = "a broadcast plug-in may not run programs or read files";
         assert_eq!(radio(("[permissions]", "[permissions]\nfiles = \"read\"")).unwrap_err(), may_not);
         assert_eq!(
@@ -791,7 +737,7 @@ tab = "Server"
 id = "lyrics"
 name = "Lyrics"
 version = "1.0.0"
-api = "1.3"
+api = "2.0"
 kind = "panel"
 
 [events]
@@ -846,8 +792,7 @@ net = ["lrclib.net"]
     }
 
     #[test]
-    fn a_panel_plugin_needs_api_1_3_and_may_not_run_programs_or_stream() {
-        assert_eq!(lyrics(("api = \"1.3\"", "api = \"1.2\"")).unwrap_err(), "a panel plug-in needs plug-in API 1.3, this one says 1.2");
+    fn a_panel_plugin_may_not_run_programs_or_stream() {
         let may_not = "a panel plug-in may not run programs or stream";
         assert_eq!(lyrics(("[permissions]", "[permissions]\nstream = [\"*\"]")).unwrap_err(), may_not);
         let exec = "[[permissions.exec]]\nid = \"a\"\nprogram = \"echo\"\nargs = []\n[permissions]";
@@ -893,22 +838,6 @@ net = ["lrclib.net"]
     }
 
     #[test]
-    fn tabs_and_new_setting_types_need_api_1_2() {
-        let old = |setting: &str| {
-            Manifest::parse(&format!("id = \"a\"\nname = \"A\"\nversion = \"1\"\napi = \"1.1\"\nkind = \"dsp\"\n[[setting]]\nkey = \"k\"\nlabel = \"K\"\n{setting}\n"))
-        };
-        assert!(old("type = \"text\"\ndefault = \"\"").is_ok());
-        assert_eq!(
-            old("type = \"bool\"\ndefault = \"true\"").unwrap_err(),
-            "setting \"k\": type bool needs plug-in API 1.2, this one says 1.1"
-        );
-        assert_eq!(
-            old("type = \"text\"\ndefault = \"\"\ntab = \"T\"").unwrap_err(),
-            "setting \"k\": tabs need plug-in API 1.2, this one says 1.1"
-        );
-    }
-
-    #[test]
     fn a_plugin_folder_must_match_its_id_and_hold_the_module() {
         let root = std::env::temp_dir().join(format!("popamp-manifest-{}", std::process::id()));
         let dir = root.join("youtube");
@@ -926,7 +855,7 @@ net = ["lrclib.net"]
     #[test]
     fn a_manifest_asks_for_hosts_by_name_and_for_files_without_paths() {
         let source = |extra: &str| {
-            format!("id = \"a\"\nname = \"A\"\nversion = \"1\"\napi = \"1.0\"\nkind = \"source\"\n[source]\nhosts = [\"x.invalid\"]\n[permissions]\n{extra}\n")
+            format!("id = \"a\"\nname = \"A\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"source\"\n[source]\nhosts = [\"x.invalid\"]\n[permissions]\n{extra}\n")
         };
         let m = Manifest::parse(&source("net = [\"a.example\", \"*.b.example\"]\nfiles = \"read\"")).unwrap();
         assert_eq!(m.permissions.net, ["a.example", "*.b.example"]);
@@ -936,7 +865,7 @@ net = ["lrclib.net"]
         }
         assert!(Manifest::parse(&source("files = \"write\"")).is_err());
         assert!(Manifest::parse(&source("files = [\"/home\"]")).is_err());
-        let dsp = "id = \"a\"\nname = \"A\"\nversion = \"1\"\napi = \"1.0\"\nkind = \"dsp\"\n[permissions]\nfiles = \"read\"\n";
+        let dsp = "id = \"a\"\nname = \"A\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"dsp\"\n[permissions]\nfiles = \"read\"\n";
         assert_eq!(Manifest::parse(dsp).unwrap_err(), "a dsp plug-in may not run programs, reach the network or read files");
     }
 }

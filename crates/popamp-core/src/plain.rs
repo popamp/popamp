@@ -52,7 +52,7 @@ impl PlainList {
 
     pub fn save(&self, dir: &Path) -> io::Result<()> {
         std::fs::create_dir_all(dir)?;
-        let items: Vec<Item> = self.tracks.iter().map(|t| Item { location: t.clone(), title: None, length_ms: None }).collect();
+        let items: Vec<Item> = self.tracks.iter().map(|t| Item { location: t.clone(), ..Item::default() }).collect();
         plformats::write_file(&self.file(dir), &items)
     }
 

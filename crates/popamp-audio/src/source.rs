@@ -15,6 +15,7 @@ use popamp_core::playlist::is_url;
 use popamp_core::plformats::{self, is_playlist, Item};
 use popamp_core::replaygain::Scanned;
 use popamp_core::text;
+use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -62,8 +63,19 @@ pub enum Playback {
         end_ms: Option<u64>,
         meta: Box<TrackMeta>,
     },
-    Http(String),
+    /// A stream, asked for with these headers besides the player's own.
+    Http {
+        url: String,
+        headers: BTreeMap<String, String>,
+    },
     Pipe(Box<Pipe>),
+}
+
+impl Playback {
+    /// A stream asked for with no headers of its own.
+    pub fn http(url: &str) -> Playback {
+        Playback::Http { url: url.into(), headers: BTreeMap::new() }
+    }
 }
 
 pub trait Source: Send + Sync {
@@ -171,7 +183,7 @@ impl Source for HttpSource {
     }
 
     fn open(&self, location: &str, _cx: &Context) -> Result<Playback, String> {
-        Ok(Playback::Http(location.to_string()))
+        Ok(Playback::http(location))
     }
 }
 
@@ -226,7 +238,10 @@ impl CueSource {
                 (Some(_), None) => None,
             };
             let file_length = if t.end_ms.is_none() { self.file_length_ms(t) } else { None };
-            Item { location: cue::track_location(location, t.number), title, length_ms: Self::length_ms(t, file_length) }
+            Item {
+                location: cue::track_location(location, t.number),
+                meta: TrackMeta { title, length_ms: Self::length_ms(t, file_length), ..TrackMeta::default() },
+            }
         });
         Ok(items.collect())
     }
@@ -310,7 +325,7 @@ impl FileSource {
                 Vec::new()
             });
         }
-        self.inside(&f).unwrap_or_else(|| vec![Item { location: f, title: None, length_ms: None }])
+        self.inside(&f).unwrap_or_else(|| vec![Item { location: f, ..Item::default() }])
     }
 
     /// The tracks of the sheet inside an album file, if it has one.
@@ -456,8 +471,8 @@ mod tests {
         let items = CueSource::default().expand(&cue, &Context::default()).unwrap().unwrap();
         let second = format!("{cue}#2");
         assert_eq!(items.iter().map(|i| i.location.as_str()).collect::<Vec<_>>(), [format!("{cue}#1").as_str(), second.as_str()]);
-        assert_eq!((items[0].title.as_deref(), items[0].length_ms), (Some("Band - One"), Some(200)));
-        assert_eq!(items[1].length_ms, Some(file_ms - 200), "the last track runs to the end");
+        assert_eq!((items[0].meta.title.as_deref(), items[0].meta.length_ms), (Some("Band - One"), Some(200)));
+        assert_eq!(items[1].meta.length_ms, Some(file_ms - 200), "the last track runs to the end");
         let meta = CueSource::default().describe(&second).unwrap().unwrap();
         assert_eq!(
             (meta.title.as_deref(), meta.artist.as_deref(), meta.album.as_deref(), meta.track.as_deref()),
@@ -491,7 +506,7 @@ mod tests {
             .map(|i| i.location.strip_prefix(&*dir.to_string_lossy()).unwrap().trim_start_matches(['/', '\\']).to_string())
             .collect();
         assert_eq!(names, ["single.mp3", "Альбом (WAV).cue#1", "Альбом (WAV).cue#2"]);
-        assert_eq!(items[1].title.as_deref(), Some("Тучи"));
+        assert_eq!(items[1].meta.title.as_deref(), Some("Тучи"));
         let album = FileSource::default().expand(&dir.join("Альбом.wav").to_string_lossy(), &Context::default()).unwrap();
         assert_eq!(album.map(|a| a.len()), Some(2), "the album file given alone is listed by its sheet too");
         assert_eq!(FileSource::default().expand(&dir.join("single.mp3").to_string_lossy(), &Context::default()), Ok(None));
@@ -550,7 +565,7 @@ mod tests {
             .map(|i| i.location.strip_prefix(&*dir.to_string_lossy()).unwrap().trim_start_matches(['/', '\\']).to_string())
             .collect();
         assert_eq!(names, ["album.flac#1", "album.flac#2", "plain.flac"]);
-        assert_eq!(items[0].title.as_deref(), Some("One"));
+        assert_eq!(items[0].meta.title.as_deref(), Some("One"));
         let album = dir.join("album.flac").to_string_lossy().into_owned();
         assert_eq!(FileSource::default().expand(&album, &Context::default()).unwrap().map(|a| a.len()), Some(2));
         assert_eq!(FileSource::default().expand(&dir.join("plain.flac").to_string_lossy(), &Context::default()), Ok(None));
@@ -564,6 +579,6 @@ mod tests {
     #[test]
     fn a_stream_that_is_not_a_playlist_is_one_track() {
         assert_eq!(HttpSource.expand("http://radio:8000/stream", &Context::default()), Ok(None));
-        assert_eq!(HttpSource.open("http://radio:8000/stream", &Context::default()), Ok(Playback::Http("http://radio:8000/stream".into())));
+        assert_eq!(HttpSource.open("http://radio:8000/stream", &Context::default()), Ok(Playback::http("http://radio:8000/stream")));
     }
 }

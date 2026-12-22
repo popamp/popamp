@@ -1,5 +1,6 @@
 //! Playlist files: M3U / M3U8, PLS and XSPF.
 
+use crate::meta::TrackMeta;
 use crate::playlist::{is_url, Entry};
 use crate::text::{decode_lossy, file_url_to_path, path_to_file_url, xml_escape, xml_unescape};
 use std::io;
@@ -30,19 +31,15 @@ pub fn is_playlist(path: &str) -> bool {
     PlaylistFormat::from_path(Path::new(path.split(['?', '#']).next().unwrap_or(path))).is_some()
 }
 
-/// One item read from a playlist file.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Item {
-    pub location: String,
-    pub title: Option<String>,
-    pub length_ms: Option<u64>,
-}
+/// One track as a playlist file or a plug-in lists it: where it is, and
+/// what the list says of it (a title, a length...).
+pub use popamp_plugin_api::Track as Item;
 
-impl Item {
-    pub fn into_entry(self) -> Entry {
-        let mut e = Entry::new(self.location);
-        e.file_title = self.title.filter(|t| !t.is_empty());
-        e.length_ms = self.length_ms;
+impl From<Item> for Entry {
+    fn from(item: Item) -> Entry {
+        let mut e = Entry::new(item.location);
+        e.file_title = item.meta.title.filter(|t| !t.is_empty());
+        e.length_ms = item.meta.length_ms;
         if let Some(t) = &e.file_title {
             e.display = t.clone();
         }
@@ -138,7 +135,7 @@ fn parse_m3u(text: &str, base: Option<&Path>) -> Vec<Item> {
             continue;
         }
         let (title, length_ms) = std::mem::take(&mut pending);
-        items.push(Item { location: resolve(base, line), title, length_ms });
+        items.push(Item { location: resolve(base, line), meta: TrackMeta { title, length_ms, ..TrackMeta::default() } });
     }
     items
 }
@@ -160,7 +157,7 @@ fn parse_pls(text: &str, base: Option<&Path>) -> Vec<Item> {
                     .and_then(|s| s.trim().parse::<i64>().ok())
                     .filter(|&l| l >= 0)
                     .map(|l| l as u64 * 1000);
-                items.push(Item { location: resolve(base, file), title, length_ms });
+                items.push(Item { location: resolve(base, file), meta: TrackMeta { title, length_ms, ..TrackMeta::default() } });
             }
             None => {
                 misses += 1;
@@ -202,7 +199,7 @@ fn parse_xspf(text: &str, base: Option<&Path>) -> Vec<Item> {
                 (_, t) => t,
             };
             let length_ms = tag_content(block, "duration").and_then(|d| d.parse().ok());
-            items.push(Item { location: resolve(base, &loc), title, length_ms });
+            items.push(Item { location: resolve(base, &loc), meta: TrackMeta { title, length_ms, ..TrackMeta::default() } });
         }
         rest = &block_start[end + "</track>".len()..];
     }
@@ -227,9 +224,9 @@ pub fn write(items: &[Item], format: PlaylistFormat, base: Option<&Path>) -> Str
         PlaylistFormat::M3u | PlaylistFormat::M3u8 => {
             out.push_str("#EXTM3U\n");
             for it in items {
-                if it.title.is_some() || it.length_ms.is_some() {
-                    let secs = it.length_ms.map(|l| (l / 1000) as i64).unwrap_or(-1);
-                    out.push_str(&format!("#EXTINF:{secs},{}\n", it.title.as_deref().unwrap_or("")));
+                if it.meta.title.is_some() || it.meta.length_ms.is_some() {
+                    let secs = it.meta.length_ms.map(|l| (l / 1000) as i64).unwrap_or(-1);
+                    out.push_str(&format!("#EXTINF:{secs},{}\n", it.meta.title.as_deref().unwrap_or("")));
                 }
                 out.push_str(&relative_or_absolute(&it.location, base));
                 out.push('\n');
@@ -240,10 +237,10 @@ pub fn write(items: &[Item], format: PlaylistFormat, base: Option<&Path>) -> Str
             for (i, it) in items.iter().enumerate() {
                 let n = i + 1;
                 out.push_str(&format!("File{n}={}\n", relative_or_absolute(&it.location, base)));
-                if let Some(t) = &it.title {
+                if let Some(t) = &it.meta.title {
                     out.push_str(&format!("Title{n}={t}\n"));
                 }
-                let secs = it.length_ms.map(|l| (l / 1000) as i64).unwrap_or(-1);
+                let secs = it.meta.length_ms.map(|l| (l / 1000) as i64).unwrap_or(-1);
                 out.push_str(&format!("Length{n}={secs}\n"));
             }
             out.push_str(&format!("NumberOfEntries={}\nVersion=2\n", items.len()));
@@ -256,10 +253,10 @@ pub fn write(items: &[Item], format: PlaylistFormat, base: Option<&Path>) -> Str
                 let loc = if is_url(&it.location) { it.location.clone() } else { path_to_file_url(&it.location) };
                 out.push_str("    <track>\n");
                 out.push_str(&format!("      <location>{}</location>\n", xml_escape(&loc)));
-                if let Some(t) = &it.title {
+                if let Some(t) = &it.meta.title {
                     out.push_str(&format!("      <title>{}</title>\n", xml_escape(t)));
                 }
-                if let Some(l) = it.length_ms {
+                if let Some(l) = it.meta.length_ms {
                     out.push_str(&format!("      <duration>{l}</duration>\n"));
                 }
                 out.push_str("    </track>\n");
@@ -280,8 +277,8 @@ pub fn write_file(path: &Path, items: &[Item]) -> io::Result<()> {
 /// A playlist as a web page: numbered titles with their lengths, and the
 /// total, in the player's colours ("Generate HTML playlist").
 pub fn html(items: &[Item]) -> String {
-    let len = |i: &Item| i.length_ms.map(crate::text::format_duration_ms).unwrap_or_else(|| "?".into());
-    let total: u64 = items.iter().filter_map(|i| i.length_ms).sum();
+    let len = |i: &Item| i.meta.length_ms.map(crate::text::format_duration_ms).unwrap_or_else(|| "?".into());
+    let total: u64 = items.iter().filter_map(|i| i.meta.length_ms).sum();
     let mut s = String::from(concat!(
         "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>Popamp playlist</title>\n",
         "<style>body{background:#000040;color:#ffbf00;font-family:sans-serif}span{color:#fff}</style>\n",
@@ -289,7 +286,7 @@ pub fn html(items: &[Item]) -> String {
     ));
     s += &format!("<p>{} tracks, total length {}</p>\n<ol>\n", items.len(), crate::text::format_duration_ms(total));
     for i in items {
-        let title = i.title.as_deref().filter(|t| !t.is_empty()).unwrap_or(&i.location);
+        let title = i.meta.title.as_deref().filter(|t| !t.is_empty()).unwrap_or(&i.location);
         s += &format!("<li>{} <span>({})</span></li>\n", xml_escape(title), len(i));
     }
     s + "</ol>\n</body></html>\n"
@@ -298,7 +295,10 @@ pub fn html(items: &[Item]) -> String {
 pub fn items_from_entries(entries: &[Entry]) -> Vec<Item> {
     entries
         .iter()
-        .map(|e| Item { location: e.location.clone(), title: Some(e.display.clone()).filter(|t| !t.is_empty()), length_ms: e.length_ms })
+        .map(|e| Item {
+            location: e.location.clone(),
+            meta: TrackMeta { title: Some(e.display.clone()).filter(|t| !t.is_empty()), length_ms: e.length_ms, ..TrackMeta::default() },
+        })
         .collect()
 }
 
@@ -309,8 +309,11 @@ mod tests {
     #[test]
     fn html_lists_tracks_with_lengths() {
         let items = [
-            Item { location: "/a.mp3".into(), title: Some("Tom & Jerry <live>".into()), length_ms: Some(65_000) },
-            Item { location: "/b.mp3".into(), title: None, length_ms: None },
+            Item {
+                location: "/a.mp3".into(),
+                meta: TrackMeta { title: Some("Tom & Jerry <live>".into()), length_ms: Some(65_000), ..TrackMeta::default() },
+            },
+            Item { location: "/b.mp3".into(), ..Item::default() },
         ];
         let html = html(&items);
         assert!(html.starts_with("<!DOCTYPE html>"));
@@ -325,8 +328,11 @@ mod tests {
 
     fn sample() -> Vec<Item> {
         vec![
-            Item { location: FILE.into(), title: Some("Artist - Ä & <B>".into()), length_ms: Some(125_000) },
-            Item { location: "http://radio.example/stream".into(), title: None, length_ms: None },
+            Item {
+                location: FILE.into(),
+                meta: TrackMeta { title: Some("Artist - Ä & <B>".into()), length_ms: Some(125_000), ..TrackMeta::default() },
+            },
+            Item { location: "http://radio.example/stream".into(), ..Item::default() },
         ]
     }
 
@@ -337,8 +343,8 @@ mod tests {
             let back = parse(&text, fmt, None);
             assert_eq!(back.len(), 2, "{fmt:?}");
             assert_eq!(back[0].location, sample()[0].location, "{fmt:?}");
-            assert_eq!(back[0].title, sample()[0].title, "{fmt:?}");
-            assert_eq!(back[0].length_ms, Some(125_000), "{fmt:?}");
+            assert_eq!(back[0].meta.title, sample()[0].meta.title, "{fmt:?}");
+            assert_eq!(back[0].meta.length_ms, Some(125_000), "{fmt:?}");
             assert_eq!(back[1].location, "http://radio.example/stream", "{fmt:?}");
             assert_eq!(sniff(&text), Some(fmt).map(|f| if f == PlaylistFormat::M3u { PlaylistFormat::M3u8 } else { f }));
         }
@@ -371,13 +377,13 @@ mod tests {
     fn pls_tolerates_bad_counts() {
         let items = parse("[Playlist]\nNumberOfEntries=1\nFile1=http://a\nFile2=http://b\nTitle2=B\n", PlaylistFormat::Pls, None);
         assert_eq!(items.len(), 2);
-        assert_eq!(items[1].title.as_deref(), Some("B"));
+        assert_eq!(items[1].meta.title.as_deref(), Some("B"));
     }
 
     #[test]
     fn extinf_with_attributes() {
         let items = parse("#EXTM3U\n#EXTINF:-1 tvg-name=\"x\",Radio One\nhttp://r1\n", PlaylistFormat::M3u, None);
-        assert_eq!(items[0].title.as_deref(), Some("Radio One"));
-        assert_eq!(items[0].length_ms, None);
+        assert_eq!(items[0].meta.title.as_deref(), Some("Radio One"));
+        assert_eq!(items[0].meta.length_ms, None);
     }
 }

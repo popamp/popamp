@@ -297,7 +297,7 @@ mod tests {
             "" => String::new(),
             p => format!("[[permissions.exec]]\nid = \"a\"\nprogram = \"{p}\"\nargs = []\n"),
         };
-        format!("id = \"{id}\"\nname = \"N\"\nversion = \"1\"\napi = \"1.0\"\nkind = \"source\"\n[source]\nhosts = [\"x.invalid\"]\n{exec}")
+        format!("id = \"{id}\"\nname = \"N\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"source\"\n[source]\nhosts = [\"x.invalid\"]\n{exec}")
     }
 
     fn grant_of(text: &str) -> String {
@@ -338,7 +338,7 @@ mod tests {
 
     fn broadcast(stream: &str) -> crate::manifest::Manifest {
         crate::manifest::Manifest::parse(&format!(
-            "id = \"radio\"\nname = \"R\"\nversion = \"1\"\napi = \"1.2\"\nkind = \"broadcast\"\n[permissions]\nstream = [{stream}]\n"
+            "id = \"radio\"\nname = \"R\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"broadcast\"\n[permissions]\nstream = [{stream}]\n"
         ))
         .unwrap()
     }
@@ -367,7 +367,7 @@ mod tests {
     #[test]
     fn a_password_reaches_the_plugin_from_its_own_file() {
         let m = crate::manifest::Manifest::parse(
-            "id = \"radio\"\nname = \"R\"\nversion = \"1\"\napi = \"1.2\"\nkind = \"broadcast\"\n\
+            "id = \"radio\"\nname = \"R\"\nversion = \"1\"\napi = \"2.0\"\nkind = \"broadcast\"\n\
              [[setting]]\nkey = \"password\"\nlabel = \"P\"\ntype = \"password\"\n\
              [[setting]]\nkey = \"server\"\nlabel = \"S\"\ntype = \"text\"\n",
         )

@@ -1,7 +1,7 @@
 id = "test-dsp"
 name = "Test DSP"
 version = "0.1.0"
-api = "1.0"
+api = "2.0"
 kind = "dsp"
 description = "Answers the host's tests with the module of ../test; see tests/test-plugin."
 

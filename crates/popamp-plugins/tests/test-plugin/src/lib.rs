@@ -9,7 +9,7 @@
 use extism_pdk::*;
 use popamp_plugin_api::{
     bytes_of, config as keys, samples_of, ExecOutput, ExecRequest, FileData, FileInfo, Format, HttpResponse, Listing, Play, Range,
-    ReadRequest, Stream, Tags, Track, VERSION,
+    ReadRequest, Stream, Track, TrackMeta, VERSION,
 };
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -68,14 +68,14 @@ pub fn api_version(_: String) -> FnResult<Json<popamp_plugin_api::Version>> {
 pub fn expand(Json(location): Json<String>) -> FnResult<Json<Option<Vec<Track>>>> {
     Ok(Json((path(&location) == "/list").then(|| {
         (1..=2)
-            .map(|i| Track { location: format!("{location}/{i}"), title: Some(format!("Track {i}")), length_ms: Some(i * 1000) })
+            .map(|i| Track { location: format!("{location}/{i}"), meta: TrackMeta { title: Some(format!("Track {i}")), length_ms: Some(i * 1000), ..TrackMeta::default() } })
             .collect()
     })))
 }
 
 #[plugin_fn]
-pub fn describe(Json(location): Json<String>) -> FnResult<Json<Option<Tags>>> {
-    Ok(Json((path(&location) != "/untagged").then(|| Tags { title: Some(format!("Title of {}", path(&location))), ..Default::default() })))
+pub fn describe(Json(location): Json<String>) -> FnResult<Json<Option<TrackMeta>>> {
+    Ok(Json((path(&location) != "/untagged").then(|| TrackMeta { title: Some(format!("Title of {}", path(&location))), ..Default::default() })))
 }
 
 #[plugin_fn]
@@ -85,9 +85,9 @@ pub fn open(Json(location): Json<String>) -> FnResult<Json<Play>> {
         "/config" => {
             let greeting = config::get("greeting")?.unwrap_or_default();
             let proxy = config::get(keys::PROXY)?.unwrap_or_default();
-            Play::Http { url: format!("http://{greeting}/{proxy}") }
+            Play::http(format!("http://{greeting}/{proxy}"))
         }
-        "/now" => Play::Http { url: format!("http://now/{}", unsafe { popamp_now()? }.0) },
+        "/now" => Play::http(format!("http://now/{}", unsafe { popamp_now()? }.0)),
         // Asks a program for the rate, then plays 4 frames of silence.
         "/pipe" => {
             let out = exec("rate", &[("rate", "44100")])?;
@@ -99,7 +99,7 @@ pub fn open(Json(location): Json<String>) -> FnResult<Json<Play>> {
                 vars: BTreeMap::new(),
                 rate: out.stdout.trim().parse()?,
                 seekable: false,
-                tags: Tags { title: Some("Piped".into()), ..Default::default() },
+                tags: TrackMeta { title: Some("Piped".into()), ..Default::default() },
             }
         }
         // A program that does not stop is stopped when the call's time is up.
@@ -120,7 +120,7 @@ pub fn open(Json(location): Json<String>) -> FnResult<Json<Play>> {
             unreachable!("the host refuses a value the command has no place for")
         }
         "/files" => match first_file() {
-            Ok(text) => Play::Http { url: format!("http://files/{text}") },
+            Ok(text) => Play::http(format!("http://files/{text}")),
             Err(e) => return Err(WithReturnCode::new(e, 1)),
         },
         "/net-refused" => return Err(WithReturnCode::new(http_error("https://not-listed.invalid/").unwrap_err(), 1)),
@@ -206,7 +206,7 @@ pub fn open_file(Json(file): Json<FileInfo>) -> FnResult<Json<Stream>> {
     let frames = file.size.saturating_sub(4) / 4;
     FRAMES.store(frames, Ordering::Relaxed);
     POS.store(0, Ordering::Relaxed);
-    let tags = Tags {
+    let tags = TrackMeta {
         title: Some(format!("A .{} file", file.extension)),
         codec: Some("TEST".into()),
         channels: Some(1),
@@ -266,7 +266,7 @@ pub fn feed(input: Vec<u8>) -> FnResult<()> {
 }
 
 #[plugin_fn]
-pub fn track(Json(_): Json<Tags>) -> FnResult<()> {
+pub fn track(Json(_): Json<TrackMeta>) -> FnResult<()> {
     Ok(())
 }
 

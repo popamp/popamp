@@ -419,7 +419,7 @@ pub(crate) mod tests {
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../crates/popamp-audio/tests/fixtures/silence.{ext}"));
         std::fs::copy(fixture, &path).unwrap();
         let mut m = Model::for_tests();
-        let item = Item { location: path.to_string_lossy().into_owned(), title: None, length_ms: None };
+        let item = Item { location: path.to_string_lossy().into_owned(), ..Item::default() };
         m.on_expanded(vec![item], crate::model::AddMode::Append);
         m.playlist.select_only(0);
         (m, path)
@@ -557,10 +557,7 @@ pub(crate) mod tests {
         assert!(texts(&p).contains(&"Popamp can change the tags of MP3, FLAC, Ogg Vorbis and MP4 files.".to_string()));
         assert!(!press(&mut p, &mut m, Key::Enter), "Enter closes");
         let mut m = Model::for_tests();
-        m.on_expanded(
-            vec![Item { location: "http://radio.example/live".into(), title: None, length_ms: None }],
-            crate::model::AddMode::Append,
-        );
+        m.on_expanded(vec![Item { location: "http://radio.example/live".into(), ..Item::default() }], crate::model::AddMode::Append);
         m.playlist.select_only(0);
         let p = Panel::open(PanelKind::FileInfo, &m);
         assert!(texts(&p).contains(&"A stream's tags cannot be changed.".to_string()));

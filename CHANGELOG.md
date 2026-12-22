@@ -18,6 +18,13 @@ All notable changes to this project are documented here. The format follows
   original date, label, grouping, MusicBrainz track ID, ReplayGain,
   sample rate, channels, bit depth and codec of each track.
 
+### Changed
+
+- **Plug-in API 2.0.** A track's tags are one record for the library and
+  plug-ins, the same as a line of `library.jsonl`; plug-ins built for
+  API 1.x stay off with a message until they are rebuilt. A plug-in's
+  stream may be opened with headers (a token a server wants).
+
 ### Added
 
 - **22 more library columns**, hidden until picked in the menu of

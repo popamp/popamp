@@ -33,15 +33,17 @@ Winamp DLLs.
 
 | Kind | Does | Examples | Version |
 |---|---|---|---|
-| `source` | Takes links it recognises; lists them, describes them and tells the core how to play them | YouTube, SoundCloud, radio directories | 1 |
-| `dsp` | Changes decoded samples, block by block | crossfeed, compressor, pitch | 1 |
-| `decoder` | Plays local files of a format the core lacks | Monkey's Audio, WavPack, chiptunes | 1.1 |
-| `broadcast` | Sends what the player plays to a server | an Icecast or SHOUTcast station | 1.2 |
+| `source` | Takes links it recognises; lists them, describes them and tells the core how to play them; with `[library]`, a catalog in the library's tree | YouTube, SoundCloud, radio directories, media servers | 2.0 |
+| `dsp` | Changes decoded samples, block by block | crossfeed, compressor, pitch | 2.0 |
+| `decoder` | Plays local files of a format the core lacks | Monkey's Audio, WavPack, chiptunes | 2.0 |
+| `broadcast` | Sends what the player plays to a server | an Icecast or SHOUTcast station | 2.0 |
 | `vis` | Draws from the spectrum and wave data into a pixel buffer | spectrum, MilkDrop-style scenes | later |
 
 Version 1.0 had `source` and `dsp`: YouTube needs the first, and the
-second tests the hot path; `visual` came next, and `decoder` with 1.1.
-A plug-in may be of one kind only.
+second tests the hot path; `visual`, `decoder`, `broadcast` and `panel`
+came next. Version 2.0 (Popamp 1.6) made one record of a track for the
+library and plug-ins and added catalogs; every kind is in it. A plug-in
+may be of one kind only.
 
 ## Runtime: Extism
 
@@ -116,7 +118,7 @@ package manager.
 id = "youtube"                 # folder name, [a-z0-9-]
 name = "YouTube"
 version = "1.0.0"
-api = "1.0"                    # the API version it was built for
+api = "2.0"                    # the API version it was built for
 min_popamp = "0.8.0"           # optional: the oldest Popamp it works with
 kind = "source"
 description = "Plays YouTube videos and playlists through yt-dlp."
@@ -154,7 +156,7 @@ A `dsp` plug-in has `kind = "dsp"`, no `[source]` table and no
 permissions: it runs on every block of sound, so it may not start
 programs or reach the network. It may have settings.
 
-A `decoder` has `kind = "decoder"`, `api = "1.1"` or newer, no
+A `decoder` has `kind = "decoder"`, no
 permissions, and a `[decoder]` table instead of `[source]`:
 
 ```toml
@@ -166,13 +168,13 @@ An extension Popamp plays itself (`flac`, `mid`, `cue` and the rest) is
 refused: the built-in decoders always come first, so a plug-in adds
 formats and replaces none.
 
-A `broadcast` plug-in has `kind = "broadcast"` and `api = "1.2"` or
+A `broadcast` plug-in has `kind = "broadcast"` and
 newer. It may reach the network (`net`) and keep connections to servers
 (`stream`), and may not run programs or read files. `stream` is written
 like `net`, or `"*"` for the server the user enters. Its design is in
 [broadcast.md](broadcast.md).
 
-From API 1.2 a setting may also be of type `password` (no default),
+A setting may also be of type `password` (no default),
 `bool` (`default = "true"` or `"false"`), `choice` (with `options`, the
 default one of them) or `number` (with `min` and `max`, the default
 between them). A setting's `tab` puts it on a tab of the plug-in's
@@ -250,7 +252,7 @@ version asks for more:
   Hidden files and folders (`.ssh`, `.gnupg`, `.config`, browser
   profiles), `AppData` and `Library` in the home, and the player's own
   folders stay closed whatever was chosen.
-- **`beside`** (API 1.3, panel plug-ins): `beside = ["lrc"]` lets the
+- **`beside`** (panel plug-ins): `beside = ["lrc"]` lets the
   plug-in keep a file beside a track, named after it (`Song.lrc` beside
   `Song.flac`), through `popamp_beside_read` and `popamp_beside_write`,
   so lyrics found once need not be searched for again. Only `lrc` may be
@@ -283,9 +285,9 @@ Calls (JSON in and out; Rust types in `popamp-plugin-api`):
 
 | Call | Input | Output |
 |---|---|---|
-| `api_version` | none | `"1.0"`, the API it was built for |
-| `expand` | a location of a list (a playlist, a channel) | its tracks: location, title, length |
-| `describe` | a location | its tags: title, artist, length; or none |
+| `api_version` | none | `"2.0"`, the API it was built for |
+| `expand` | a location of a list (a playlist, a channel) | its tracks: location and tags |
+| `describe` | a location | its tags; or none |
 | `open` | a location | how to play it, below |
 
 `open` answers one of:
@@ -305,11 +307,39 @@ An error is a string the core shows in the title display.
 For YouTube, `open` runs yt-dlp, reads the stream URL and headers from
 its JSON and returns a `pipe` that starts ffmpeg on that URL.
 
+A track's tags are one record, the same as a line of the library file
+(`library.jsonl`): the Vorbis/Picard names (`title`, `artist`,
+`albumartist`, `tracknumber`, `date`...), `length_ms`, and any other key
+the plug-in likes (`country`, `cover_url`, `published`...), which the
+library keeps and can show in a column. A track is that record with its
+`location`.
+
+## How a catalog plays
+
+A source with a `[library]` table is a catalog: an entry of its own in
+the library's tree, next to the folders, named by `title`:
+
+```toml
+[library]
+title = "Internet radio"
+```
+
+It exports `browse` besides the source's calls: a folder's `id` in
+(empty for the top), its contents out: folders (`id`, `title`) and
+tracks. A folder given with its contents is already opened, so a
+catalog can answer with its whole tree, which the player asks for
+(`whole`) when the user ticked that; otherwise it gives one level and is
+asked again when the user opens a folder. Long contents come in parts
+named by `more`. The library shows a catalog's tracks like its own:
+they go into playlists, take ratings and count plays. A catalog's
+locations start with its id and a colon (`radio:jazz/96064`); the
+player gives them to it to `open`.
+
 ## How a dsp plug-in changes the sound
 
 | Call | Input | Output |
 |---|---|---|
-| `api_version` | none | `"1.0"` |
+| `api_version` | none | `"2.0"` |
 | `reset` | `{"rate": 44100}` | none |
 | `process` | a block, raw bytes | the block changed, as long |
 
@@ -330,7 +360,7 @@ plug-in of its own, so it may keep the open file in statics.
 
 | Call | Input | Output |
 |---|---|---|
-| `api_version` | none | `"1.1"` |
+| `api_version` | none | `"2.0"` |
 | `open_file` | `{"extension": "ape", "size": 1234}` | the stream, JSON |
 | `decode` | none | the next block, raw bytes; none at the end |
 | `seek` | the position in ms | the position reached |
@@ -366,7 +396,7 @@ usual. A paused player lets the monitor sleep.
 
 | Call | Input | Output |
 |---|---|---|
-| `api_version` | none | `"1.0"` |
+| `api_version` | none | `"2.0"` |
 | `scene` | none | the scene, JSON |
 | `frame` | the frame's numbers, raw bytes | `data_bytes` bytes for the shaders |
 
@@ -457,9 +487,11 @@ major version and the same or an older minor version; minor versions
 only add calls or optional fields. A plug-in built for another major
 version stays off, with a message naming both versions.
 
-**The API is under development: until Popamp 1.0 it can change with no
-compatibility with older plug-ins.** A new kind of plug-in moves the
-minor version (1.1 brought `decoder`); other changes are made in place.
+**The API is under development: it can change with no compatibility
+with older plug-ins.** A change to what is passed moves the major
+version (2.0 replaced `Tags` with the library's record of a track, so
+1.x plug-ins stay off until rebuilt); a new call or optional field moves
+the minor one.
 Dependents follow the crate's `main` branch, and `Cargo.lock` pins the
 commit. A plug-in's package names the oldest Popamp it runs on.
 

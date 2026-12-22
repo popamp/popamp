@@ -25,7 +25,7 @@ use popamp_core::meta::TrackMeta;
 use popamp_core::plformats::Item;
 use popamp_plugin_api::{
     bytes_of, calls, config, host, samples_of, Beside, BesideText, BesideWrite, Done, ExecOutput, ExecRequest, Feed, FileInfo, Format,
-    HttpRequest, Play, Publish, Range, ReadRequest, SetTimer, Stream, StreamOpen, Tags, Timer, Track, Version, STATE_MAX, VERSION,
+    HttpRequest, Play, Publish, Range, ReadRequest, SetTimer, Stream, StreamOpen, Timer, Track, Version, STATE_MAX, VERSION,
 };
 use popamp_skin::panel::{Panel, Words};
 use serde::de::DeserializeOwned;
@@ -499,12 +499,19 @@ impl Source for Plugin {
 
     fn expand(&self, location: &str, _cx: &Context) -> Result<Option<Vec<Item>>, String> {
         let tracks: Option<Vec<Track>> = self.call(calls::EXPAND, location)?;
-        Ok(tracks.map(|t| t.into_iter().map(|t| Item { location: t.location, title: t.title, length_ms: t.length_ms }).collect()))
+        Ok(tracks.map(|t| {
+            t.into_iter()
+                .map(|t| Item {
+                    location: t.location,
+                    meta: TrackMeta { title: t.meta.title, length_ms: t.meta.length_ms, ..TrackMeta::default() },
+                })
+                .collect()
+        }))
     }
 
     fn describe(&self, location: &str) -> Option<Result<TrackMeta, String>> {
-        match self.call::<str, Option<Tags>>(calls::DESCRIBE, location) {
-            Ok(tags) => tags.map(|t| Ok(meta_of(t))),
+        match self.call::<str, Option<TrackMeta>>(calls::DESCRIBE, location) {
+            Ok(tags) => tags.map(Ok),
             Err(e) => Some(Err(e)),
         }
     }
@@ -612,7 +619,7 @@ impl crate::broadcast::OnAir for Broadcaster {
         self.call(calls::FEED, &feed.to_bytes())
     }
 
-    fn track(&mut self, tags: &Tags) -> Result<(), String> {
+    fn track(&mut self, tags: &TrackMeta) -> Result<(), String> {
         let json = serde_json::to_vec(tags).map_err(|e| e.to_string())?;
         self.call(calls::TRACK, &json)
     }
@@ -926,7 +933,7 @@ impl FileDecoder for DecoderPlugin {
         if !(1..=768_000).contains(&stream.rate) {
             return Err(format!("plug-in {} gave the rate {}", plugin.manifest.id, stream.rate));
         }
-        let mut meta = meta_of(stream.tags);
+        let mut meta = stream.tags;
         meta.length_ms = meta.length_ms.or(stream.length_ms);
         meta.sample_rate = meta.sample_rate.or(Some(stream.rate));
         meta.codec = meta.codec.or_else(|| Some(extension.to_uppercase()));
@@ -991,46 +998,12 @@ impl AudioSource for Decoding {
 /// command the manifest writes.
 pub fn playback_of(play: Play, programs: &Programs) -> Result<Playback, String> {
     Ok(match play {
-        Play::Http { url } => Playback::Http(url),
+        Play::Http { url, headers } => Playback::Http { url, headers },
         Play::Pipe { command, vars, rate, seekable, tags } => {
             let (program, args) = programs.prepare(&command, &vars, seekable)?;
-            Playback::Pipe(Box::new(Pipe { program, args, rate, seekable, meta: meta_of(tags) }))
+            Playback::Pipe(Box::new(Pipe { program, args, rate, seekable, meta: tags }))
         }
     })
-}
-
-/// What a broadcast plug-in is told of a track.
-pub fn tags_of(m: &TrackMeta) -> Tags {
-    Tags {
-        title: m.title.clone(),
-        artist: m.artist.clone(),
-        album: m.album.clone(),
-        year: m.year.clone(),
-        genre: m.genre.clone(),
-        comment: m.comment.clone(),
-        length_ms: m.length_ms,
-        bitrate_kbps: m.bitrate_kbps,
-        sample_rate: m.sample_rate,
-        channels: m.channels,
-        codec: m.codec.clone(),
-    }
-}
-
-pub fn meta_of(t: Tags) -> TrackMeta {
-    TrackMeta {
-        title: t.title,
-        artist: t.artist,
-        album: t.album,
-        year: t.year,
-        genre: t.genre,
-        comment: t.comment,
-        length_ms: t.length_ms,
-        bitrate_kbps: t.bitrate_kbps,
-        sample_rate: t.sample_rate,
-        channels: t.channels,
-        codec: t.codec,
-        ..Default::default()
-    }
 }
 
 #[cfg(test)]
@@ -1042,7 +1015,7 @@ mod tests {
             r#"id = "t"
 name = "T"
 version = "1"
-api = "1.0"
+api = "2.0"
 kind = "source"
 [source]
 hosts = ["t.example"]
@@ -1114,12 +1087,20 @@ default = "ffmpeg"
     #[test]
     fn a_pipe_may_run_only_a_command_of_the_manifest() {
         let programs = programs(&[("ffmpeg", "/opt/ffmpeg")], "", Journal::default());
-        let pipe =
-            |command: &str| Play::Pipe { command: command.into(), vars: Vars::new(), rate: 48_000, seekable: false, tags: Tags::default() };
+        let pipe = |command: &str| Play::Pipe {
+            command: command.into(),
+            vars: Vars::new(),
+            rate: 48_000,
+            seekable: false,
+            tags: TrackMeta::default(),
+        };
         let Playback::Pipe(p) = playback_of(pipe("play"), &programs).unwrap() else { panic!() };
         assert_eq!((p.program.as_str(), p.args.as_slice()), ("/opt/ffmpeg", ["pipe:1".to_string()].as_slice()));
         assert!(playback_of(pipe("rm"), &programs).is_err());
-        assert_eq!(playback_of(Play::Http { url: "http://a".into() }, &programs), Ok(Playback::Http("http://a".into())));
+        assert_eq!(
+            playback_of(Play::Http { url: "http://a".into(), headers: Default::default() }, &programs),
+            Ok(Playback::http("http://a"))
+        );
     }
 
     // The program is a shell script.
@@ -1163,7 +1144,7 @@ default = "ffmpeg"
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("song.txt"), "la la").unwrap();
         let given = with_access(Access { folders: vec![dir.clone()], ..Default::default() });
-        assert_eq!(open(&given, "/files"), Ok(Playback::Http("http://files/la la".into())));
+        assert_eq!(open(&given, "/files"), Ok(Playback::http("http://files/la la")));
         let none = with_access(Access::default());
         assert_eq!(open(&none, "/files").unwrap_err(), "no folders");
         std::fs::remove_dir_all(dir).unwrap();
@@ -1203,7 +1184,13 @@ default = "ffmpeg"
         assert!(p.handles("https://test.invalid/a"));
         assert!(!p.handles("https://example.com/a"));
         let list = p.expand(&format!("{AT}/list"), &Context::default()).unwrap().unwrap();
-        assert_eq!(list[1], Item { location: format!("{AT}/list/2"), title: Some("Track 2".into()), length_ms: Some(2000) });
+        assert_eq!(
+            list[1],
+            Item {
+                location: format!("{AT}/list/2"),
+                meta: TrackMeta { title: Some("Track 2".into()), length_ms: Some(2000), ..TrackMeta::default() }
+            }
+        );
         assert_eq!(p.expand(&format!("{AT}/one"), &Context::default()), Ok(None));
         assert_eq!(p.describe(&format!("{AT}/a")).unwrap().unwrap().title.as_deref(), Some("Title of /a"));
         assert!(p.describe(&format!("{AT}/untagged")).is_none());
@@ -1211,13 +1198,13 @@ default = "ffmpeg"
 
     #[test]
     fn a_plugin_gets_its_settings_and_the_proxy() {
-        assert_eq!(open(&test_plugin(&[], CALL_TIME), "/config"), Ok(Playback::Http("http://hello/proxy:3128".into())));
-        assert_eq!(open(&test_plugin(&[("greeting", "hi")], CALL_TIME), "/config"), Ok(Playback::Http("http://hi/proxy:3128".into())));
+        assert_eq!(open(&test_plugin(&[], CALL_TIME), "/config"), Ok(Playback::http("http://hello/proxy:3128")));
+        assert_eq!(open(&test_plugin(&[("greeting", "hi")], CALL_TIME), "/config"), Ok(Playback::http("http://hi/proxy:3128")));
     }
 
     #[test]
     fn a_plugin_is_told_the_time() {
-        let Ok(Playback::Http(url)) = open(&test_plugin(&[], CALL_TIME), "/now") else { panic!() };
+        let Ok(Playback::Http { url, .. }) = open(&test_plugin(&[], CALL_TIME), "/now") else { panic!() };
         let told: u64 = url.strip_prefix("http://now/").unwrap().parse().unwrap();
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
         assert!(now.abs_diff(told) < 5_000, "told {told}, now {now}");
@@ -1475,7 +1462,7 @@ default = "ffmpeg"
         air.start().unwrap();
         air.feed(&Feed { rate: 44_100, music: vec![0.5; 512] }).unwrap();
         assert_eq!(air.feed(&Feed { rate: 44_100, music: vec![] }).unwrap_err(), "an empty feed", "the feed reached it as written");
-        air.track(&Tags { title: Some("Song".into()), ..Tags::default() }).unwrap();
+        air.track(&TrackMeta { title: Some("Song".into()), ..TrackMeta::default() }).unwrap();
         air.stop();
         assert_eq!(air.off(), None);
         let refusing = test_broadcast("refuse").broadcaster().unwrap().start();

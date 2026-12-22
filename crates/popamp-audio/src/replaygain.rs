@@ -63,7 +63,7 @@ fn measure(location: &str, sources: &Sources, cx: &Context) -> Result<Measured, 
     let playback = sources.of(location).open(location, cx)?;
     let path = match &playback {
         Playback::File(path) | Playback::Part { path, .. } => path.clone(),
-        Playback::Http(_) | Playback::Pipe(_) => return Err("not a local file".into()),
+        Playback::Http { .. } | Playback::Pipe(_) => return Err("not a local file".into()),
     };
     let stamp = Stamp::of(&path).ok_or("cannot read the file")?;
     let (mut dec, meta, ..) = open_playback(playback, location, 0, cx, Default::default())?;

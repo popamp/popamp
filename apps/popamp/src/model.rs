@@ -218,7 +218,7 @@ pub struct Model {
 
 /// How a bookmark shows in menus and lists: its title, else its location.
 fn bookmark_label(b: &Item) -> String {
-    b.title.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| b.location.clone())
+    b.meta.title.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| b.location.clone())
 }
 
 /// Local files get their tags read; other entries only when they came
@@ -251,7 +251,7 @@ fn expand(sources: &Sources, locations: Vec<String>, cx: &Context) -> Vec<Item> 
     for loc in locations {
         match sources.of(&loc).expand(&loc, cx) {
             Ok(Some(items)) => out.extend(items),
-            Ok(None) => out.push(Item { location: loc, title: None, length_ms: None }),
+            Ok(None) => out.push(Item { location: loc, ..Item::default() }),
             Err(e) => log::warn!("cannot expand {loc}: {e}"),
         }
     }
@@ -527,7 +527,7 @@ impl Model {
                 self.add(waiting, AddMode::Append);
             }
         }
-        let entries: Vec<Entry> = items.into_iter().map(Item::into_entry).collect();
+        let entries: Vec<Entry> = items.into_iter().map(Entry::from).collect();
         if entries.is_empty() {
             self.flash(tr!("player.nothingToAdd"));
             return;
@@ -592,7 +592,7 @@ impl Model {
     pub fn load_session(&mut self) {
         let path = self.paths.playlist_file();
         if let Ok(items) = plformats::read_file(&path) {
-            let entries: Vec<Entry> = items.into_iter().map(Item::into_entry).collect();
+            let entries: Vec<Entry> = items.into_iter().map(Entry::from).collect();
             for e in &entries {
                 if wants_meta(e) {
                     let _ = self.meta_tx.send((e.id, e.location.clone()));
@@ -1020,7 +1020,8 @@ impl Model {
     pub fn play_again(&mut self, played: &Played) {
         let at = self.playlist.entries().iter().position(|e| e.location == played.location);
         let at = at.unwrap_or_else(|| {
-            let item = Item { location: played.location.clone(), title: Some(played.title.clone()), length_ms: None };
+            let item =
+                Item { location: played.location.clone(), meta: TrackMeta { title: Some(played.title.clone()), ..TrackMeta::default() } };
             self.on_expanded(vec![item], AddMode::Append);
             self.playlist.len() - 1
         });
@@ -2520,8 +2521,12 @@ mod tests {
     /// A model whose playlist holds `n` local entries titled "Song 1"...
     fn with_songs(n: usize) -> Model {
         let mut m = Model::for_tests();
-        let items =
-            (1..=n).map(|i| Item { location: format!("/music/{i}.mp3"), title: Some(format!("Song {i}")), length_ms: None }).collect();
+        let items = (1..=n)
+            .map(|i| Item {
+                location: format!("/music/{i}.mp3"),
+                meta: TrackMeta { title: Some(format!("Song {i}")), ..TrackMeta::default() },
+            })
+            .collect();
         m.on_expanded(items, AddMode::Append);
         m
     }
@@ -2551,7 +2556,7 @@ mod tests {
     }
 
     fn titles(m: &Model) -> Vec<String> {
-        m.bookmarks.iter().map(|b| b.title.clone().unwrap_or_default()).collect()
+        m.bookmarks.iter().map(|b| b.meta.title.clone().unwrap_or_default()).collect()
     }
 
     #[test]
@@ -2898,11 +2903,8 @@ mod tests {
     #[test]
     fn explore_opens_each_folder_of_the_picked_files_once() {
         let mut m = with_songs(2);
-        let more = ["/other/a.flac", "http://radio.example/stream", "/music/sub/b.ogg"].map(|l| Item {
-            location: l.to_string(),
-            title: None,
-            length_ms: None,
-        });
+        let more = ["/other/a.flac", "http://radio.example/stream", "/music/sub/b.ogg"]
+            .map(|l| Item { location: l.to_string(), ..Item::default() });
         m.on_expanded(more.into(), AddMode::Append);
         m.playlist.select_range(0, 4);
         assert_eq!(m.explore_folders(), ["/music", "/other", "/music/sub"]);
@@ -2914,7 +2916,7 @@ mod tests {
     #[test]
     fn selected_playlist_files_are_rated_from_the_menu() {
         let mut m = with_songs(3);
-        m.on_expanded(vec![Item { location: "http://radio.example/stream".into(), title: None, length_ms: None }], AddMode::Append);
+        m.on_expanded(vec![Item { location: "http://radio.example/stream".into(), ..Item::default() }], AddMode::Append);
         let rate = m.playlist_row_menu().into_iter().find(|i| i.label == "Rate item(s)").expect("in the item menu");
         let labels: Vec<&str> = rate.sub.iter().map(|i| i.label.as_str()).collect();
         assert_eq!(labels, ["★★★★★", "★★★★☆", "★★★☆☆", "★★☆☆☆", "★☆☆☆☆", "No rating"]);
@@ -3011,7 +3013,7 @@ mod tests {
         m.lib_queue.extend(["/lib/a.mp3", "/lib/b.mp3"].map(Entry::new));
         m.play_in(Source::Library, 0);
         sounding(&m);
-        let item = Item { location: "/lib/z.mp3".into(), title: None, length_ms: None };
+        let item = Item { location: "/lib/z.mp3".into(), ..Item::default() };
         m.on_expanded(vec![item], AddMode::PlayNext);
         assert_eq!(m.playlist.len(), 3, "Play next adds to the playlist");
         m.next();

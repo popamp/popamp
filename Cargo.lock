@@ -3140,6 +3140,7 @@ dependencies = [
  "encoding_rs",
  "fastrand",
  "log",
+ "popamp-plugin-api",
  "serde",
  "serde_json",
  "toml 1.1.8+spec-1.1.0",
@@ -3147,10 +3148,11 @@ dependencies = [
 
 [[package]]
 name = "popamp-plugin-api"
-version = "1.3.0"
-source = "git+https://github.com/popamp/popamp-plugin-api?branch=main#0b2e626294894903b88199733b695349fda29af7"
+version = "2.0.0"
+source = "git+https://github.com/popamp/popamp-plugin-api?branch=api-2#e1ebd3fa7e5ad5bae767006ba795784388fd2484"
 dependencies = [
  "serde",
+ "serde_json",
 ]
 
 [[package]]
