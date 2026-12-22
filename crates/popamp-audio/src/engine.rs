@@ -1384,6 +1384,77 @@ mod tests {
         assert_eq!(seen, ["started 1", "changed 2", "finished 2"]);
     }
 
+    /// A catalog whose server cannot be reached: its tracks are streams
+    /// from an address nobody answers on.
+    struct Offline(String);
+
+    impl Offline {
+        fn new() -> Offline {
+            let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+            Offline(format!("http://{closed}/track"))
+        }
+    }
+
+    impl crate::source::Source for Offline {
+        fn id(&self) -> &str {
+            "cat"
+        }
+        fn handles(&self, location: &str) -> bool {
+            location.starts_with("cat:")
+        }
+        fn expand(&self, _: &str, _: &Context) -> Result<Option<Vec<popamp_core::plformats::Item>>, String> {
+            Ok(None)
+        }
+        fn describe(&self, _: &str) -> Option<Result<TrackMeta, String>> {
+            None
+        }
+        fn open(&self, _: &str, _: &Context) -> Result<Playback, String> {
+            Ok(Playback::http(&self.0))
+        }
+    }
+
+    fn offline() -> Sources {
+        let sources = Sources::default();
+        sources.set_plugins(vec![Arc::new(Offline::new())], Default::default());
+        sources
+    }
+
+    #[test]
+    fn a_catalog_track_without_a_network_fails_at_once_for_the_player_to_skip() {
+        let (engine, events) = engine_with(offline());
+        engine.send(EngineCmd::Open { id: 1, location: "cat:1".into(), start_ms: 0 });
+        let first = events.recv_timeout(Duration::from_secs(3));
+        assert!(matches!(first, Ok(EngineEvent::Error { id: 1, .. })), "got {first:?}");
+    }
+
+    /// Opened ahead for the crossfade, it fails while the current one plays.
+    #[test]
+    fn a_next_catalog_track_without_a_network_lets_the_current_one_play_whole() {
+        let meter = Arc::new(parking_lot::Mutex::new((0, 0.0)));
+        let a = level_wav("before-offline", 1000, 16_384);
+        let (_engine, events) = engine_given(
+            offline(),
+            vec![
+                EngineCmd::Config { device: "null".into(), buffer_ms: 150, fade_ms: 0, crossfade_ms: 300, cx: Context::default() },
+                EngineCmd::Effects(vec![Box::new(Meter(meter.clone()))]),
+                EngineCmd::Open { id: 1, location: a.to_string_lossy().into(), start_ms: 0 },
+                EngineCmd::SetNext(Some((2, "cat:2".into()))),
+            ],
+        );
+        let seen: Vec<String> = std::iter::from_fn(|| events.recv_timeout(Duration::from_secs(3)).ok())
+            .map(|e| match e {
+                EngineEvent::Started { id, .. } => format!("started {id}"),
+                EngineEvent::Error { id, .. } => format!("error {id}"),
+                other => format!("{other:?}"),
+            })
+            .filter(|e| !e.starts_with("Listened"))
+            .take(2)
+            .collect();
+        let _ = std::fs::remove_file(a);
+        assert_eq!(seen, ["started 1", "error 2"]);
+        assert_eq!(meter.lock().0, 44_100, "the current track was cut short");
+    }
+
     /// Writes down what the engine asks of it.
     struct Recorder(Arc<parking_lot::Mutex<Vec<String>>>);
 
