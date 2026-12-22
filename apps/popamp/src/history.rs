@@ -24,7 +24,7 @@ impl HistoryPanel {
         let mut form = Form::new(w, 10 + 24 + 8 + list_h + 10 + BUTTON.1 + 10);
         form.add(Rect::new(10, 10, 70, 24), Widget::Label { text: tr!("history.searchFor").into(), dim: false });
         let search = form.add(Rect::new(80, 10, w - 90, 24), Widget::Input { text: String::new(), cursor: 0 });
-        let list = form.add(Rect::new(10, 42, w - 20, list_h), Widget::List { rows: vec![], selected: None, scroll: 0 });
+        let list = form.add(Rect::new(10, 42, w - 20, list_h), Widget::list());
         let by = 42 + list_h + 10;
         button(&mut form, w - 2 * BUTTON.0 - 16, by, tr!("history.play"), Act::Ok, true);
         button(&mut form, w - BUTTON.0 - 10, by, tr!("common.close"), Act::Close, false);

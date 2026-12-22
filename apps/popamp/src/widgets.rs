@@ -58,10 +58,14 @@ pub enum Widget<A> {
         text: String,
         cursor: usize,
     },
+    /// Rows of text; a row with tabs is a row of columns. With `ticks`,
+    /// one a row, each row has a check box that a click on it flips, and
+    /// its first column, a short key, takes a quarter of the width.
     List {
         rows: Vec<String>,
         selected: Option<usize>,
         scroll: usize,
+        ticks: Vec<bool>,
     },
     Button {
         label: String,
@@ -100,6 +104,13 @@ pub enum Widget<A> {
         image: Option<Bitmap>,
         note: String,
     },
+}
+
+impl<A> Widget<A> {
+    /// An empty list, filled with [`Form::set_rows`].
+    pub fn list() -> Widget<A> {
+        Widget::List { rows: Vec::new(), selected: None, scroll: 0, ticks: Vec::new() }
+    }
 }
 
 /// One page listed in a [`Widget::Pages`].
@@ -610,6 +621,23 @@ impl<A: Copy + PartialEq> Form<A> {
         }
     }
 
+    /// The check boxes of list `i`, one a row.
+    #[cfg_attr(not(linux_like), allow(dead_code))] // the file types use them
+    pub fn ticks(&self, i: usize) -> &[bool] {
+        match &self.controls[i].1 {
+            Widget::List { ticks, .. } => ticks,
+            _ => &[],
+        }
+    }
+
+    /// Gives list `i` check boxes, one a row, ticked as `new` says.
+    #[cfg_attr(not(linux_like), allow(dead_code))]
+    pub fn set_ticks(&mut self, i: usize, new: Vec<bool>) {
+        if let Widget::List { ticks, .. } = &mut self.controls[i].1 {
+            *ticks = new;
+        }
+    }
+
     /// The selected row of list `i`.
     pub fn selected(&self, i: usize) -> Option<usize> {
         match &self.controls[i].1 {
@@ -620,7 +648,7 @@ impl<A: Copy + PartialEq> Form<A> {
 
     /// Replaces the rows of list `i`, selecting `select` (clamped).
     pub fn set_rows(&mut self, i: usize, new_rows: Vec<String>, select: Option<usize>) {
-        if let Widget::List { rows, selected, scroll } = &mut self.controls[i].1 {
+        if let Widget::List { rows, selected, scroll, .. } = &mut self.controls[i].1 {
             *selected = select.filter(|_| !new_rows.is_empty()).map(|s| s.min(new_rows.len() - 1));
             *rows = new_rows;
             *scroll = 0;
@@ -680,13 +708,16 @@ impl<A: Copy + PartialEq> Form<A> {
                 *cursor = text.chars().count();
                 Event::None
             }
-            Widget::List { rows, selected, scroll } => {
+            Widget::List { rows, selected, scroll, ticks } => {
                 self.focus = Some(i);
                 let row = ((y - rect.y - 2) / ROW_H) as usize + *scroll;
                 if row >= rows.len() {
                     return Event::None;
                 }
                 *selected = Some(row);
+                if let Some(tick) = ticks.get_mut(row) {
+                    *tick = !*tick;
+                }
                 if double {
                     Event::Activated
                 } else {
@@ -871,7 +902,7 @@ impl<A: Copy + PartialEq> Form<A> {
                     draw_input(pen, *r, &"*".repeat(text.chars().count()), *cursor, focused, ink)
                 }
                 Widget::Input { text, cursor } => draw_input(pen, *r, text, *cursor, focused, ink),
-                Widget::List { rows, selected, scroll } => draw_list(pen, *r, rows, *selected, *scroll, focused),
+                Widget::List { rows, selected, scroll, ticks } => draw_list(pen, *r, rows, ticks, *selected, *scroll, focused),
                 Widget::Button { label, default, .. } => draw_button(pen, *r, label, self.pressed == Some(i), *default, ink),
                 Widget::Check { label, checked, .. } => draw_check(pen, *r, label, *checked, ink),
                 Widget::Group { label } => draw_group(pen, *r, label),
@@ -967,22 +998,33 @@ fn draw_input(pen: &mut Pen, r: Rect, text: &str, cursor: usize, focused: bool, 
     }
 }
 
-fn draw_list(pen: &mut Pen, r: Rect, rows: &[String], selected: Option<usize>, scroll: usize, focused: bool) {
+fn draw_list(pen: &mut Pen, r: Rect, rows: &[String], ticks: &[bool], selected: Option<usize>, scroll: usize, focused: bool) {
     sunken(pen, r, focused);
     let page = ((r.h - 4) / ROW_H) as usize;
+    let boxed = if ticks.is_empty() { 0 } else { 20 };
     for (n, row) in rows.iter().enumerate().skip(scroll).take(page) {
         let y = r.y + 2 + (n - scroll) as i32 * ROW_H;
         let sel = selected == Some(n);
         if sel {
             pen.fill(r.x + 2, y, r.w - 4, ROW_H, if focused { HILITE } else { mix(HILITE, FIELD_BG, 0.5) });
         }
-        // A row with tabs is a row of columns of equal width.
-        let cols = row.split('\t').count() as i32;
-        let col = (r.w - 4) / cols;
-        for (n, cell) in row.split('\t').enumerate() {
-            let x = r.x + 2 + n as i32 * col;
+        if let Some(&on) = ticks.get(n) {
+            draw_check(pen, Rect::new(r.x + 5, y, 16, ROW_H), "", on, TEXT);
+        }
+        // A row with tabs is a row of columns: of equal width, or after
+        // a check box a quarter for the first and the rest for the others.
+        let (x0, w) = (r.x + 2 + boxed, r.w - 4 - boxed);
+        let cells: Vec<&str> = row.split('\t').collect();
+        let mut x = x0;
+        for (k, cell) in cells.iter().enumerate() {
+            let col = match (boxed, k) {
+                (0, _) => w / cells.len() as i32,
+                (_, 0) if cells.len() > 1 => w / 4,
+                _ => (w - w / 4) / (cells.len() as i32 - 1).max(1),
+            };
             let t = pen.fit(cell, col - 8);
             pen.text(x + 3, y + (ROW_H - FONT_PX as i32) / 2 - 1, &t, TEXT, x, col - 2);
+            x += col;
         }
     }
     // A thin bar on the right shows where the visible rows are.
@@ -1131,7 +1173,8 @@ mod tests {
     fn form() -> (Form<Act>, usize, usize) {
         let mut f = Form::new(300, 200);
         let input = f.add(Rect::new(10, 10, 200, 22), Widget::Input { text: String::new(), cursor: 0 });
-        let list = f.add(Rect::new(10, 40, 200, 4 + 5 * ROW_H), Widget::List { rows: rows(20), selected: Some(0), scroll: 0 });
+        let list =
+            f.add(Rect::new(10, 40, 200, 4 + 5 * ROW_H), Widget::List { rows: rows(20), selected: Some(0), scroll: 0, ticks: vec![] });
         f.add(Rect::new(10, 150, 80, 24), Widget::Button { label: "OK".into(), action: Act::Ok, default: true });
         f.add(Rect::new(100, 150, 80, 24), Widget::Button { label: "Cancel".into(), action: Act::Cancel, default: false });
         (f, input, list)
@@ -1252,7 +1295,7 @@ mod tests {
         assert_eq!(f.key(Key::Enter), Event::Clicked(Act::Ok));
         assert_eq!(f.key(Key::Escape), Event::Cancel);
         let mut plain: Form<Act> = Form::new(100, 100);
-        plain.add(Rect::new(0, 0, 100, 100), Widget::List { rows: rows(2), selected: Some(0), scroll: 0 });
+        plain.add(Rect::new(0, 0, 100, 100), Widget::List { rows: rows(2), selected: Some(0), scroll: 0, ticks: vec![] });
         assert_eq!(plain.key(Key::Enter), Event::Activated);
     }
 
@@ -1349,7 +1392,7 @@ mod tests {
         f.add(Rect::new(0, 0, 80, 4 + 2 * PAGE_H), Widget::Pages { entries, selected: 0, action: Act::Cancel });
         let field = f.add_on(0, Rect::new(100, 10, 100, 22), Widget::Input { text: String::new(), cursor: 0 });
         f.add_on(1, Rect::new(100, 10, 100, 22), Widget::Check { label: "x".into(), checked: false, action: Act::Flag });
-        f.add_on(1, Rect::new(100, 40, 100, 4 + 3 * ROW_H), Widget::List { rows: rows(3), selected: None, scroll: 0 });
+        f.add_on(1, Rect::new(100, 40, 100, 4 + 3 * ROW_H), Widget::List { rows: rows(3), selected: None, scroll: 0, ticks: vec![] });
         f.add(Rect::new(100, 150, 80, 24), Widget::Button { label: "OK".into(), action: Act::Ok, default: true });
         assert_eq!(f.mouse_down(105, 15, false), Event::None, "the field, not the check box under it");
         type_text(&mut f, "a");
