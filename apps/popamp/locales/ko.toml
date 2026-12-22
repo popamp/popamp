@@ -517,6 +517,8 @@ deleteSmartPlaylistAsk = "스마트 재생목록 “{name}”을(를) 삭제할�
 deleteFiles = "파일 삭제"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["파일 {n}개를 디스크에서 완전히 삭제할까요?\n\n{files}"]
+# CANNOT DELETE SOME FILES, SEE THE LOG
+cannotDelete = "일부 파일을 삭제하지 못함, 로그 참조"
 # SAVE FAILED: {e}
 saveFailed = "저장 실패: {e}"
 # EMPTY EQ FILE

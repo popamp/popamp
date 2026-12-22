@@ -1186,7 +1186,7 @@ impl LibraryPane {
 
     /// The library or a playlist changed: what each list has is counted
     /// again, and what is on screen found again.
-    fn changed(&mut self) {
+    pub(crate) fn changed(&mut self) {
         self.recount();
         self.refresh();
     }
@@ -2819,6 +2819,9 @@ impl Model {
             if self.library.renamable().is_some() {
                 items.push(MenuItem::cmd(tr!("library.menu.rename"), "", Command::LibraryRenameTrack));
             }
+            if self.library.selected_paths().iter().any(|p| popamp_core::playlist::is_file(p)) {
+                items.push(MenuItem::cmd(tr!("menu.buttons.deleteSelectedFiles"), "", Command::LibraryDeleteFiles));
+            }
         }
         if self.library.picked_album_folder().is_some() {
             items.extend([MenuItem::sep(), MenuItem::cmd(tr!("library.menu.openFolder"), "", Command::LibraryOpenFolder)]);
@@ -3956,7 +3959,7 @@ mod tests {
         right_click(&mut m, first);
         let track = labels(&m);
         assert_eq!(m.library.selected_paths(), ["/music/1.mp3"], "the row under the mouse");
-        assert_eq!(track, ["Play", "Add to playlist", "Play next", "Rate", "File info…"]);
+        assert_eq!(track, ["Play", "Add to playlist", "Play next", "Rate", "File info…", "Physically remove selected file(s)…"]);
         right_click(&mut m, parts.views);
         let lists = labels(&m);
         assert!(lists.iter().all(|l| !track.contains(l)), "{lists:?}");
@@ -4362,6 +4365,32 @@ mod tests {
         assert_eq!(p.press_middle(AT, rows.x + 5, rows.y + 3 * (PX + 3) + 2), Some(Command::LibraryEnqueue));
         assert_eq!(p.picked(), ["/more/4.mp3"]);
         assert_eq!(p.press_middle(AT, rows.x + 5, rows.y + 30 * (PX + 3)), None, "below the rows");
+    }
+
+    #[test]
+    fn delete_from_disk_takes_the_picked_files_off_the_disk_the_library_and_the_playlist() {
+        use crate::dialogs::{DialogResult, Request};
+        let mut m = Model::for_tests();
+        let music = m.paths.config_dir.join("music");
+        std::fs::create_dir_all(&music).unwrap();
+        let [a, b] = ["a.mp3", "b.mp3"].map(|n| {
+            std::fs::write(music.join(n), b"not music").unwrap();
+            music.join(n).to_string_lossy().into_owned()
+        });
+        m.library.lib.tracks = vec![track(&a, "A", "", "Song A"), track(&b, "B", "", "Song B")];
+        m.library.changed();
+        m.on_expanded(vec![popamp_core::plformats::Item { location: a.clone(), meta: TrackMeta::default() }], AddMode::Append);
+        let row = m.library.shown.iter().position(|&i| m.library.lib.tracks[i].path == a).unwrap();
+        m.library.select_only(row);
+        assert!(labels(&m).iter().any(|l| l.starts_with("Physically remove")), "{:?}", labels(&m));
+        m.exec(Command::LibraryDeleteFiles);
+        let Some(UiReq::Dialog(kind, Request::Question { text, .. })) = m.ui.pop() else { panic!("no question") };
+        assert!(text.starts_with("Permanently delete 1 file"), "{text}");
+        m.on_dialog(DialogResult { kind, values: vec!["yes".into()] });
+        assert!(!Path::new(&a).exists() && Path::new(&b).exists());
+        assert_eq!(titles(&m.library), ["Song B"]);
+        assert!(m.playlist.is_empty(), "the playlist had it too");
+        assert_eq!(Library::load(&m.paths.library_file()).tracks.len(), 1, "kept so");
     }
 
     #[test]
