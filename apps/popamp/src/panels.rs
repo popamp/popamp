@@ -6,7 +6,8 @@
 
 use crate::fileinfo::{AlbumArt, FileInfo};
 #[cfg(linux_like)]
-use crate::filetypes::Group;
+#[cfg(linux_like)]
+use crate::filetypes::{Group, FORMATS};
 use crate::i18n::Lang;
 use crate::model::{Model, UiReq};
 use crate::museum::{self, Fetched, Job};
@@ -47,9 +48,9 @@ pub enum Act {
     Flag(Flag),
     /// A section of Preferences was picked.
     Section,
-    /// A file type check box, read on OK.
+    /// Ticks these file types and clears the others.
     #[cfg(linux_like)]
-    FileType,
+    TickTypes(Ticks),
     /// Opens the system's default apps.
     #[cfg(windows)]
     DefaultApps,
@@ -305,7 +306,7 @@ impl JumpToFile {
         let mut form = Form::new(w, 10 + 24 + 8 + list_h + 10 + BUTTON.1 + 10);
         form.add(Rect::new(10, 10, 70, 24), Widget::Label { text: tr!("jumpToFile.searchFor").into(), dim: false });
         let search = form.add(Rect::new(80, 10, w - 90, 24), Widget::Input { text: String::new(), cursor: 0 });
-        let list = form.add(Rect::new(10, 42, w - 20, list_h), Widget::List { rows: vec![], selected: None, scroll: 0 });
+        let list = form.add(Rect::new(10, 42, w - 20, list_h), Widget::list());
         let by = 42 + list_h + 10;
         button(&mut form, w - 2 * BUTTON.0 - 16, by, tr!("jumpToFile.jump"), Act::Ok, true);
         button(&mut form, w - BUTTON.0 - 10, by, tr!("common.close"), Act::Close, false);
@@ -593,6 +594,26 @@ fn missing_text(model: &Model) -> String {
     }
 }
 
+/// Which file types a button of the File types page ticks.
+#[cfg(linux_like)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ticks {
+    All,
+    Audio,
+    None,
+}
+
+#[cfg(linux_like)]
+impl Ticks {
+    fn takes(self, group: Group) -> bool {
+        match self {
+            Ticks::All => true,
+            Ticks::Audio => group == Group::Audio,
+            Ticks::None => false,
+        }
+    }
+}
+
 #[cfg(linux_like)]
 type FileTypes = crate::filetypes::Desktop;
 /// Windows and macOS keep the choice to themselves.
@@ -614,13 +635,22 @@ enum Section {
     Playback,
     Library,
     Desktop,
+    FileTypes,
     Internet,
     Shortcuts,
 }
 
 impl Section {
-    const ALL: [Section; 7] =
-        [Section::Windows, Section::Playlist, Section::Playback, Section::Library, Section::Desktop, Section::Internet, Section::Shortcuts];
+    const ALL: [Section; 8] = [
+        Section::Windows,
+        Section::Playlist,
+        Section::Playback,
+        Section::Library,
+        Section::Desktop,
+        Section::FileTypes,
+        Section::Internet,
+        Section::Shortcuts,
+    ];
 
     fn label(self) -> &'static str {
         match self {
@@ -629,6 +659,7 @@ impl Section {
             Section::Playback => tr!("prefs.page.playback"),
             Section::Library => tr!("prefs.page.mediaLibrary"),
             Section::Desktop => tr!("prefs.page.desktop"),
+            Section::FileTypes => tr!("prefs.page.fileTypes"),
             Section::Internet => tr!("prefs.page.internet"),
             Section::Shortcuts => tr!("prefs.page.shortcuts"),
         }
@@ -644,7 +675,7 @@ impl Section {
             Section::Library => &[Flag::ScanAtStart, Flag::ScanPeriodically, Flag::ListPanes, Flag::LibraryTopStrip],
             Section::Desktop => &[Flag::TrayIcon, Flag::MinimizeToTray, Flag::NotifyTracks, Flag::GlobalHotkeys],
             Section::Internet => &[Flag::CheckUpdates],
-            Section::Shortcuts => &[],
+            Section::FileTypes | Section::Shortcuts => &[],
         }
     }
 
@@ -654,19 +685,19 @@ impl Section {
             Section::Playback => &[Field::FadeMs, Field::CrossfadeMs, Field::BufferMs, Field::ReadAheadMb, Field::SoundFont],
             Section::Internet => &[Field::Proxy, Field::StreamBufferS],
             Section::Library => &[Field::RescanMinutes, Field::ListenPercent],
-            Section::Windows | Section::Desktop | Section::Shortcuts => &[],
+            Section::Windows | Section::Desktop | Section::FileTypes | Section::Shortcuts => &[],
         }
     }
 }
 
 pub struct Preferences {
     form: Form<Act>,
-    /// Where the default players are chosen, and the check box of each
-    /// group in [`Group::ALL`] order.
+    /// Where the default players are chosen, and the list with a check
+    /// box for each format, in [`FORMATS`] order.
     #[cfg_attr(not(linux_like), allow(dead_code))]
     file_types: FileTypes,
     #[cfg(linux_like)]
-    type_checks: [usize; 3],
+    type_list: usize,
     fields: Vec<(Field, usize)>,
     /// The devices to play on, and the list that shows them.
     devices: Vec<Device>,
@@ -713,7 +744,7 @@ impl ShortcutEditor {
         }
         let y = y + 20;
         let list_h = SHORTCUT_ROWS * ROW_H + 4;
-        let list = form.add_on(page, Rect::new(x, y, w, list_h), Widget::List { rows: vec![], selected: None, scroll: 0 });
+        let list = form.add_on(page, Rect::new(x, y, w, list_h), Widget::list());
         let y = y + list_h + 8;
         let names = |v: &[&'static str]| v.iter().map(|s| crate::i18n::tr(s).to_string()).collect::<Vec<_>>();
         let mut choice = |n: i32, options: Vec<String>| {
@@ -781,6 +812,9 @@ impl ShortcutEditor {
     }
 }
 
+/// Rows the list of file types shows at once.
+#[cfg(linux_like)]
+const TYPE_ROWS: i32 = 12;
 /// Rows the device list shows at once.
 const DEVICE_ROWS: i32 = 4;
 /// The labels of the typed values in Preferences: "Count a play after
@@ -797,7 +831,7 @@ impl Preferences {
         let mut bottom = 14 + entries.len() as i32 * PAGE_H;
         let mut fields = Vec::new();
         #[cfg(linux_like)]
-        let mut type_checks = [0; 3];
+        let mut type_list = 0;
         let mut device_list = 0;
         let mut shortcuts = None;
         let mut missing_note = 0;
@@ -836,7 +870,7 @@ impl Preferences {
                         Rect::new(x0 + 4, y, LABEL_W, 24),
                         Widget::Label { text: tr!("prefs.outputDevice").into(), dim: false },
                     );
-                    let list = Widget::List { rows: vec![], selected: None, scroll: 0 };
+                    let list = Widget::list();
                     let r = Rect::new(x0 + 4 + LABEL_W, y, cw - 4 - LABEL_W, DEVICE_ROWS * ROW_H + 4);
                     device_list = form.add_on(page, r, list);
                     form.set_rows(device_list, devices.iter().map(|d| d.label.clone()).collect(), current);
@@ -852,33 +886,47 @@ impl Preferences {
                 Section::Desktop => {
                     language = language_choice(&mut form, page, Rect::new(x0 + 4, y, cw - 4, 24), &s.language);
                     y += 34;
-                    form.add_on(page, Rect::new(x0, y, cw, 22 + 3 * 22), Widget::Group { label: tr!("prefs.openWithPopamp").into() });
+                }
+                Section::FileTypes => {
                     #[cfg(linux_like)]
                     {
-                        let on = file_types.defaults();
-                        type_checks = std::array::from_fn(|n| {
-                            let label = Group::ALL[n].label().into();
-                            let r = Rect::new(x0 + 12, y + 20 + n as i32 * 22, cw - 24, 20);
-                            form.add_on(page, r, Widget::Check { label, checked: on[n], action: Act::FileType })
-                        });
+                        let help = tr!("prefs.fileTypesHelp").into();
+                        form.add_on(page, Rect::new(x0 + 4, y - 10, cw - 8, 20), Widget::Label { text: help, dim: true });
+                        y += 14;
+                        let r = Rect::new(x0 + 4, y, cw - 8, TYPE_ROWS * ROW_H + 4);
+                        type_list = form.add_on(page, r, Widget::list());
+                        form.set_rows(type_list, FORMATS.iter().map(|f| format!("{}\t{}", f.ext, f.about)).collect(), None);
+                        form.set_ticks(type_list, file_types.defaults());
+                        y += r.h + 8;
+                        let buttons = [
+                            (tr!("prefs.ticksAudio"), Ticks::Audio),
+                            (tr!("prefs.ticksAll"), Ticks::All),
+                            (tr!("prefs.ticksNone"), Ticks::None),
+                        ];
+                        for (n, (label, ticks)) in buttons.into_iter().enumerate() {
+                            let r = Rect::new(x0 + 4 + n as i32 * (BUTTON.0 + 26), y, BUTTON.0 + 20, BUTTON.1);
+                            form.add_on(page, r, Widget::Button { label: label.into(), action: Act::TickTypes(ticks), default: false });
+                        }
+                        y += BUTTON.1 + 10;
                     }
                     #[cfg(windows)]
                     {
                         let note = tr!("prefs.windowsDefaultApps").into();
-                        form.add_on(page, Rect::new(x0 + 12, y + 20, cw - 24, 24), Widget::Label { text: note, dim: false });
-                        let r = Rect::new(x0 + 12, y + 48, BUTTON.0 + 20, BUTTON.1);
+                        form.add_on(page, Rect::new(x0 + 12, y, cw - 24, 24), Widget::Label { text: note, dim: false });
+                        let r = Rect::new(x0 + 12, y + 28, BUTTON.0 + 20, BUTTON.1);
                         form.add_on(
                             page,
                             r,
                             Widget::Button { label: tr!("prefs.defaultApps").into(), action: Act::DefaultApps, default: false },
                         );
+                        y += 28 + BUTTON.1 + 10;
                     }
                     #[cfg(target_os = "macos")]
                     {
                         let note = tr!("prefs.macDefaultApps").into();
-                        form.add_on(page, Rect::new(x0 + 12, y + 20, cw - 24, 24), Widget::Label { text: note, dim: false });
+                        form.add_on(page, Rect::new(x0 + 12, y, cw - 24, 24), Widget::Label { text: note, dim: false });
+                        y += 34;
                     }
-                    y += 30 + 3 * 22;
                 }
                 Section::Library => {
                     let r = Rect::new(x0 + 4, y, cw - 8, 24);
@@ -913,7 +961,7 @@ impl Preferences {
             form,
             file_types,
             #[cfg(linux_like)]
-            type_checks,
+            type_list,
             fields,
             devices,
             device_list,
@@ -951,6 +999,11 @@ impl Preferences {
             }
             Event::Selected => {
                 self.shortcuts.follow(&mut self.form);
+                true
+            }
+            #[cfg(linux_like)]
+            Event::Clicked(Act::TickTypes(ticks)) => {
+                self.form.set_ticks(self.type_list, FORMATS.iter().map(|f| ticks.takes(f.group)).collect());
                 true
             }
             #[cfg(windows)]
@@ -993,7 +1046,7 @@ impl Preferences {
         model.pl_dirty += 1;
         // The rest is kept either way; a file that cannot be written says so.
         #[cfg(linux_like)]
-        if let Err(e) = self.file_types.set(self.type_checks.map(|i| self.form.checked(i))) {
+        if let Err(e) = self.file_types.set(self.form.ticks(self.type_list)) {
             self.form.set_label(self.status, e);
             return true;
         }
@@ -1017,7 +1070,7 @@ impl SkinBrowser {
     fn new(model: &Model) -> SkinBrowser {
         let (w, list_h) = (380, 4 + 16 * ROW_H);
         let mut form = Form::new(w, 10 + list_h + 10 + BUTTON.1 + 10);
-        let list = form.add(Rect::new(10, 10, w - 20, list_h), Widget::List { rows: vec![], selected: None, scroll: 0 });
+        let list = form.add(Rect::new(10, 10, w - 20, list_h), Widget::list());
         let by = 10 + list_h + 10;
         form.add(
             Rect::new(10, by, 120, BUTTON.1),
@@ -1109,7 +1162,7 @@ impl SkinMuseum {
         let search = form.add(Rect::new(10, 10, list_w - 80, 24), Widget::Input { text: String::new(), cursor: 0 });
         button(&mut form, 10 + list_w - 74, 10, tr!("common.search"), Act::Search, true);
         let list_h = 4 + 16 * ROW_H;
-        let list = form.add(Rect::new(10, 42, list_w, list_h), Widget::List { rows: vec![], selected: None, scroll: 0 });
+        let list = form.add(Rect::new(10, 42, list_w, list_h), Widget::list());
         button(&mut form, 10, 42 + list_h + 8, tr!("skinMuseum.more"), Act::More, false);
         let shot = form.add(Rect::new(10 + list_w + 10, 10, shot_w, shot_h), Widget::Image { image: None, note: String::new() });
         let y = 10 + shot_h + 14;
@@ -1607,10 +1660,21 @@ pub(crate) mod tests {
     }
 
     #[cfg(linux_like)]
-    fn type_check(p: &mut Panel, m: &mut Model, g: Group) -> Rect {
+    fn type_check(p: &mut Panel, m: &mut Model, ext: &str) -> Rect {
         let Panel::Prefs(pr) = &*p else { panic!("not preferences") };
-        let i = pr.type_checks[Group::ALL.iter().position(|&x| x == g).unwrap()];
-        reach(p, m, i)
+        let (list, row) = (pr.type_list, FORMATS.iter().position(|f| f.ext == ext).unwrap() as i32);
+        let r = reach(p, m, list);
+        if row >= TYPE_ROWS {
+            p.form_mut().wheel(r.x + 4, r.y + 4, -3);
+        }
+        let Widget::List { scroll, .. } = p.form().widget(list) else { unreachable!() };
+        Rect::new(r.x + 4, r.y + 2 + (row - *scroll as i32) * ROW_H, 10, ROW_H - 4)
+    }
+
+    #[cfg(linux_like)]
+    fn ticked(p: &Panel) -> Vec<&'static str> {
+        let Panel::Prefs(pr) = p else { panic!("not preferences") };
+        FORMATS.iter().zip(pr.form.ticks(pr.type_list)).filter(|(_, &on)| on).map(|(f, _)| f.ext).collect()
     }
 
     #[cfg(linux_like)]
@@ -1620,16 +1684,45 @@ pub(crate) mod tests {
         let types = test_types("ok");
         let root = types.config.parent().unwrap().to_path_buf();
         let mut p = Panel::Prefs(Preferences::new(&m, vec![], types));
-        let r = type_check(&mut p, &mut m, Group::Playlists);
-        click(&mut p, &mut m, r);
+        for name in ["FLAC", "PLS"] {
+            let r = type_check(&mut p, &mut m, name);
+            click(&mut p, &mut m, r);
+        }
         assert!(!root.exists(), "nothing written before OK");
         assert!(!press(&mut p, &mut m, Key::Enter));
         let Panel::Prefs(pr) = &p else { unreachable!() };
-        assert_eq!(pr.file_types.defaults(), [false, true, false]);
+        let on: Vec<&str> = FORMATS.iter().zip(pr.file_types.defaults()).filter(|(_, on)| *on).map(|(f, _)| f.ext).collect();
+        assert_eq!(on, ["FLAC", "PLS"]);
         let reopened = Panel::Prefs(Preferences::new(&m, vec![], test_types_at(&root)));
-        let Panel::Prefs(pr) = &reopened else { unreachable!() };
-        assert!(pr.form.checked(pr.type_checks[1]) && !pr.form.checked(pr.type_checks[0]), "shown ticked next time");
+        assert_eq!(ticked(&reopened), ["FLAC", "PLS"], "shown ticked next time");
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(linux_like)]
+    #[test]
+    fn the_buttons_tick_the_audio_all_or_none() {
+        let mut m = songs(&[]);
+        let mut p = Panel::Prefs(Preferences::new(&m, vec![], test_types("buttons")));
+        let button = |p: &Panel, t: Ticks| {
+            let Panel::Prefs(pr) = p else { panic!("not preferences") };
+            (0..).find(|&i| matches!(pr.form.widget(i), Widget::Button { action: Act::TickTypes(x), .. } if *x == t)).unwrap()
+        };
+        let press = |p: &mut Panel, m: &mut Model, r: Rect| {
+            p.form_mut().mouse_down(r.x + 2, r.y + 2, false);
+            let ev = p.form_mut().mouse_up(r.x + 2, r.y + 2);
+            p.handle(ev, m)
+        };
+        let audio = FORMATS.iter().filter(|f| f.group == Group::Audio).count();
+        for (t, want) in [(Ticks::All, FORMATS.len()), (Ticks::Audio, audio), (Ticks::None, 0)] {
+            let b = button(&p, t);
+            let r = reach(&mut p, &mut m, b);
+            press(&mut p, &mut m, r);
+            assert_eq!(ticked(&p).len(), want, "{t:?}");
+        }
+        let b = button(&p, Ticks::Audio);
+        let r = reach(&mut p, &mut m, b);
+        press(&mut p, &mut m, r);
+        assert!(ticked(&p).contains(&"MP3") && !ticked(&p).contains(&"CUE"));
     }
 
     #[cfg(linux_like)]
@@ -1644,7 +1737,7 @@ pub(crate) mod tests {
         let types = test_types("cancel");
         let root = types.config.parent().unwrap().to_path_buf();
         let mut p = Panel::Prefs(Preferences::new(&m, vec![], types));
-        let r = type_check(&mut p, &mut m, Group::Audio);
+        let r = type_check(&mut p, &mut m, "MP3");
         click(&mut p, &mut m, r);
         assert!(!press(&mut p, &mut m, Key::Escape));
         assert!(!root.exists());

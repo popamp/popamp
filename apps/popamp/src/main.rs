@@ -39,6 +39,7 @@ mod media;
 mod menu;
 mod model;
 mod museum;
+mod notches;
 mod own_windows;
 mod panels;
 mod pen;

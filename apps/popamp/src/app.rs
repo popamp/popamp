@@ -31,7 +31,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
-use winit::event::{DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, MouseScrollDelta, StartCause, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::window::{CursorIcon, CustomCursor, Window, WindowId, WindowLevel};
@@ -148,6 +148,8 @@ pub struct App {
     capture: Option<WinSlot>,
     mods: ModifiersState,
     last_click: Option<(WinSlot, Instant, (i32, i32))>,
+    /// The wheel's parts of a notch, of every window.
+    notches: crate::notches::Notches,
     drops: Vec<(WinSlot, String)>,
     drop_time: Instant,
     seen_pl_dirty: u64,
@@ -212,6 +214,7 @@ impl App {
             capture: None,
             mods: ModifiersState::empty(),
             last_click: None,
+            notches: Default::default(),
             drops: Vec::new(),
             drop_time: Instant::now(),
             seen_pl_dirty: u64::MAX,
@@ -1244,14 +1247,8 @@ impl App {
             }
             WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => form.mouse_up(x, y),
             WindowEvent::MouseWheel { delta, .. } => {
-                form.wheel(
-                    x,
-                    y,
-                    match delta {
-                        MouseScrollDelta::LineDelta(_, y) => y.round() as i32,
-                        MouseScrollDelta::PixelDelta(p) => (p.y / 20.0).round() as i32,
-                    },
-                );
+                let steps = self.notches.turned(delta);
+                form.wheel(x, y, steps);
                 Event::None
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
@@ -2761,14 +2758,10 @@ impl ApplicationHandler<AppEvent> for App {
                     _ => {}
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } => self.wheel(
-                el,
-                k,
-                match delta {
-                    MouseScrollDelta::LineDelta(_, y) => y.round() as i32,
-                    MouseScrollDelta::PixelDelta(p) => (p.y / 20.0).round() as i32,
-                },
-            ),
+            WindowEvent::MouseWheel { delta, .. } => {
+                let steps = self.notches.turned(delta);
+                self.wheel(el, k, steps)
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 let k = if self.platform.on_wayland() { self.key_focus } else { k };
                 self.key(el, k, &event)

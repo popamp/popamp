@@ -899,8 +899,14 @@ yesterdayTime = "어제 {time}"
 deviceNotFound = "{device} (찾을 수 없음)"
 # Output device
 outputDevice = "출력 장치"
-# Open with Popamp
-openWithPopamp = "Popamp로 열기"
+# Popamp opens the ticked types.
+fileTypesHelp = "체크한 형식은 Popamp가 엽니다."
+# Audio only
+ticksAudio = "오디오만"
+# All
+ticksAll = "모두"
+# None
+ticksNone = "없음"
 # Windows lets you choose the default player in its Settings.
 windowsDefaultApps = "기본 플레이어는 Windows 설정에서 고를 수 있습니다."
 # Default apps
@@ -923,6 +929,8 @@ forgotMissing = ["없어진 파일 {n}개의 재생 기록과 평점을 지웠�
   mediaLibrary = "미디어 라이브러리"
   # Desktop
   desktop = "데스크톱"
+  # File types
+  fileTypes = "파일 형식"
   # Internet
   internet = "인터넷"
   # Shortcuts
@@ -1069,12 +1077,6 @@ forgotMissing = ["없어진 파일 {n}개의 재생 기록과 평점을 지웠�
   volDown = "볼륨 낮추기"
 
 [fileTypes]
-# Audio files
-audioFiles = "오디오 파일"
-# Playlists
-playlists = "재생목록"
-# Skins
-skins = "스킨"
 # File types: cannot add Popamp to the menu: {e}
 cannotAddToMenu = "파일 형식: 메뉴에 Popamp를 추가할 수 없습니다: {e}"
 # File types: cannot write {file}: {e}

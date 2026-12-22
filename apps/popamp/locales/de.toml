@@ -899,8 +899,14 @@ yesterdayTime = "Gestern {time}"
 deviceNotFound = "{device} (nicht gefunden)"
 # Output device
 outputDevice = "Ausgabegerät"
-# Open with Popamp
-openWithPopamp = "Mit Popamp öffnen"
+# Popamp opens the ticked types.
+fileTypesHelp = "Popamp öffnet die angehakten Typen."
+# Audio only
+ticksAudio = "Nur Audio"
+# All
+ticksAll = "Alle"
+# None
+ticksNone = "Keine"
 # Windows lets you choose the default player in its Settings.
 windowsDefaultApps = "Den Standardplayer wählen Sie in den Windows-Einstellungen."
 # Default apps
@@ -923,6 +929,8 @@ forgotMissing = ["Wiedergaben und Bewertungen von {n} fehlenden Datei vergessen.
   mediaLibrary = "Medienbibliothek"
   # Desktop
   desktop = "Desktop"
+  # File types
+  fileTypes = "Dateitypen"
   # Internet
   internet = "Internet"
   # Shortcuts
@@ -1069,12 +1077,6 @@ forgotMissing = ["Wiedergaben und Bewertungen von {n} fehlenden Datei vergessen.
   volDown = "Leiser"
 
 [fileTypes]
-# Audio files
-audioFiles = "Audiodateien"
-# Playlists
-playlists = "Wiedergabelisten"
-# Skins
-skins = "Skins"
 # File types: cannot add Popamp to the menu: {e}
 cannotAddToMenu = "Dateitypen: Popamp lässt sich nicht ins Menü aufnehmen: {e}"
 # File types: cannot write {file}: {e}

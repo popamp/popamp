@@ -899,8 +899,14 @@ yesterdayTime = "Вчера {time}"
 deviceNotFound = "{device} (не найдено)"
 # Output device
 outputDevice = "Устройство вывода"
-# Open with Popamp
-openWithPopamp = "Открывать в Popamp"
+# Popamp opens the ticked types.
+fileTypesHelp = "Отмеченные типы открывает Popamp."
+# Audio only
+ticksAudio = "Только аудио"
+# All
+ticksAll = "Все"
+# None
+ticksNone = "Ничего"
 # Windows lets you choose the default player in its Settings.
 windowsDefaultApps = "Плеер по умолчанию выбирается в параметрах Windows."
 # Default apps
@@ -923,6 +929,8 @@ forgotMissing = ["Забыты история и оценки {n} пропавш
   mediaLibrary = "Медиатека"
   # Desktop
   desktop = "Рабочий стол"
+  # File types
+  fileTypes = "Типы файлов"
   # Internet
   internet = "Интернет"
   # Shortcuts
@@ -1069,12 +1077,6 @@ forgotMissing = ["Забыты история и оценки {n} пропавш
   volDown = "Тише"
 
 [fileTypes]
-# Audio files
-audioFiles = "Аудиофайлы"
-# Playlists
-playlists = "Плейлисты"
-# Skins
-skins = "Скины"
 # File types: cannot add Popamp to the menu: {e}
 cannotAddToMenu = "Типы файлов: не удаётся добавить Popamp в меню: {e}"
 # File types: cannot write {file}: {e}

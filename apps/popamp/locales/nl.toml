@@ -899,8 +899,14 @@ yesterdayTime = "Gisteren {time}"
 deviceNotFound = "{device} (niet gevonden)"
 # Output device
 outputDevice = "Uitvoerapparaat"
-# Open with Popamp
-openWithPopamp = "Openen met Popamp"
+# Popamp opens the ticked types.
+fileTypesHelp = "Popamp opent de aangevinkte typen."
+# Audio only
+ticksAudio = "Alleen audio"
+# All
+ticksAll = "Alle"
+# None
+ticksNone = "Geen"
 # Windows lets you choose the default player in its Settings.
 windowsDefaultApps = "In de Instellingen van Windows kies je de standaardspeler."
 # Default apps
@@ -923,6 +929,8 @@ forgotMissing = ["Afspeelgegevens en waarderingen van {n} ontbrekend bestand ver
   mediaLibrary = "Mediabibliotheek"
   # Desktop
   desktop = "Bureaublad"
+  # File types
+  fileTypes = "Bestandstypen"
   # Internet
   internet = "Internet"
   # Shortcuts
@@ -1069,12 +1077,6 @@ forgotMissing = ["Afspeelgegevens en waarderingen van {n} ontbrekend bestand ver
   volDown = "Zachter"
 
 [fileTypes]
-# Audio files
-audioFiles = "Audiobestanden"
-# Playlists
-playlists = "Afspeellijsten"
-# Skins
-skins = "Skins"
 # File types: cannot add Popamp to the menu: {e}
 cannotAddToMenu = "Bestandstypen: kan Popamp niet aan het menu toevoegen: {e}"
 # File types: cannot write {file}: {e}

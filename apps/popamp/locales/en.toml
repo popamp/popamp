@@ -474,7 +474,10 @@ yesterdayTime = "Yesterday {time}"
 [prefs]
 deviceNotFound = "{device} (not found)"
 outputDevice = "Output device"
-openWithPopamp = "Open with Popamp"
+fileTypesHelp = "Popamp opens the ticked types."
+ticksAudio = "Audio only"
+ticksAll = "All"
+ticksNone = "None"
 windowsDefaultApps = "Windows lets you choose the default player in its Settings."
 defaultApps = "Default apps"
 macDefaultApps = "Choose Popamp in Finder: Get Info, then Open with."
@@ -487,6 +490,7 @@ forgotMissing = ["Forgot the plays and ratings of {n} missing file.", "Forgot th
   playback = "Playback"
   mediaLibrary = "Media Library"
   desktop = "Desktop"
+  fileTypes = "File types"
   internet = "Internet"
   shortcuts = "Shortcuts"
 
@@ -564,9 +568,6 @@ forgotMissing = ["Forgot the plays and ratings of {n} missing file.", "Forgot th
   volDown = "Vol Down"
 
 [fileTypes]
-audioFiles = "Audio files"
-playlists = "Playlists"
-skins = "Skins"
 cannotAddToMenu = "File types: cannot add Popamp to the menu: {e}"
 cannotWrite = "File types: cannot write {file}: {e}"
 

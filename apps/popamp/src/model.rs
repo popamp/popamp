@@ -945,7 +945,7 @@ impl Model {
         if let Some(e) = self.entry_by_id(id) {
             if e.meta.is_none() || e.length_ms.is_none() {
                 e.length_ms = info.length_ms.or(e.length_ms);
-                if !e.is_url() || meta.title.is_some() {
+                if e.is_file() || meta.title.is_some() {
                     e.meta = Some(Arc::new(meta));
                 }
                 e.refresh_display(&fmt);
@@ -3188,6 +3188,25 @@ mod tests {
         assert!(!Path::new(&a).exists() && !Path::new(&b).exists());
         let left: Vec<&str> = m.playlist.entries().iter().map(|e| e.location.as_str()).collect();
         assert_eq!(left, ["https://radio.example/live"]);
+    }
+
+    /// Its stream has no tags; the catalog's stay.
+    #[test]
+    fn a_catalog_track_keeps_its_title_when_it_plays() {
+        let mut m = Model::for_tests();
+        let station = Item { location: "radio:96064".into(), meta: TrackMeta { title: Some("Jazz FM".into()), ..TrackMeta::default() } };
+        m.on_expanded(vec![station], AddMode::Append);
+        m.play_index(0);
+        let info = popamp_audio::StreamInfo {
+            sample_rate: 44_100,
+            channels: 2,
+            length_ms: None,
+            bitrate_kbps: None,
+            codec: "mp3".into(),
+            seekable: false,
+        };
+        m.on_engine(EngineEvent::Started { id: id_of(&m, 0), info, meta: TrackMeta::default(), stream: None });
+        assert_eq!(m.playing_entry().map(|e| e.display.as_str()), Some("Jazz FM"));
     }
 
     fn cannot_open(m: &mut Model) {
