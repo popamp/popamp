@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-22
+
+### Fixed
+
+- **Many files from Explorer go to one player** (#120). "Add to Popamp
+  playlist" or "Play in Popamp" on many files at once could start a
+  player for most of them, each with one track, instead of putting them
+  all into the running player's playlist. Windows only.
+
 ## [1.5.0] - 2026-12-20
 
 ### Added
@@ -1027,7 +1036,8 @@ First release.
 - **Packaging:** desktop entry, `.wsz` MIME type, icons and a per-user
   install script.
 
-[Unreleased]: https://github.com/popamp/popamp/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/popamp/popamp/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/popamp/popamp/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/popamp/popamp/compare/v1.4.2...v1.5.0
 [1.4.2]: https://github.com/popamp/popamp/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/popamp/popamp/compare/v1.4.0...v1.4.1
