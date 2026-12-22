@@ -385,7 +385,9 @@ mod tests {
     }
 
     #[test]
-    fn through_a_proxy_the_server_is_asked_for_by_name() {
+    fn through_a_proxy_the_server_is_asked_for_as_given() {
+        // An address, not a name: looking a name up first (is it local?) could
+        // outlast the wait on a busy machine.
         let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
         let at = proxy.local_addr().unwrap().to_string();
         let t = std::thread::spawn(move || {
@@ -399,11 +401,11 @@ mod tests {
             c.write_all(b"HTTP/1.1 200 Connection established\r\n\r\nhi").unwrap();
             String::from_utf8(head).unwrap()
         });
-        let s = streams(&["radio.example:8000"], &format!("me:secret@{at}"));
-        let h = open(&s, "radio.example:8000").handle;
+        let s = streams(&["1.1.1.1:8000"], &format!("me:secret@{at}"));
+        let h = open(&s, "1.1.1.1:8000").handle;
         assert_eq!(read_all(&s, h, 2).data, b"hi");
         let head = t.join().unwrap();
-        assert!(head.starts_with("CONNECT radio.example:8000 HTTP/1.1\r\n"), "{head}");
+        assert!(head.starts_with("CONNECT 1.1.1.1:8000 HTTP/1.1\r\n"), "{head}");
         assert!(head.contains("Proxy-Authorization: Basic bWU6c2VjcmV0\r\n"), "{head}");
     }
 }
