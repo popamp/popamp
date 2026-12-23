@@ -198,6 +198,10 @@ pub struct Model {
     pub last_dir: Option<PathBuf>,
     /// Increments when anything visible in the playlist changes.
     pub pl_dirty: u64,
+    /// The playlist's version written to the session's file, and the one
+    /// the last timed save saw: see [`Model::save_due_settings`].
+    pl_saved: u64,
+    pl_seen: u64,
     /// Goes up whenever Popamp changes a file's tags, so covers are read again.
     pub tags_generation: u64,
     /// The cover of the track that plays, for plug-in panels.
@@ -408,6 +412,8 @@ impl Model {
             error_skips: 0,
             last_dir: None,
             pl_dirty: 0,
+            pl_saved: 0,
+            pl_seen: 0,
             tags_generation: 0,
             now_cover: crate::fileinfo::OneCover::default(),
             info_file: None,
@@ -617,24 +623,37 @@ impl Model {
             }
             self.pl_dirty += 1;
         }
+        (self.pl_saved, self.pl_seen) = (self.playlist.version(), self.playlist.version());
     }
 
     pub fn save_session(&mut self) {
         self.note_places();
-        if let Err(e) = self.save_playlist_file(&self.paths.playlist_file()) {
-            log::warn!("cannot save playlist: {e}");
-        }
+        self.save_session_playlist();
         if let Err(e) = self.config.save() {
             log::warn!("cannot save settings to {}: {e}", self.config.path().display());
         }
     }
 
-    /// Writes changed settings, sliders once they keep still; see
-    /// [`popamp_core::config::Config::save_when_due`].
+    /// Writes changed settings, sliders once they keep still (see
+    /// [`popamp_core::config::Config::save_when_due`]), and a changed
+    /// playlist once it kept still since the last call: one being filled
+    /// is written when full. A shutdown or a crash then keeps both.
     pub fn save_due_settings(&mut self) {
+        let version = self.playlist.version();
+        if version != self.pl_saved && version == self.pl_seen {
+            self.save_session_playlist();
+        }
+        self.pl_seen = version;
         self.note_places();
         if let Err(e) = self.config.save_when_due(std::time::Instant::now()) {
             log::warn!("cannot save settings to {}: {e}", self.config.path().display());
+        }
+    }
+
+    fn save_session_playlist(&mut self) {
+        self.pl_saved = self.playlist.version();
+        if let Err(e) = self.save_playlist_file(&self.paths.playlist_file()) {
+            log::warn!("cannot save playlist: {e}");
         }
     }
 
@@ -3296,6 +3315,20 @@ mod tests {
 
     fn told(m: &Model) -> String {
         m.transient.as_ref().map(|(t, _)| t.clone()).unwrap_or_default()
+    }
+
+    #[test]
+    fn the_playlist_is_written_once_it_keeps_still_so_a_crash_keeps_it() {
+        let mut m = Model::for_tests();
+        let on_disk = |m: &Model| plformats::read_file(&m.paths.playlist_file()).map(|items| items.len()).unwrap_or(0);
+        m.playlist.push(Entry::new("/music/a.mp3"));
+        m.save_due_settings();
+        assert_eq!(on_disk(&m), 0, "it may still be filling");
+        m.playlist.push(Entry::new("/music/b.mp3"));
+        m.save_due_settings();
+        assert_eq!(on_disk(&m), 0, "it was still filling");
+        m.save_due_settings();
+        assert_eq!(on_disk(&m), 2);
     }
 
     #[test]

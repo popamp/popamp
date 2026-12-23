@@ -58,6 +58,11 @@ All notable changes to this project are documented here. The format follows
   real length.** A Matroska file stamped with the clock (as screen
   recorders write them) showed a length of decades and could not seek;
   lengths and seeks now count from the first sound.
+- **A shutdown or a crash keeps the playlist and the plug-ins you
+  allowed.** Both were written only when Popamp quit: logging out with
+  it open lost the playlist's changes, and a plug-in just switched on
+  was off again. The playlist is now written a moment after it changes,
+  and a plug-in's permissions and settings at once.
 
 ## [1.5.1] - 2026-12-22
 
