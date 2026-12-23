@@ -57,6 +57,10 @@ extism = "1.41"
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 log = "0.4"
+# Organize files: Strawberry's "Any-Latin; Latin-ASCII" transliteration and
+# its NFC/NFD forms of names.
+deunicode = "1"
+icu_normalizer = "2"
 # Legacy 8-bit text: Windows-1251 CUE sheets and playlists.
 encoding_rs = "0.8"
 chardetng = "0.1"

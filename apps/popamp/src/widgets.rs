@@ -7,7 +7,7 @@
 
 use crate::menu::{BG, BORDER, DIM, FONT_PX, HILITE, TEXT};
 use crate::pen::Pen;
-use popamp_skin::bitmap::mix;
+use popamp_skin::bitmap::{mix, rgb};
 use popamp_skin::Bitmap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,6 +103,13 @@ pub enum Widget<A> {
     Image {
         image: Option<Bitmap>,
         note: String,
+    },
+    /// Strawberry's free space bar: the disk's used space, the space
+    /// `adding` bytes more take and what is left, with a legend under it.
+    Space {
+        free: u64,
+        total: u64,
+        adding: u64,
     },
 }
 
@@ -306,8 +313,12 @@ impl<A: Copy + PartialEq> Form<A> {
         self.masked[i]
     }
 
+    #[cfg(test)]
+    pub fn disabled(&self, i: usize) -> bool {
+        self.disabled[i]
+    }
+
     /// Greys control `i` out, or brings it back.
-    #[allow(dead_code)] // the plug-ins' pages use it
     pub fn set_disabled(&mut self, i: usize, disabled: bool) {
         self.disabled[i] = disabled;
         if disabled && self.focus == Some(i) {
@@ -515,6 +526,23 @@ impl<A: Copy + PartialEq> Form<A> {
         }
     }
 
+    /// Puts `new` in field `i`, the cursor at its end.
+    pub fn set_text(&mut self, i: usize, new: &str) {
+        if let Widget::Input { text, cursor } = &mut self.controls[i].1 {
+            *text = new.to_string();
+            *cursor = new.chars().count();
+        }
+    }
+
+    /// Types `more` into field `i` where its cursor is.
+    pub fn insert_text(&mut self, i: usize, more: &str) {
+        if let Widget::Input { text, cursor } = &mut self.controls[i].1 {
+            let at = text.char_indices().nth(*cursor).map_or(text.len(), |(b, _)| b);
+            text.insert_str(at, more);
+            *cursor += more.chars().count();
+        }
+    }
+
     /// The text of field `i` (empty for other controls).
     pub fn text(&self, i: usize) -> &str {
         match &self.controls[i].1 {
@@ -536,9 +564,15 @@ impl<A: Copy + PartialEq> Form<A> {
     }
 
     /// Whether check box `i` is ticked.
-    #[allow(dead_code)] // the file types and the plug-ins' pages use it
     pub fn checked(&self, i: usize) -> bool {
         matches!(self.controls[i].1, Widget::Check { checked: true, .. })
+    }
+
+    /// Ticks or clears check box `i`.
+    pub fn set_checked(&mut self, i: usize, on: bool) {
+        if let Widget::Check { checked, .. } = &mut self.controls[i].1 {
+            *checked = on;
+        }
     }
 
     /// The option picked in drop-down `i`.
@@ -647,6 +681,13 @@ impl<A: Copy + PartialEq> Form<A> {
     }
 
     /// Replaces the rows of list `i`, selecting `select` (clamped).
+    /// Sets what the free space bar `i` shows; nothing when `total` is 0.
+    pub fn set_space(&mut self, i: usize, free: u64, total: u64, adding: u64) {
+        if let Widget::Space { free: f, total: t, adding: a } = &mut self.controls[i].1 {
+            (*f, *t, *a) = (free, total, adding);
+        }
+    }
+
     pub fn set_rows(&mut self, i: usize, new_rows: Vec<String>, select: Option<usize>) {
         if let Widget::List { rows, selected, scroll, .. } = &mut self.controls[i].1 {
             *selected = select.filter(|_| !new_rows.is_empty()).map(|s| s.min(new_rows.len() - 1));
@@ -697,7 +738,7 @@ impl<A: Copy + PartialEq> Form<A> {
         let Some(i) = (0..self.controls.len()).find(|&i| {
             self.under(i, x, y)
                 && !self.disabled[i]
-                && !matches!(self.controls[i].1, Widget::Label { .. } | Widget::Group { .. } | Widget::Image { .. })
+                && !matches!(self.controls[i].1, Widget::Label { .. } | Widget::Group { .. } | Widget::Image { .. } | Widget::Space { .. })
         }) else {
             return Event::None;
         };
@@ -746,7 +787,7 @@ impl<A: Copy + PartialEq> Form<A> {
                 self.open = Some(i);
                 Event::None
             }
-            Widget::Label { .. } | Widget::Group { .. } | Widget::Image { .. } => Event::None,
+            Widget::Label { .. } | Widget::Group { .. } | Widget::Image { .. } | Widget::Space { .. } => Event::None,
         }
     }
 
@@ -907,6 +948,7 @@ impl<A: Copy + PartialEq> Form<A> {
                 Widget::Check { label, checked, .. } => draw_check(pen, *r, label, *checked, ink),
                 Widget::Group { label } => draw_group(pen, *r, label),
                 Widget::Image { image, note } => draw_image(pen, *r, image.as_ref(), note),
+                Widget::Space { free, total, adding } => draw_space(pen, *r, *free, *total, *adding),
                 Widget::Tabs { labels, selected, .. } => draw_tabs(pen, *r, labels, *selected),
                 Widget::Pages { entries, selected, .. } => draw_pages(pen, *r, entries, *selected),
                 Widget::Choice { options, selected } => {
@@ -914,6 +956,23 @@ impl<A: Copy + PartialEq> Form<A> {
                 }
             }
         }
+    }
+}
+
+/// A size in bytes as people read it: `830 B`, `4.2 MB`.
+pub fn bytes(n: u64) -> String {
+    let units = ["KB", "MB", "GB", "TB"];
+    let (mut size, mut unit) = (n as f64, "B");
+    for u in units {
+        if size < 1024.0 {
+            break;
+        }
+        (size, unit) = (size / 1024.0, u);
+    }
+    if unit == "B" {
+        format!("{n} B")
+    } else {
+        format!("{size:.1} {unit}")
     }
 }
 
@@ -1151,6 +1210,100 @@ fn draw_image(pen: &mut Pen, r: Rect, image: Option<&Bitmap>, note: &str) {
             let tw = pen.width(&t);
             pen.text(r.x + (r.w - tw) / 2, r.y + r.h / 2 - FONT_PX as i32 / 2, &t, DIM, r.x, r.w);
         }
+    }
+}
+
+/// Strawberry's `FreeSpaceBar`: its sizes and colours.
+const SPACE_BAR_H: i32 = 20;
+const SPACE_RADIUS: i32 = 8;
+const SPACE_MARKERS: i32 = 32;
+const SPACE_BOX: i32 = 12;
+const SPACE_BOX_PAD: i32 = 4;
+const SPACE_LABEL_GAP: i32 = 16;
+const SPACE_BG: (u32, u32) = (rgb(214, 207, 200), rgb(234, 226, 218));
+const SPACE_ADD: (u32, u32) = (rgb(136, 180, 229), rgb(72, 146, 229));
+const SPACE_BAR: (u32, u32) = (rgb(250, 148, 76), rgb(214, 102, 24));
+const SPACE_BORDER: u32 = rgb(174, 168, 162);
+
+/// The height a [`Widget::Space`] takes: the bar and its legend.
+pub const SPACE_H: i32 = SPACE_BAR_H + SPACE_BOX_PAD + ROW_H;
+
+/// How far a row of a bar with rounded corners starts in from its sides.
+fn rounded_inset(row: i32, h: i32) -> i32 {
+    let r = SPACE_RADIUS.min(h / 2);
+    let d = row.min(h - 1 - row);
+    if d >= r {
+        return 0;
+    }
+    let dy = (r - d) as f32 - 0.5;
+    (r as f32 - ((r * r) as f32 - dy * dy).max(0.0).sqrt()).round() as i32
+}
+
+/// Strawberry's `FreeSpaceBar::DrawBar` and `DrawText`, without the
+/// reflection under the bar.
+fn draw_space(pen: &mut Pen, r: Rect, free: u64, total: u64, adding: u64) {
+    if total == 0 {
+        return;
+    }
+    let used = total.saturating_sub(free);
+    let share = |n: u64| (r.w as f64 * n as f64 / total as f64) as i32;
+    let used_w = share(used).max(0);
+    let add_w = if adding > 0 { share(free.min(adding)) + 1 } else { 0 };
+    for row in 0..SPACE_BAR_H {
+        let t = row as f32 / (SPACE_BAR_H - 1) as f32;
+        let inset = rounded_inset(row, SPACE_BAR_H);
+        let (x0, x1) = (r.x + inset, r.x + r.w - inset);
+        let y = r.y + row;
+        let segments = [
+            (r.x, r.x + used_w, mix(SPACE_BAR.0, SPACE_BAR.1, t)),
+            (r.x + used_w, r.x + used_w + add_w, mix(SPACE_ADD.0, SPACE_ADD.1, t)),
+            (r.x + used_w + add_w, r.x + r.w, mix(SPACE_BG.0, SPACE_BG.1, t)),
+        ];
+        for (a, b, c) in segments {
+            let (a, b) = (a.max(x0), b.min(x1));
+            if a < b {
+                pen.hline(a, y, b - a, c);
+            }
+            // The marker lines every few pixels, light at 35%.
+            if (2..SPACE_BAR_H - 2).contains(&row) {
+                let mut x = r.x + SPACE_MARKERS;
+                while x < r.x + r.w - 1 {
+                    if (a..b).contains(&x) {
+                        pen.set(x, y, mix(c, rgb(255, 255, 255), 0.35));
+                    }
+                    x += SPACE_MARKERS;
+                }
+            }
+        }
+        // The border: the ends of each row, and the top and bottom rows.
+        if row == 0 || row == SPACE_BAR_H - 1 {
+            pen.hline(x0, y, x1 - x0, SPACE_BORDER);
+        } else {
+            let next = rounded_inset(if row < SPACE_BAR_H / 2 { row - 1 } else { row + 1 }, SPACE_BAR_H);
+            let edge = (next - inset).max(1);
+            pen.hline(x0, y, edge, SPACE_BORDER);
+            pen.hline(x1 - edge, y, edge, SPACE_BORDER);
+        }
+    }
+    let mut labels = vec![(format!("{} {}", tr!("organize.used"), bytes(used)), SPACE_BAR.0)];
+    if adding > 0 {
+        labels.push((format!("{} {}", tr!("organize.newSongs"), bytes(adding)), SPACE_ADD.0));
+    }
+    if free > adding || adding == 0 {
+        labels.push((format!("{} {}", tr!("organize.available"), bytes(free - adding)), SPACE_BG.1));
+    } else {
+        labels.push((format!("{} {}", tr!("organize.exceededBy"), bytes(adding - free)), SPACE_BAR.1));
+    }
+    let step = |pen: &mut Pen, text: &str| SPACE_BOX + SPACE_BOX_PAD + SPACE_LABEL_GAP + pen.width(text);
+    let width: i32 = labels.iter().map(|(text, _)| step(pen, text)).sum();
+    let mut x = r.x + (r.w - width) / 2;
+    let top = r.y + SPACE_BAR_H + SPACE_BOX_PAD;
+    for (text, color) in &labels {
+        let by = top + (ROW_H - SPACE_BOX) / 2;
+        pen.fill(x, by, SPACE_BOX, SPACE_BOX, mix(*color, 0, 0.5));
+        pen.fill(x + 1, by + 1, SPACE_BOX - 2, SPACE_BOX - 2, *color);
+        pen.text(x + SPACE_BOX + SPACE_BOX_PAD, top + (ROW_H - FONT_PX as i32) / 2 - 1, text, *color, r.x, r.w);
+        x += step(pen, text);
     }
 }
 

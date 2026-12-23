@@ -327,6 +327,16 @@ aboutName = "Über {name}"
   viewFileInfo = "Dateiinfo anzeigen…"
   # Playlist entry…
   playlistEntry = "Listeneintrag…"
+  # Edit metadata for selection…
+  editTags = "Metadaten der Auswahl bearbeiten…"
+  # Move to library…
+  moveToLibrary = "Zur Bibliothek verschieben…"
+  # Copy to library…
+  copyToLibrary = "Zur Bibliothek kopieren…"
+  # Organize files…
+  organizeFiles = "Dateien organisieren…"
+  # Remove duplicates from playlist
+  removeDuplicates = "Entferne Duplikate aus der Wiedergabeliste"
   # Bookmark item(s)
   bookmarkItems = "Als Lesezeichen"
   # Scan ReplayGain
@@ -551,6 +561,16 @@ noCover = "Kein Cover"
 change = "Ändern…"
 # Not saved: {e}
 notSaved = "Nicht gespeichert: {e}"
+# Not saved into {n} file: {e} | Not saved into {n} files: {e}
+notSavedInto = ["Nicht in {n} Datei gespeichert: {e}", "Nicht in {n} Dateien gespeichert: {e}"]
+# {n} file | {n} files
+files = ["{n} Datei", "{n} Dateien"]
+# * Differs among the files; ticked, it goes into all
+differ = "* In den Dateien verschieden; angehakt geht es in alle"
+# Covers stay as they are
+coverKept = "Cover bleiben, wie sie sind"
+# SELECT FILES TO EDIT THEIR TAGS
+selectFiles = "DATEIEN ZUM BEARBEITEN DER TAGS WÄHLEN"
 # {file} is not a JPEG, PNG, GIF or BMP picture.
 notAPicture = "{file} ist kein JPEG-, PNG-, GIF- oder BMP-Bild."
 # A stream's tags cannot be changed.
@@ -607,6 +627,116 @@ sampleRateChannels = ["{r} Hz, {n} Kanal{bitrate}", "{r} Hz, {n} Kanäle{bitrate
 replayGain = "ReplayGain"
 # {gain} dB (track)
 gainTrack = "{gain} dB (Titel)"
+
+[organize]
+# Organize Files
+title = "Dateien organisieren"
+# Destination
+destination = "Ziel:"
+# After copying…
+afterCopying = "Nach dem Kopieren…"
+# Keep the original files
+keepOriginals = "Ursprüngliche Dateien behalten"
+# Delete the original files
+deleteOriginals = "Ursprüngliche Dateien löschen"
+# Naming options
+namingOptions = "Benennungsoptionen"
+# Tokens start with %, for example: %artist %album %title
+tokensHint = "Schlüsselwörter beginnen mit %, zum Beispiel: %artist %album %title"
+# If you surround sections of text that contain a token with curly-braces, that section will be hidden if the token is empty.
+blocksHint = "Steht ein Textbereich in geschweiften Klammern, wird dieser nicht angezeigt, falls das Schlüsselwort leer ist."
+# Insert…
+insert = "Einfügen…"
+# Remove problematic characters from filenames
+removeProblematic = "Entferne problematische Zeichen aus Dateinamen"
+# Restrict to characters allowed on FAT filesystems
+removeNonFat = "Beschränke auf die in FAT-Dateisystemen erlaubten Zeichen"
+# Restrict characters to ASCII
+removeNonAscii = "Beschränke Zeichen auf ASCII"
+# Allow extended ASCII characters
+allowAsciiExt = "Erlaube erweiterte ASCII Zeichen"
+# Replace spaces with underscores
+replaceSpaces = "Leerzeichen mit Unterstrichen ersetzen"
+# Overwrite existing files
+overwrite = "Bestehende Dateien überschreiben"
+# Copy album cover artwork
+albumCover = "Kopiere Titelbild"
+# Preview
+preview = "Vorschau"
+# Restore Defaults
+restoreDefaults = "Standardwerte wiederherstellen"
+# Save settings
+saveSettings = "Einstellungen speichern"
+# Used
+used = "Belegt"
+# New songs
+newSongs = "Neue Titel"
+# Available
+available = "Verfügbar"
+# Exceeded by
+exceededBy = "Überschritten um"
+# Title
+tag.title = "Titel"
+# Album
+tag.album = "Album"
+# Artist
+tag.artist = "Interpret"
+# Artist's initial
+tag.artistInitial = "Initialen des Interpreten"
+# Album artist
+tag.albumArtist = "Album-Interpret"
+# Composer
+tag.composer = "Komponist"
+# Performer
+tag.performer = "Besetzung"
+# Grouping
+tag.grouping = "Sortierung"
+# Track
+tag.track = "Titel-Nr."
+# Disc
+tag.disc = "CD-Nr."
+# Year
+tag.year = "Jahr"
+# Original year
+tag.originalYear = "Ursprüngliches Jahr"
+# Genre
+tag.genre = "Genre"
+# Comment
+tag.comment = "Kommentar"
+# Length
+tag.length = "Länge"
+# Bitrate
+tag.bitrate = "Bitrate"
+# Sample rate
+tag.sampleRate = "Abtastrate"
+# Bit depth
+tag.bitDepth = "Bit-Tiefe"
+# File extension
+tag.fileExtension = "Dateiendung"
+# None of the selected songs were suitable for organizing
+noSongs = "Keiner der ausgewählten Titel eignete sich zum Organisieren"
+# Error
+error = "Fehler"
+# Error copying songs
+errorCopying = "Fehler beim Kopieren der Titel"
+# There were problems copying the songs.
+problemsAll = "Beim Kopieren der Titel sind Probleme aufgetreten."
+# There were problems copying some songs.  The following files could not be copied:
+problemsSome = "Beim Kopieren einiger Titel ist ein Fehler aufgetreten. Die folgenden Dateien konnten nicht kopiert werden:"
+# The tracks of the CUE sheet {a} were not organized, the tracks of a CUE sheet can't be organized.
+problem.cue = "Die Titel der CUE-Datei {a} wurden nicht organisiert, die Titel einer CUE-Datei lassen sich nicht organisieren."
+# File {a} does not exist.
+problem.notThere = "Datei {a} existiert nicht. "
+# Destination {a} is outside of {b}.
+problem.outside = "Ziel {a} liegt außerhalb von {b}."
+# Failed to create directory {a}.
+problem.noFolder = "Ordner {a} konnte nicht erstellt werden."
+# Destination file {a} exists, but not allowed to overwrite.
+problem.exists = "Zieldatei {a} existiert, Überschreiben ist aber nicht erlaubt."
+# Could not move file {a} to {b}.
+problem.cannotMove = "Datei {a} konnte nicht nach {b} verschoben werden."
+# Could not copy file {a} to {b}.
+problem.cannotCopy = "Datei {a} konnte nicht nach {b} kopiert werden."
 
 [library]
 # Playlists
@@ -925,6 +1055,12 @@ defaultApps = "Standard-Apps"
 macDefaultApps = "Wählen Sie Popamp im Finder: Informationen, dann Öffnen mit."
 # Forget them now
 forgetThemNow = "Jetzt vergessen"
+# These folders will be scanned for music to make up your library
+foldersScanned = "Diese Ordner werden durchsucht, um Ihre Bibliothek zu erstellen"
+# Add new folder…
+addNewFolder = "Neuen Ordner hinzufügen…"
+# Remove folder
+removeFolder = "Ordner entfernen"
 # Forgot the plays and ratings of {n} missing file. | Forgot the plays and ratings of {n} missing files.
 forgotMissing = ["Wiedergaben und Bewertungen von {n} fehlenden Datei vergessen.", "Wiedergaben und Bewertungen von {n} fehlenden Dateien vergessen."]
 
@@ -989,6 +1125,8 @@ forgotMissing = ["Wiedergaben und Bewertungen von {n} fehlenden Datei vergessen.
   artistsAlbumsInPlaylists = "Interpreten und Alben in Wiedergabelisten zeigen"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "Laufenden Titel und Visualisierung über der Medienbibliothek zeigen"
+  # Delete a folder emptied by moving into the library
+  removeEmptyFolders = "Durch Verschieben geleerten Ordner löschen"
 
   [prefs.field]
   # Playlist font size

@@ -107,6 +107,7 @@ fn playlist_key(code: KeyCode, Mods { ctrl, alt, shift }: Mods) -> Option<Key> {
         K::KeyO if ctrl => C::PlaylistOpen,
         K::KeyS if ctrl => C::PlaylistSave,
         K::KeyE if ctrl => C::EditPlaylistEntry,
+        K::KeyE if shift && !alt => C::EditSelectionTags,
         K::KeyW if ctrl => C::TogglePlShade,
         K::KeyR if ctrl && shift => C::RandomizeList,
         K::KeyR if ctrl => C::ReverseList,

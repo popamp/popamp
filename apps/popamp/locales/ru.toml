@@ -327,6 +327,16 @@ aboutName = "О программе {name}"
   viewFileInfo = "Сведения о файле…"
   # Playlist entry…
   playlistEntry = "Запись плейлиста…"
+  # Edit metadata for selection…
+  editTags = "Правка тегов выделенных…"
+  # Move to library…
+  moveToLibrary = "Перенести в медиатеку…"
+  # Copy to library…
+  copyToLibrary = "Копировать в медиатеку…"
+  # Organize files…
+  organizeFiles = "Организовать файлы…"
+  # Remove duplicates from playlist
+  removeDuplicates = "Убрать повторы из плейлиста"
   # Bookmark item(s)
   bookmarkItems = "Добавить в закладки"
   # Scan ReplayGain
@@ -551,6 +561,16 @@ noCover = "Нет обложки"
 change = "Заменить…"
 # Not saved: {e}
 notSaved = "Не сохранено: {e}"
+# Not saved into {n} file: {e} | Not saved into {n} files: {e}
+notSavedInto = ["Не сохранено в {n} файл: {e}", "Не сохранено в {n} файла: {e}", "Не сохранено в {n} файлов: {e}"]
+# {n} file | {n} files
+files = ["{n} файл", "{n} файла", "{n} файлов"]
+# * Differs among the files; ticked, it goes into all
+differ = "* В файлах разное; отмеченное запишется во все"
+# Covers stay as they are
+coverKept = "Обложки не меняются"
+# SELECT FILES TO EDIT THEIR TAGS
+selectFiles = "ВЫДЕЛИТЕ ФАЙЛЫ ДЛЯ ПРАВКИ ТЕГОВ"
 # {file} is not a JPEG, PNG, GIF or BMP picture.
 notAPicture = "{file} — не картинка JPEG, PNG, GIF или BMP."
 # A stream's tags cannot be changed.
@@ -607,6 +627,116 @@ sampleRateChannels = ["{r} Гц, {n} канал{bitrate}", "{r} Гц, {n} кан
 replayGain = "ReplayGain"
 # {gain} dB (track)
 gainTrack = "{gain} дБ (трек)"
+
+[organize]
+# Organize Files
+title = "Организовать файлы"
+# Destination
+destination = "Назначение"
+# After copying…
+afterCopying = "После копирования…"
+# Keep the original files
+keepOriginals = "Сохранять исходные файлы"
+# Delete the original files
+deleteOriginals = "Удалять исходные файлы"
+# Naming options
+namingOptions = "Параметры именования"
+# Tokens start with %, for example: %artist %album %title
+tokensHint = "В именах файлов можно использовать переменные, начинающиеся с %, напр.: %artist %album %title"
+# If you surround sections of text that contain a token with curly-braces, that section will be hidden if the token is empty.
+blocksHint = "Если заключить часть пути в фигурные скобки, она будет скрыта, если соответствующая переменная пуста"
+# Insert…
+insert = "Вставить…"
+# Remove problematic characters from filenames
+removeProblematic = "Удалить проблемные символы из имён файлов"
+# Restrict to characters allowed on FAT filesystems
+removeNonFat = "Ограничить разрешёнными символами в файловых системах FAT"
+# Restrict characters to ASCII
+removeNonAscii = "Ограничить символы до ASCII"
+# Allow extended ASCII characters
+allowAsciiExt = "Разрешить расширенные символы ASCII"
+# Replace spaces with underscores
+replaceSpaces = "Заменять пробелы на нижнее подчёркивание"
+# Overwrite existing files
+overwrite = "Перезаписать существующие файлы"
+# Copy album cover artwork
+albumCover = "Копировать обложку альбома"
+# Preview
+preview = "Предпросмотр"
+# Restore Defaults
+restoreDefaults = "Восстановить значения по умолчанию"
+# Save settings
+saveSettings = "Сохранить настройки"
+# Used
+used = "Использовано"
+# New songs
+newSongs = "Новые композиции"
+# Available
+available = "Доступно"
+# Exceeded by
+exceededBy = "Превышено"
+# Title
+tag.title = "Название"
+# Album
+tag.album = "Альбом"
+# Artist
+tag.artist = "Артист"
+# Artist's initial
+tag.artistInitial = "Инициалы артиста"
+# Album artist
+tag.albumArtist = "Артист альбома"
+# Composer
+tag.composer = "Композитор"
+# Performer
+tag.performer = "Исполнитель"
+# Grouping
+tag.grouping = "Группа"
+# Track
+tag.track = "Трек"
+# Disc
+tag.disc = "Диск"
+# Year
+tag.year = "Год"
+# Original year
+tag.originalYear = "Год оригинала"
+# Genre
+tag.genre = "Жанр"
+# Comment
+tag.comment = "Комментарий"
+# Length
+tag.length = "Длина"
+# Bitrate
+tag.bitrate = "Битрейт"
+# Sample rate
+tag.sampleRate = "Частота"
+# Bit depth
+tag.bitDepth = "Разрядность"
+# File extension
+tag.fileExtension = "Расширение файла"
+# None of the selected songs were suitable for organizing
+noSongs = "Ни одна из выбранных композиций не подходит для организации"
+# Error
+error = "Ошибка"
+# Error copying songs
+errorCopying = "Ошибка копирования композиций"
+# There were problems copying the songs.
+problemsAll = "В процессе копирования композиций возникли проблемы."
+# There were problems copying some songs.  The following files could not be copied:
+problemsSome = "В процессе копирования некоторых композиций возникли проблемы. Следующие файлы не могут быть скопированы:"
+# The tracks of the CUE sheet {a} were not organized, the tracks of a CUE sheet can't be organized.
+problem.cue = "Треки CUE-файла {a} не организованы: треки CUE-файла организовать нельзя."
+# File {a} does not exist.
+problem.notThere = "Файл {a} не существует."
+# Destination {a} is outside of {b}.
+problem.outside = "Назначение {a} находится вне {b}."
+# Failed to create directory {a}.
+problem.noFolder = "Не удалось создать каталог {a}."
+# Destination file {a} exists, but not allowed to overwrite.
+problem.exists = "Файл назначения {a} уже существует, но его перезапись не разрешена."
+# Could not move file {a} to {b}.
+problem.cannotMove = "Не удалось переместить файл {a} в {b}."
+# Could not copy file {a} to {b}.
+problem.cannotCopy = "Не удалось скопировать файл {a} в {b}."
 
 [library]
 # Playlists
@@ -925,6 +1055,12 @@ defaultApps = "Открыть"
 macDefaultApps = "Выберите Popamp в Finder: «Свойства», затем «Открывать в программе»."
 # Forget them now
 forgetThemNow = "Забыть сейчас"
+# These folders will be scanned for music to make up your library
+foldersScanned = "В этих папках происходит поиск музыки для создания вашей медиатеки"
+# Add new folder…
+addNewFolder = "Добавить папку…"
+# Remove folder
+removeFolder = "Удалить папку"
 # Forgot the plays and ratings of {n} missing file. | Forgot the plays and ratings of {n} missing files.
 forgotMissing = ["Забыты история и оценки {n} пропавшего файла.", "Забыты история и оценки {n} пропавших файлов.", "Забыты история и оценки {n} пропавших файлов."]
 
@@ -989,6 +1125,8 @@ forgotMissing = ["Забыты история и оценки {n} пропавш
   artistsAlbumsInPlaylists = "Показывать исполнителей и альбомы в плейлистах"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "Показывать играющий трек и визуализатор над медиатекой"
+  # Delete a folder emptied by moving into the library
+  removeEmptyFolders = "Удалять папку, опустевшую после переноса"
 
   [prefs.field]
   # Playlist font size

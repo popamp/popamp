@@ -13,10 +13,13 @@ use popamp_core::playlist::{is_url, Entry};
 use popamp_skin::Bitmap;
 use std::path::{Path, PathBuf};
 
-const W: i32 = 620;
-const KEY_W: i32 = 100;
+const W: i32 = 660;
+/// Wide enough for the longest key, "Album artist" in every language.
+const KEY_W: i32 = 150;
 /// The text boxes end before the cover.
-const FIELD_W: i32 = 310;
+const FIELD_W: i32 = COVER_X - 10 - KEY_W;
+/// Of several files, the keys are ticks, a little wider.
+const MULTI_KEY_W: i32 = KEY_W + 20;
 const COVER: i32 = 180;
 const COVER_X: i32 = W - COVER - 10;
 const FIELD_H: i32 = 22;
@@ -30,21 +33,92 @@ pub struct FileInfo {
 }
 
 struct Editor {
-    path: PathBuf,
-    /// Each field's text box and the value it started with.
-    inputs: Vec<(Field, usize, String)>,
+    /// The file the changes go into, or the files picked to change at once.
+    paths: Vec<PathBuf>,
+    inputs: Vec<FieldBox>,
     cover: usize,
     change: CoverChange,
     status: usize,
 }
 
+/// A field's text box and the value it started with. Of several files,
+/// the field has a tick, and is written into all of them when ticked.
+struct FieldBox {
+    field: Field,
+    input: usize,
+    was: String,
+    tick: Option<usize>,
+}
+
+impl FieldBox {
+    /// The new value, when it is to be written.
+    fn change(&self, form: &Form<Act>) -> Option<(Field, String)> {
+        let now = form.text(self.input).trim();
+        let write = match self.tick {
+            Some(t) => form.checked(t),
+            None => now != self.was.trim(),
+        };
+        write.then(|| (self.field, now.to_string()))
+    }
+}
+
 impl FileInfo {
     pub fn new(model: &Model) -> FileInfo {
+        if !model.tag_files.is_empty() {
+            return FileInfo::selection(model);
+        }
         let entry = model.info_entry();
         match entry.and_then(editable) {
             Some(file) => FileInfo::editor(file),
             None => FileInfo::viewer(entry, &model.file_info_fields()),
         }
+    }
+
+    /// The files picked to change at once: those Popamp can write. One
+    /// opens as itself.
+    fn selection(model: &Model) -> FileInfo {
+        let files: Vec<(PathBuf, Vec<(Field, String)>)> =
+            model.tag_files.iter().filter(|p| tags::editable(p)).filter_map(|p| Some((p.clone(), tags::read(p).ok()?))).collect();
+        match files.len() {
+            0 => FileInfo::viewer(None, &[("".into(), tr!("fileInfo.editableFormats").into())]),
+            1 => FileInfo::editor(editable(&Entry::new(files[0].0.to_string_lossy().into_owned())).expect("editable")),
+            _ => FileInfo::several(files),
+        }
+    }
+
+    /// The fields `files` may share as text boxes with ticks, the values
+    /// they all hold filled in; and a cover for all of them.
+    fn several(files: Vec<(PathBuf, Vec<(Field, String)>)>) -> FileInfo {
+        let common = tags::common(&files.iter().map(|(_, values)| values.clone()).collect::<Vec<_>>());
+        let paths: Vec<PathBuf> = files.into_iter().map(|(p, _)| p).collect();
+        let mut form = Form::new(W, 0);
+        form.add(Rect::new(10, 10, W - 20, ROW_H), Widget::Label { text: trn!(paths.len(), "fileInfo.files"), dim: false });
+        let top = 10 + ROW_H + 8;
+        let mut y = top;
+        let differ = common.iter().any(|(_, shared)| shared.is_none());
+        let inputs = common
+            .into_iter()
+            .map(|(field, shared)| {
+                let mark = if shared.is_none() { " *" } else { "" };
+                let name = format!("{}{mark}", label(field));
+                let tick = form.add(
+                    Rect::new(10, y, MULTI_KEY_W - 10, FIELD_H),
+                    Widget::Check { label: name, checked: false, action: Act::WriteField },
+                );
+                let was = shared.unwrap_or_default();
+                let cursor = was.chars().count();
+                let w = COVER_X - 10 - MULTI_KEY_W;
+                let input = form.add(Rect::new(MULTI_KEY_W, y, w, FIELD_H), Widget::Input { text: was.clone(), cursor });
+                y += FIELD_STEP;
+                FieldBox { field, input, was, tick: Some(tick) }
+            })
+            .collect();
+        if differ {
+            form.add(Rect::new(10, y + 2, COVER_X - 20, ROW_H), Widget::Label { text: tr!("fileInfo.differ").into(), dim: true });
+            y += ROW_H + 4;
+        }
+        let cover = form.add(Rect::new(COVER_X, top, COVER, COVER), Widget::Image { image: None, note: tr!("fileInfo.coverKept").into() });
+        FileInfo::finish(form, Editor { paths, inputs, cover, change: CoverChange::Keep, status: 0 }, top, y)
     }
 
     /// The fields as text boxes, the format as labels, the cover with its
@@ -56,27 +130,33 @@ impl FileInfo {
         let top = y;
         let inputs = values
             .into_iter()
-            .map(|(f, value)| {
-                form.add(Rect::new(10, y + 2, KEY_W - 10, ROW_H), Widget::Label { text: f.label().into(), dim: true });
-                let cursor = value.chars().count();
-                let i = form.add(Rect::new(KEY_W, y, FIELD_W, FIELD_H), Widget::Input { text: value.clone(), cursor });
+            .map(|(field, was)| {
+                form.add(Rect::new(10, y + 2, KEY_W - 10, ROW_H), Widget::Label { text: label(field).into(), dim: true });
+                let cursor = was.chars().count();
+                let input = form.add(Rect::new(KEY_W, y, FIELD_W, FIELD_H), Widget::Input { text: was.clone(), cursor });
                 y += FIELD_STEP;
-                (f, i, value)
+                FieldBox { field, input, was, tick: None }
             })
             .collect();
         y = labels(&mut form, y + 4, rows.iter().filter(|(k, _)| !is_field(k)), FIELD_W);
         let cover =
             form.add(Rect::new(COVER_X, top, COVER, COVER), Widget::Image { image: shown(&path), note: tr!("fileInfo.noCover").into() });
+        FileInfo::finish(form, Editor { paths: vec![path], inputs, cover, change: CoverChange::Keep, status: 0 }, top, y)
+    }
+
+    /// The cover's buttons, the status line and Save and Close under the
+    /// fields, which end at `y`; the cover is at `top`.
+    fn finish(mut form: Form<Act>, mut edit: Editor, top: i32, y: i32) -> FileInfo {
         let by = top + COVER + 8;
         button(&mut form, COVER_X, by, tr!("fileInfo.change"), Act::ChangeCover, false);
         button(&mut form, W - 10 - BUTTON.0, by, tr!("common.remove"), Act::RemoveCover, false);
         let y = y.max(by + BUTTON.1) + 8;
-        let status = form.add(Rect::new(10, y, W - 20, ROW_H), Widget::Label { text: String::new(), dim: false });
+        edit.status = form.add(Rect::new(10, y, W - 20, ROW_H), Widget::Label { text: String::new(), dim: false });
         let by = y + ROW_H + 8;
         button(&mut form, W - 2 * BUTTON.0 - 16, by, tr!("common.save"), Act::Ok, true);
         button(&mut form, W - BUTTON.0 - 10, by, tr!("common.close"), Act::Close, false);
         form.h = by + BUTTON.1 + 10;
-        FileInfo { form, edit: Some(Editor { path, inputs, cover, change: CoverChange::Keep, status }) }
+        FileInfo { form, edit: Some(edit) }
     }
 
     /// `rows` as labels, with the cover and why nothing can be changed.
@@ -102,7 +182,7 @@ impl FileInfo {
         match ev {
             Event::Clicked(Act::Ok) => self.save(model),
             Event::Clicked(Act::ChangeCover) => {
-                let dir = self.edit.as_ref().and_then(|e| e.path.parent()).map(Path::to_path_buf);
+                let dir = self.edit.as_ref().and_then(|e| e.paths[0].parent()).map(Path::to_path_buf);
                 model.request_dialog(DialogKind::PickCover { dir });
                 true
             }
@@ -111,31 +191,55 @@ impl FileInfo {
                 true
             }
             Event::Clicked(_) | Event::Cancel => false,
+            Event::Edited => {
+                self.tick_edited();
+                true
+            }
             _ => true,
         }
     }
 
-    /// Writes what changed. Keeps the window open, saying why, when that
-    /// fails.
+    /// Ticks the fields of several files whose text was changed.
+    fn tick_edited(&mut self) {
+        let Some(ed) = &self.edit else { return };
+        for b in &ed.inputs {
+            if let Some(t) = b.tick.filter(|_| self.form.text(b.input) != b.was) {
+                self.form.set_checked(t, true);
+            }
+        }
+    }
+
+    /// Writes what changed into each file. Keeps the window open, saying
+    /// why, when that fails for any.
     fn save(&mut self, model: &mut Model) -> bool {
         let Some(ed) = &self.edit else { return false };
-        let fields: Vec<(Field, String)> = ed
-            .inputs
-            .iter()
-            .map(|(f, i, was)| (*f, self.form.text(*i).trim(), was))
-            .filter(|(_, now, was)| now != &was.trim())
-            .map(|(f, now, _)| (f, now.to_string()))
-            .collect();
+        let fields: Vec<(Field, String)> = ed.inputs.iter().filter_map(|b| b.change(&self.form)).collect();
         if fields.is_empty() && ed.change == CoverChange::Keep {
             return false;
         }
-        match tags::write(&ed.path, &Changes { fields, cover: ed.change.clone() }) {
-            Ok(()) => {
-                model.tags_changed(&ed.path.to_string_lossy());
-                false
+        let changes = Changes { fields, cover: ed.change.clone() };
+        if let Err(e) = changes.check() {
+            self.form.set_label(ed.status, tr!("fileInfo.notSaved", e));
+            return true;
+        }
+        let mut failed = Vec::new();
+        for path in &ed.paths {
+            match tags::write(path, &changes) {
+                Ok(()) => model.tags_changed(&path.to_string_lossy()),
+                Err(e) => {
+                    log::warn!("tags not saved into {}: {e}", path.display());
+                    failed.push(e);
+                }
             }
-            Err(e) => {
+        }
+        match failed.as_slice() {
+            [] => false,
+            [e] if ed.paths.len() == 1 => {
                 self.form.set_label(ed.status, tr!("fileInfo.notSaved", e));
+                true
+            }
+            [e, ..] => {
+                self.form.set_label(ed.status, trn!(failed.len(), "fileInfo.notSavedInto", e));
                 true
             }
         }
@@ -160,7 +264,7 @@ impl FileInfo {
     fn remove_cover(&mut self) {
         let Some(ed) = &mut self.edit else { return };
         ed.change = CoverChange::Remove;
-        let beside = cover::beside(&ed.path).and_then(|p| decode_file(&p));
+        let beside = (ed.paths.len() == 1).then(|| cover::beside(&ed.paths[0]).and_then(|p| decode_file(&p))).flatten();
         self.form.set_image(ed.cover, beside.map(|b| fit(&b, largest(COVER), largest(COVER))), tr!("fileInfo.noCover"));
     }
 }
@@ -203,7 +307,24 @@ fn why_shown(location: &str) -> &'static str {
 }
 
 fn is_field(key: &str) -> bool {
-    key == tr!("fileInfo.location") || Field::ALL.iter().any(|f| f.label() == key)
+    key == tr!("fileInfo.location") || Field::ALL.iter().any(|&f| label(f) == key)
+}
+
+/// The name of `field` in the user's language, as the format's rows have
+/// it.
+fn label(field: Field) -> &'static str {
+    match field {
+        Field::Title => tr!("fileInfo.title"),
+        Field::Artist => tr!("fileInfo.artist"),
+        Field::Album => tr!("fileInfo.album"),
+        Field::AlbumArtist => tr!("fileInfo.albumArtist"),
+        Field::Year => tr!("fileInfo.year"),
+        Field::Genre => tr!("fileInfo.genre"),
+        Field::Track => tr!("fileInfo.track"),
+        Field::Disc => tr!("fileInfo.disc"),
+        Field::Composer => tr!("fileInfo.composer"),
+        Field::Comment => tr!("fileInfo.comment"),
+    }
 }
 
 /// The location across the top. Returns where the next row goes.
@@ -436,7 +557,7 @@ pub(crate) mod tests {
 
     /// Replaces the text of `field` as typed.
     fn set(p: &mut Panel, m: &mut Model, field: Field, text: &str) {
-        let i = editor(p).inputs.iter().find(|(f, ..)| *f == field).unwrap().1;
+        let i = editor(p).inputs.iter().find(|b| b.field == field).unwrap().input;
         let r = p.form().rect(i);
         p.form_mut().mouse_down(r.x + 2, r.y + 2, false);
         for _ in 0..p.form().text(i).chars().count() {
@@ -566,6 +687,73 @@ pub(crate) mod tests {
         let p = Panel::open(PanelKind::FileInfo, &m);
         assert!(texts(&p).contains(&"A stream's tags cannot be changed.".to_string()));
         assert!(texts(&Panel::open(PanelKind::FileInfo, &Model::for_tests())).contains(&"No file selected.".to_string()));
+    }
+
+    /// Two files with their own titles and years, both picked in the
+    /// playlist, and File info opened on them as Shift+E does.
+    fn two_tracks(name: &str) -> (Model, [PathBuf; 2], Panel) {
+        let (mut m, first) = track("flac", name);
+        let second = first.with_file_name("other.mp3");
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/popamp-audio/tests/fixtures/silence.mp3");
+        std::fs::copy(fixture, &second).unwrap();
+        for (path, title, year) in [(&first, "One", "1975"), (&second, "Two", "1976")] {
+            let fields = vec![(Field::Title, title.into()), (Field::Year, year.into()), (Field::Album, "Opera".into())];
+            tags::write(path, &Changes { fields, cover: CoverChange::Keep }).unwrap();
+        }
+        m.on_expanded(vec![Item { location: second.to_string_lossy().into_owned(), ..Item::default() }], crate::model::AddMode::Append);
+        m.playlist.select_all(true);
+        m.exec(popamp_core::Command::EditSelectionTags);
+        let p = Panel::open(PanelKind::FileInfo, &m);
+        (m, [first, second], p)
+    }
+
+    fn read(path: &Path, field: Field) -> String {
+        tags::read(path).unwrap().into_iter().find(|(f, _)| *f == field).unwrap().1
+    }
+
+    fn tick(p: &mut Panel, field: Field) -> usize {
+        editor(p).inputs.iter().find(|b| b.field == field).unwrap().tick.expect("a tick")
+    }
+
+    #[test]
+    fn several_files_take_the_fields_typed_and_keep_their_own_titles() {
+        let (mut m, files, mut p) = two_tracks("several");
+        assert!(texts(&p).contains(&"2 files".to_string()), "{:?}", texts(&p));
+        assert!(editor(&p).inputs.iter().all(|b| b.field != Field::Title && b.field != Field::Track));
+        let album = editor(&p).inputs.iter().find(|b| b.field == Field::Album).unwrap().input;
+        assert_eq!(p.form().text(album), "Opera", "the value both hold");
+        set(&mut p, &mut m, Field::Artist, "Queen");
+        let artist = tick(&mut p, Field::Artist);
+        assert!(p.form().checked(artist), "typing ticks the field");
+        assert!(!press(&mut p, &mut m, Key::Enter), "Save closes the window");
+        for (path, title, year) in [(&files[0], "One", "1975"), (&files[1], "Two", "1976")] {
+            assert_eq!(read(path, Field::Artist), "Queen");
+            assert_eq!((read(path, Field::Title), read(path, Field::Year)), (title.into(), year.into()), "untouched");
+        }
+        assert_eq!(m.tags_generation, 2, "both read again");
+    }
+
+    #[test]
+    fn a_ticked_empty_field_clears_it_in_all_and_a_bad_one_writes_none() {
+        let (mut m, files, mut p) = two_tracks("clear");
+        let year = tick(&mut p, Field::Year);
+        assert!(matches!(p.form().widget(year), Widget::Check { label, .. } if label == "Year *"), "marked as differing");
+        p.form_mut().set_checked(year, true);
+        assert!(!click(&mut p, &mut m, Act::Ok));
+        assert!(files.iter().all(|f| read(f, Field::Year).is_empty()));
+        let mut p = Panel::open(PanelKind::FileInfo, &m);
+        set(&mut p, &mut m, Field::Disc, "one");
+        assert!(click(&mut p, &mut m, Act::Ok), "stays open");
+        assert_eq!(status(&p), "Not saved: Disc must be a number, or two as 3/12");
+        assert!(files.iter().all(|f| read(f, Field::Disc).is_empty()));
+    }
+
+    #[test]
+    fn file_info_after_several_is_about_one_again() {
+        let (mut m, _, _) = two_tracks("back");
+        m.exec(popamp_core::Command::FileInfo);
+        let p = Panel::open(PanelKind::FileInfo, &m);
+        assert!(editor(&p).inputs.iter().any(|b| b.field == Field::Title), "one file's own editor");
     }
 
     #[test]

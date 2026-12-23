@@ -40,6 +40,7 @@ mod menu;
 mod model;
 mod museum;
 mod notches;
+mod organize;
 mod own_windows;
 mod panels;
 mod pen;

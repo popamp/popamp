@@ -23,7 +23,7 @@ use crate::dialogs::DialogKind;
 use crate::font::Font;
 use crate::model::{AddMode, AppEvent, Model, Source, UiReq};
 use crate::panels::PanelKind;
-use crate::widgets::Key;
+use crate::widgets::{bytes, Key};
 use popamp_audio::source::{Context, Sources};
 use popamp_audio::PlayState;
 use popamp_core::library::{is_under, Filter, Group, GroupRow, Library, Sort, Track};
@@ -798,6 +798,8 @@ pub enum LibEvent {
     Covers(Vec<String>, usize),
     /// An album's cover was read for its tile; none when it has none.
     Cover(crate::albums::Ask, Option<Bitmap>),
+    /// Organize Files ended; whether it copied.
+    Organized(popamp_core::organize::Outcome, bool),
     /// What a catalog gave for a folder.
     Browsed(Browsed),
     /// The cover of a catalog's track came, or could not.
@@ -1300,6 +1302,12 @@ impl LibraryPane {
     pub fn selected_paths(&self) -> Vec<String> {
         let rows = self.shown.iter().zip(&self.selected).filter(|(_, &on)| on);
         rows.map(|(&i, _)| self.lib.tracks[i].path.clone()).collect()
+    }
+
+    /// The picked tracks with the tags the library has of them.
+    pub fn picked_tracks(&self) -> Vec<(String, Option<Arc<popamp_core::meta::TrackMeta>>)> {
+        let rows = self.shown.iter().zip(&self.selected).filter(|(_, &on)| on);
+        rows.map(|(&i, _)| (self.lib.tracks[i].path.clone(), Some(Arc::new(self.lib.tracks[i].meta.clone())))).collect()
     }
 
     /// The paths of the picked tracks, in table order.
@@ -2314,23 +2322,6 @@ fn rate_label(n: u8) -> String {
 }
 
 /// A rating as filled and hollow stars out of five; nothing unrated.
-/// A size in bytes as people read it: `830 B`, `4.2 MB`.
-fn bytes(n: u64) -> String {
-    let units = ["KB", "MB", "GB", "TB"];
-    let (mut size, mut unit) = (n as f64, "B");
-    for u in units {
-        if size < 1024.0 {
-            break;
-        }
-        (size, unit) = (size / 1024.0, u);
-    }
-    if unit == "B" {
-        format!("{n} B")
-    } else {
-        format!("{size:.1} {unit}")
-    }
-}
-
 fn stars(r: Rating) -> String {
     if r == Rating::NONE {
         return String::new();
@@ -2560,6 +2551,7 @@ impl Model {
         let id = match &ev {
             LibEvent::Progress(id, _) | LibEvent::Folder(id, ..) | LibEvent::Done(id) => *id,
             LibEvent::Covers(done, failed) => return self.covers_written(done, *failed),
+            LibEvent::Organized(out, copy) => return self.organized(out, *copy),
             LibEvent::Cover(..) | LibEvent::Browsed(_) | LibEvent::CatalogCover(..) => unreachable!("handled above"),
         };
         if pane.scan.as_ref().is_none_or(|s| s.id != id) {
@@ -2581,7 +2573,7 @@ impl Model {
                 self.save_library();
                 self.follow_moves(&before);
             }
-            LibEvent::Covers(..) | LibEvent::Cover(..) | LibEvent::Browsed(_) | LibEvent::CatalogCover(..) => {}
+            LibEvent::Covers(..) | LibEvent::Organized(..) | LibEvent::Cover(..) | LibEvent::Browsed(_) | LibEvent::CatalogCover(..) => {}
         }
     }
 
@@ -2692,7 +2684,12 @@ impl Model {
     /// Takes the folder on screen out of the library; its files stay.
     pub fn library_remove_folder(&mut self) {
         let Some(folder) = self.library.folder().map(str::to_string) else { return };
-        self.library.lib.remove_folder(&folder);
+        self.library_remove_folder_at(&folder);
+    }
+
+    /// Takes `folder` out of the library with its tracks.
+    pub fn library_remove_folder_at(&mut self, folder: &str) {
+        self.library.lib.remove_folder(folder);
         self.library.changed();
         self.save_library();
         // A scan under way would bring the folder's tracks back.
@@ -2811,6 +2808,7 @@ impl Model {
                 MenuItem::sep(),
                 MenuItem::sub(tr!("library.menu.rate"), rate_menu(&RATE)),
                 MenuItem::cmd(tr!("library.menu.fileInfo"), "", Command::LibraryFileInfo),
+                MenuItem::cmd(tr!("menu.playlist.editTags"), "", Command::LibraryEditTags),
             ]);
             if let Some(n) = self.library.plain_index() {
                 let name = &self.library.plain[n].name;
@@ -2820,6 +2818,7 @@ impl Model {
                 items.push(MenuItem::cmd(tr!("library.menu.rename"), "", Command::LibraryRenameTrack));
             }
             if self.library.selected_paths().iter().any(|p| popamp_core::playlist::is_file(p)) {
+                items.push(MenuItem::cmd(tr!("menu.playlist.organizeFiles"), "", Command::LibraryOrganizeFiles));
                 items.push(MenuItem::cmd(tr!("menu.buttons.deleteSelectedFiles"), "", Command::LibraryDeleteFiles));
             }
         }
@@ -2846,6 +2845,8 @@ impl Model {
             let name = &self.library.plain[n].name;
             items.push(MenuItem::cmd(&tr!("library.menu.renameName", name), "", Command::LibraryPlaylistRename));
             items.push(MenuItem::cmd(&tr!("library.menu.deleteName", name), "", Command::LibraryPlaylistDelete));
+            items.push(MenuItem::cmd(tr!("menu.playlist.removeDuplicates"), "", Command::LibraryPlaylistRemoveDuplicates));
+            items.push(MenuItem::cmd(tr!("menu.buttons.removeMissingFiles"), "", Command::LibraryPlaylistRemoveMissing));
         }
         items.extend([MenuItem::sep(), MenuItem::cmd(tr!("library.menu.newSmartPlaylist"), "", Command::LibrarySmartNew)]);
         if !self.library.query.trim().is_empty() {
@@ -2882,6 +2883,7 @@ impl Model {
         let mut entry = popamp_core::playlist::Entry::new(path.clone());
         entry.meta = self.sources.of(&path).describe(&path).and_then(Result::ok).map(Arc::new);
         self.info_file = Some(entry);
+        self.tag_files.clear();
         self.ui.push(UiReq::Panel(PanelKind::FileInfo));
     }
 
@@ -3058,12 +3060,18 @@ impl Model {
     /// The selected tracks leave the plain playlist on screen; the
     /// library keeps them.
     pub fn library_playlist_remove_tracks(&mut self) {
-        let Some(n) = self.library.plain_index() else { return };
         let gone = self.library.selected_paths();
-        let list = &mut self.library.plain[n];
-        list.remove(&gone);
-        let list = list.clone();
+        self.edit_plain(|list, _| list.remove(&gone));
+    }
+
+    /// Changes the plain playlist on screen with `edit`, which may read
+    /// the library, and keeps it.
+    pub fn edit_plain(&mut self, edit: impl FnOnce(&mut PlainList, &Library)) {
+        let Some(n) = self.library.plain_index() else { return };
+        let mut list = self.library.plain[n].clone();
+        edit(&mut list, &self.library.lib);
         self.write_plain(&list);
+        self.library.plain[n] = list;
         self.library.changed();
     }
 
@@ -3959,7 +3967,8 @@ mod tests {
         right_click(&mut m, first);
         let track = labels(&m);
         assert_eq!(m.library.selected_paths(), ["/music/1.mp3"], "the row under the mouse");
-        assert_eq!(track, ["Play", "Add to playlist", "Play next", "Rate", "File info…", "Physically remove selected file(s)…"]);
+        let want = ["Play", "Add to playlist", "Play next", "Rate", "File info…", "Edit metadata for selection…", "Organize files…"];
+        assert_eq!(track, [&want[..], &["Physically remove selected file(s)…"]].concat());
         right_click(&mut m, parts.views);
         let lists = labels(&m);
         assert!(lists.iter().all(|l| !track.contains(l)), "{lists:?}");
@@ -4198,6 +4207,14 @@ mod tests {
             [("Trip", 1)]
         );
         assert!(view_rows(&m.library).contains(&"Trip (1)".to_string()));
+        // As the main playlist, it loses its repeats and missing files.
+        m.library.menu_for = Menu::Lists;
+        let menu = labels(&m);
+        assert!(menu.contains(&"Remove duplicates from playlist".to_string()) && menu.contains(&"Remove missing files".to_string()));
+        m.exec(Command::LibraryPlaylistRemoveDuplicates);
+        assert_eq!(popamp_core::plain::load(&m.paths.playlists_dir())[0].tracks.len(), 1, "one track repeats none");
+        m.exec(Command::LibraryPlaylistRemoveMissing);
+        assert!(popamp_core::plain::load(&m.paths.playlists_dir())[0].tracks.is_empty(), "the test's tracks are not on the disk");
         m.exec(Command::LibraryPlaylistDelete);
         assert!(matches!(m.ui.last(), Some(UiReq::Dialog(DialogKind::DeletePlaylist { index: 0 }, _))), "asks first");
         answer(&mut m, DialogKind::DeletePlaylist { index: 0 }, "yes");

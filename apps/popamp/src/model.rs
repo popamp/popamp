@@ -209,6 +209,11 @@ pub struct Model {
     /// The library track File info is about; none when it is about the
     /// playlist.
     pub info_file: Option<Entry>,
+    /// The files File info changes the tags of at once; none when it is
+    /// about one entry.
+    pub tag_files: Vec<PathBuf>,
+    /// The tracks Organize Files opens on.
+    pub organize: Option<crate::organize::Request>,
     /// What a bar spans: the main window's monitor less the desktop's
     /// panels.
     pub screen: Option<crate::bar::Screen>,
@@ -417,6 +422,8 @@ impl Model {
             tags_generation: 0,
             now_cover: crate::fileinfo::OneCover::default(),
             info_file: None,
+            tag_files: Vec::new(),
+            organize: None,
         };
         let skin = m.settings().skin.clone();
         if !skin.is_empty() {
@@ -1403,6 +1410,16 @@ impl Model {
         idx.and_then(|i| self.playlist.entry(i))
     }
 
+    /// Opens File info on the tags of the files at `locations` at once.
+    fn edit_tags(&mut self, locations: Vec<String>) {
+        self.info_file = None;
+        self.tag_files = locations.into_iter().filter(|l| popamp_core::playlist::is_file(l)).map(PathBuf::from).collect();
+        if self.tag_files.is_empty() {
+            return self.flash(tr!("fileInfo.selectFiles"));
+        }
+        self.ui.push(UiReq::Panel(PanelKind::FileInfo));
+    }
+
     /// Popamp changed the tags of the file at `location`: its entries read
     /// them again, and covers are read again.
     pub fn tags_changed(&mut self, location: &str) {
@@ -1729,6 +1746,7 @@ impl Model {
             C::JumpToFile => self.ui.push(UiReq::Panel(PanelKind::JumpToFile)),
             C::FileInfo => {
                 self.info_file = None;
+                self.tag_files.clear();
                 self.ui.push(UiReq::Panel(PanelKind::FileInfo));
             }
             C::LibraryFileInfo => self.library_file_info(),
@@ -1903,12 +1921,26 @@ impl Model {
                 self.playlist.remove_missing();
                 self.pl_dirty += 1;
             }
+            C::RemoveDuplicates => {
+                self.playlist.remove_duplicates();
+                self.pl_dirty += 1;
+            }
+            C::LibraryPlaylistRemoveDuplicates => self.edit_plain(|list, lib| list.remove_duplicates(lib)),
+            C::LibraryPlaylistRemoveMissing => self.edit_plain(|list, _| list.remove_missing()),
             C::PhysicallyRemove => {
                 let paths: Vec<String> =
                     self.playlist.selected_indices().iter().filter_map(|&i| self.playlist.entry(i)).map(|e| e.location.clone()).collect();
                 self.ask_to_delete(paths);
             }
             C::LibraryDeleteFiles => self.ask_to_delete(self.library.selected_paths()),
+            C::EditSelectionTags => {
+                let files = self.playlist.entries().iter().filter(|e| e.selected).map(|e| e.location.clone()).collect();
+                self.edit_tags(files);
+            }
+            C::LibraryEditTags => self.edit_tags(self.library.selected_paths()),
+            C::CopyToLibrary => self.organize_tracks(self.playlist_picked_tracks(), true),
+            C::MoveToLibrary => self.organize_tracks(self.playlist_picked_tracks(), false),
+            C::LibraryOrganizeFiles => self.organize_tracks(self.library.picked_tracks(), false),
             C::SelectAll => {
                 self.playlist.select_all(true);
                 self.pl_dirty += 1;
@@ -2422,7 +2454,18 @@ impl Model {
 
     pub fn playlist_row_menu(&self) -> Vec<MenuItem> {
         use Command as C;
-        vec![
+        // As Strawberry's playlist menu: a collection track can be organized,
+        // other local files copied or moved into the collection.
+        let local = self.playlist.entries().iter().any(|e| e.selected && e.is_file());
+        let organize = match (local, self.picked_in_collection()) {
+            (false, _) => vec![],
+            (true, true) => vec![MenuItem::cmd(tr!("menu.playlist.organizeFiles"), "", C::MoveToLibrary)],
+            (true, false) => vec![
+                MenuItem::cmd(tr!("menu.playlist.copyToLibrary"), "", C::CopyToLibrary),
+                MenuItem::cmd(tr!("menu.playlist.moveToLibrary"), "", C::MoveToLibrary),
+            ],
+        };
+        let mut items = vec![
             MenuItem::action(tr!("menu.playlist.playItem"), "Enter", MenuAction::PlaySelected),
             MenuItem::cmd(tr!("menu.playlist.queueItems"), "Q", C::PlQueueToggle),
             MenuItem::cmd(tr!("menu.playlist.playNext"), "Shift+Q", C::PlPlayNext),
@@ -2432,6 +2475,7 @@ impl Model {
             MenuItem::cmd(tr!("menu.buttons.deleteSelectedFiles"), "", C::PhysicallyRemove),
             MenuItem::sep(),
             MenuItem::cmd(tr!("menu.playlist.viewFileInfo"), "Alt+3", C::FileInfo),
+            MenuItem::cmd(tr!("menu.playlist.editTags"), "Shift+E", C::EditSelectionTags),
             MenuItem::cmd(tr!("menu.playlist.playlistEntry"), "Ctrl+E", C::EditPlaylistEntry),
             MenuItem::cmd(tr!("menu.playlist.bookmarkItems"), "Alt+I", C::BookmarkSelected),
             MenuItem::cmd(tr!("menu.playlist.scanReplayGain"), "", C::ScanReplayGain),
@@ -2439,7 +2483,14 @@ impl Model {
             MenuItem::sub(tr!("menu.playlist.rateItems"), crate::library::rate_menu(&PL_RATE)),
             MenuItem::sep(),
             MenuItem::sub(tr!("menu.playlist.sort"), self.sort_menu()),
-        ]
+            // As Clementine's and Strawberry's, after the playlist's order.
+            MenuItem::cmd(tr!("menu.playlist.removeDuplicates"), "", C::RemoveDuplicates),
+            MenuItem::cmd(tr!("menu.buttons.removeMissingFiles"), "Alt+Del", C::RemoveMissing),
+        ];
+        // Before "Delete from disk...", as in Strawberry.
+        let at = items.iter().position(|i| i.label == tr!("menu.buttons.deleteSelectedFiles")).unwrap_or(items.len());
+        items.splice(at..at, organize);
+        items
     }
 
     /// The playlist's MISC > Misc options menu.
@@ -3189,6 +3240,18 @@ mod tests {
         m.playlist.select_only(3);
         m.exec(Command::PlQueueToggle);
         assert_eq!((m.queue.len(), m.queue_mark(3)), (2, String::new()), "Queue again takes it off");
+    }
+
+    #[test]
+    fn the_playlist_menu_removes_duplicates_and_missing_files() {
+        let mut m = with_songs(3);
+        let cmds: Vec<_> = m.playlist_row_menu().into_iter().filter_map(|i| i.action).collect();
+        assert!(cmds.iter().any(|a| matches!(a, MenuAction::Cmd(Command::RemoveDuplicates))));
+        assert!(cmds.iter().any(|a| matches!(a, MenuAction::Cmd(Command::RemoveMissing))));
+        let first = m.playlist.entry(0).unwrap().location.clone();
+        m.playlist.extend([popamp_core::playlist::Entry::new(first)]);
+        m.exec(Command::RemoveDuplicates);
+        assert_eq!(m.playlist.len(), 3, "the same file twice is one song");
     }
 
     /// A file manager starts one popamp per file; the instance gets their

@@ -198,6 +198,14 @@ commands! {
     LibraryCatalogRefresh = 50114,
     LibraryDeleteFiles = 50115,
     RecordStream = 50116,
+    EditSelectionTags = 50117,
+    LibraryEditTags = 50118,
+    CopyToLibrary = 50119,
+    MoveToLibrary = 50120,
+    LibraryOrganizeFiles = 50121,
+    RemoveDuplicates = 50122,
+    LibraryPlaylistRemoveDuplicates = 50123,
+    LibraryPlaylistRemoveMissing = 50124,
 }
 
 #[cfg(test)]
