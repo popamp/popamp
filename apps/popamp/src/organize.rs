@@ -517,7 +517,8 @@ mod tests {
         assert_eq!(adding, size, "the new songs are the picked files");
         assert!(!p.form().disabled(dialog(&p).ok));
         let Panel::Organize(o) = &mut p else { panic!() };
-        o.total_size = free + 1;
+        // Far past the disk: its free space can change between two looks.
+        o.total_size = u64::MAX;
         o.update_previews();
         assert!(p.form().disabled(dialog(&p).ok), "more than the disk has room for");
         let _ = std::fs::remove_dir_all(&d);
