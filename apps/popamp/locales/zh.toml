@@ -329,12 +329,12 @@ aboutName = "关于 {name}"
   playlistEntry = "播放列表项…"
   # Edit metadata for selection…
   editTags = "编辑所选项的元数据…"
-  # Move to library
-  moveToLibrary = "移动到媒体库"
-  # Copy to library
-  copyToLibrary = "复制到媒体库"
-  # (no library folders)
-  noLibraryFolders = "（媒体库没有文件夹）"
+  # Move to library…
+  moveToLibrary = "移至媒体库…"
+  # Copy to library…
+  copyToLibrary = "复制到媒体库…"
+  # Organize files…
+  organizeFiles = "整理文件…"
   # Bookmark item(s)
   bookmarkItems = "加入书签"
   # Scan ReplayGain
@@ -537,14 +537,6 @@ deleteFiles = "删除文件"
 deleteFilesAsk = ["从磁盘永久删除 {n} 个文件？\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "部分文件未能删除，请查看日志"
-# CANNOT MOVE SOME FILES, SEE THE LOG
-cannotMove = "部分文件无法移动，请查看日志"
-# CANNOT COPY SOME FILES, SEE THE LOG
-cannotCopy = "部分文件无法复制，请查看日志"
-# MOVED {n} FILE TO THE LIBRARY | MOVED {n} FILES TO THE LIBRARY
-moved = ["已将 {n} 个文件移动到媒体库"]
-# COPIED {n} FILE TO THE LIBRARY | COPIED {n} FILES TO THE LIBRARY
-copied = ["已将 {n} 个文件复制到媒体库"]
 # SAVE FAILED: {e}
 saveFailed = "保存失败：{e}"
 # EMPTY EQ FILE
@@ -634,6 +626,108 @@ replayGain = "ReplayGain"
 # {gain} dB (track)
 gainTrack = "{gain} dB（曲目）"
 
+[organize]
+# Organize Files
+title = "整理文件"
+# Destination
+destination = "目标"
+# After copying…
+afterCopying = "复制后…"
+# Keep the original files
+keepOriginals = "保留原始文件"
+# Delete the original files
+deleteOriginals = "删除原始文件"
+# Naming options
+namingOptions = "命名选项"
+# Tokens start with %, for example: %artist %album %title
+tokensHint = "变量标记以%开头，例如：%artist %album %title"
+# If you surround sections of text that contain a token with curly-braces, that section will be hidden if the token is empty.
+blocksHint = "如果您用花括号将含有标记的部分文本括起来，此部分在标记内容为空时将自动隐藏。"
+# Insert…
+insert = "插入…"
+# Remove problematic characters from filenames
+removeProblematic = "从文件名中移除有问题的字符"
+# Restrict to characters allowed on FAT filesystems
+removeNonFat = "限制为 FAT 文件系统允许的字符"
+# Restrict characters to ASCII
+removeNonAscii = "限制字符为 ASCII"
+# Allow extended ASCII characters
+allowAsciiExt = "允许扩展 ASCII 字符"
+# Replace spaces with underscores
+replaceSpaces = "用下划线替换空格"
+# Overwrite existing files
+overwrite = "覆盖已存在的文件"
+# Copy album cover artwork
+albumCover = "复制专辑封面图稿"
+# Preview
+preview = "预览"
+# Restore Defaults
+restoreDefaults = "恢复默认值"
+# Save settings
+saveSettings = "保存设置"
+# Title
+tag.title = "标题"
+# Album
+tag.album = "专辑"
+# Artist
+tag.artist = "艺术家"
+# Artist's initial
+tag.artistInitial = "艺术家名字的首字母"
+# Album artist
+tag.albumArtist = "专辑艺术家"
+# Composer
+tag.composer = "作曲家"
+# Performer
+tag.performer = "表演者"
+# Grouping
+tag.grouping = "分组"
+# Track
+tag.track = "音轨"
+# Disc
+tag.disc = "盘片"
+# Year
+tag.year = "年份"
+# Original year
+tag.originalYear = "原始年代"
+# Genre
+tag.genre = "流派"
+# Comment
+tag.comment = "备注"
+# Length
+tag.length = "长度"
+# Bitrate
+tag.bitrate = "比特率"
+# Sample rate
+tag.sampleRate = "采样率"
+# Bit depth
+tag.bitDepth = "位深"
+# File extension
+tag.fileExtension = "文件扩展名"
+# None of the selected songs were suitable for organizing
+noSongs = "所选歌曲均不适合整理"
+# Error
+error = "错误"
+# Error copying songs
+errorCopying = "复制曲目出错"
+# There were problems copying the songs.
+problemsAll = "复制歌曲时出现问题。"
+# There were problems copying some songs.  The following files could not be copied:
+problemsSome = "复制歌曲出错。以下歌曲无法复制："
+# The tracks of the CUE sheet {a} were not organized, the tracks of a CUE sheet can't be organized.
+problem.cue = "CUE 表 {a} 的音轨未整理，CUE 表的音轨无法整理。"
+# File {a} does not exist.
+problem.notThere = "文件 {a} 不存在。"
+# Destination {a} is outside of {b}.
+problem.outside = "目标 {a} 不在 {b} 中。"
+# Failed to create directory {a}.
+problem.noFolder = "创建目录 {a} 失败。"
+# Destination file {a} exists, but not allowed to overwrite.
+problem.exists = "目标文件 {a} 存在，但不允许覆盖。"
+# Could not move file {a} to {b}.
+problem.cannotMove = "无法将文件 {a} 移动到 {b}。"
+# Could not copy file {a} to {b}.
+problem.cannotCopy = "无法将文件 {a} 复制到 {b}。"
+
 [library]
 # Playlists
 playlists = "播放列表"
@@ -647,10 +741,6 @@ allMusic = "全部音乐"
 albums = "专辑"
 # Various artists
 variousArtists = "群星"
-# Unknown artist
-unknownArtist = "未知艺人"
-# Unknown album
-unknownAlbum = "未知专辑"
 # Scanning: {done}
 scanningDone = "正在扫描：{done}"
 # {n} track | {n} tracks
@@ -955,6 +1045,12 @@ defaultApps = "默认应用"
 macDefaultApps = "在访达中选中 Popamp，打开“显示简介”，在“打开方式”中设置。"
 # Forget them now
 forgetThemNow = "立即清除"
+# These folders will be scanned for music to make up your library
+foldersScanned = "这些文件夹将被扫描以获取音乐文件，用于构建您的媒体库"
+# Add new folder…
+addNewFolder = "添加新文件夹…"
+# Remove folder
+removeFolder = "移除文件夹"
 # Forgot the plays and ratings of {n} missing file. | Forgot the plays and ratings of {n} missing files.
 forgotMissing = ["已清除 {n} 个丢失文件的播放记录和评分。"]
 
@@ -1019,6 +1115,10 @@ forgotMissing = ["已清除 {n} 个丢失文件的播放记录和评分。"]
   artistsAlbumsInPlaylists = "在播放列表中显示艺术家和专辑"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "在媒体库上方显示正在播放的曲目和可视化效果"
+  # Show the library's folders by their full path
+  folderFullPaths = "以完整路径显示媒体库文件夹"
+  # Delete a folder emptied by moving into the library
+  removeEmptyFolders = "删除移入媒体库后留空的文件夹"
 
   [prefs.field]
   # Playlist font size

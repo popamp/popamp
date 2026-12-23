@@ -45,7 +45,6 @@ use std::time::Instant;
 
 pub(crate) mod catalog_covers;
 mod catalogs;
-pub mod filing;
 #[cfg(feature = "plugins")]
 pub use catalogs::WHOLE;
 
@@ -799,13 +798,8 @@ pub enum LibEvent {
     Covers(Vec<String>, usize),
     /// An album's cover was read for its tile; none when it has none.
     Cover(crate::albums::Ask, Option<Bitmap>),
-    /// Files went into a library folder, moved or copied: the old and new
-    /// path of each; so many more could not.
-    Filed {
-        done: Vec<(String, String)>,
-        failed: usize,
-        copy: bool,
-    },
+    /// Organize Files ended; whether it copied.
+    Organized(popamp_core::organize::Outcome, bool),
     /// What a catalog gave for a folder.
     Browsed(Browsed),
     /// The cover of a catalog's track came, or could not.
@@ -906,6 +900,8 @@ pub struct LibraryPane {
     /// Playlists show their artists and albums too, as All Music does;
     /// the preference `ml_list_panes`.
     list_panes: bool,
+    /// Folders show by their whole path, the preference `ml_full_paths`.
+    pub full_paths: bool,
     /// The gap held, and how far right of its left edge or below its top.
     splitting: Option<(Split, i32)>,
     /// The time zone the dates show in.
@@ -971,6 +967,7 @@ impl LibraryPane {
             left: 0,
             panes_h: 0,
             list_panes: false,
+            full_paths: false,
             splitting: None,
             tz: jiff::tz::TimeZone::system(),
             shown_cover: crate::fileinfo::OneCover::default(),
@@ -1142,7 +1139,7 @@ impl LibraryPane {
             View::Branch(b) => b.label().into(),
             View::Smart(n) => format!("{} ({})", smart_name(&self.smart[*n].name), self.counts.0.get(*n).unwrap_or(&0)),
             View::Plain(n) => format!("{} ({})", self.plain[*n].name, self.counts.1.get(*n).unwrap_or(&0)),
-            View::Folder(f) => folder_label(f),
+            View::Folder(f) => self.folder_name(f),
             View::Catalog(id, node) => self.catalog_label(id, node),
         }
     }
@@ -1165,6 +1162,21 @@ impl LibraryPane {
             View::Albums => false,
             _ => true,
         }
+    }
+
+    /// How `folder` shows: by its name, or its whole path when the user
+    /// wants those.
+    pub fn folder_name(&self, folder: &str) -> String {
+        if self.full_paths {
+            folder.to_string()
+        } else {
+            folder_label(folder)
+        }
+    }
+
+    pub fn set_full_paths(&mut self, on: bool) {
+        self.full_paths = on;
+        self.refresh();
     }
 
     /// Turns the playlists' artists and albums on or off; a pick in them
@@ -1308,6 +1320,12 @@ impl LibraryPane {
     pub fn selected_paths(&self) -> Vec<String> {
         let rows = self.shown.iter().zip(&self.selected).filter(|(_, &on)| on);
         rows.map(|(&i, _)| self.lib.tracks[i].path.clone()).collect()
+    }
+
+    /// The picked tracks with the tags the library has of them.
+    pub fn picked_tracks(&self) -> Vec<(String, Option<Arc<popamp_core::meta::TrackMeta>>)> {
+        let rows = self.shown.iter().zip(&self.selected).filter(|(_, &on)| on);
+        rows.map(|(&i, _)| (self.lib.tracks[i].path.clone(), Some(Arc::new(self.lib.tracks[i].meta.clone())))).collect()
     }
 
     /// The paths of the picked tracks, in table order.
@@ -2568,7 +2586,7 @@ impl Model {
         let id = match &ev {
             LibEvent::Progress(id, _) | LibEvent::Folder(id, ..) | LibEvent::Done(id) => *id,
             LibEvent::Covers(done, failed) => return self.covers_written(done, *failed),
-            LibEvent::Filed { done, failed, copy } => return self.filed(done, *failed, *copy),
+            LibEvent::Organized(out, copy) => return self.organized(out, *copy),
             LibEvent::Cover(..) | LibEvent::Browsed(_) | LibEvent::CatalogCover(..) => unreachable!("handled above"),
         };
         if pane.scan.as_ref().is_none_or(|s| s.id != id) {
@@ -2590,7 +2608,7 @@ impl Model {
                 self.save_library();
                 self.follow_moves(&before);
             }
-            LibEvent::Covers(..) | LibEvent::Filed { .. } | LibEvent::Cover(..) | LibEvent::Browsed(_) | LibEvent::CatalogCover(..) => {}
+            LibEvent::Covers(..) | LibEvent::Organized(..) | LibEvent::Cover(..) | LibEvent::Browsed(_) | LibEvent::CatalogCover(..) => {}
         }
     }
 
@@ -2701,7 +2719,12 @@ impl Model {
     /// Takes the folder on screen out of the library; its files stay.
     pub fn library_remove_folder(&mut self) {
         let Some(folder) = self.library.folder().map(str::to_string) else { return };
-        self.library.lib.remove_folder(&folder);
+        self.library_remove_folder_at(&folder);
+    }
+
+    /// Takes `folder` out of the library with its tracks.
+    pub fn library_remove_folder_at(&mut self, folder: &str) {
+        self.library.lib.remove_folder(folder);
         self.library.changed();
         self.save_library();
         // A scan under way would bring the folder's tracks back.
@@ -2830,7 +2853,7 @@ impl Model {
                 items.push(MenuItem::cmd(tr!("library.menu.rename"), "", Command::LibraryRenameTrack));
             }
             if self.library.selected_paths().iter().any(|p| popamp_core::playlist::is_file(p)) {
-                items.extend(filing::menu(&self.library.lib.folders, filing::Picked::Library));
+                items.push(MenuItem::cmd(tr!("menu.playlist.organizeFiles"), "", Command::LibraryOrganizeFiles));
                 items.push(MenuItem::cmd(tr!("menu.buttons.deleteSelectedFiles"), "", Command::LibraryDeleteFiles));
             }
         }
@@ -2873,7 +2896,7 @@ impl Model {
         ]);
         if let Some(folder) = self.library.folder() {
             items.push(MenuItem::cmd(
-                &tr!("library.menu.removeNameFromLibrary", name = folder_label(folder)),
+                &tr!("library.menu.removeNameFromLibrary", name = self.library.folder_name(folder)),
                 "",
                 Command::LibraryRemoveFolder,
             ));
@@ -3971,16 +3994,7 @@ mod tests {
         right_click(&mut m, first);
         let track = labels(&m);
         assert_eq!(m.library.selected_paths(), ["/music/1.mp3"], "the row under the mouse");
-        let want = [
-            "Play",
-            "Add to playlist",
-            "Play next",
-            "Rate",
-            "File info…",
-            "Edit metadata for selection…",
-            "Move to library",
-            "Copy to library",
-        ];
+        let want = ["Play", "Add to playlist", "Play next", "Rate", "File info…", "Edit metadata for selection…", "Organize files…"];
         assert_eq!(track, [&want[..], &["Physically remove selected file(s)…"]].concat());
         right_click(&mut m, parts.views);
         let lists = labels(&m);

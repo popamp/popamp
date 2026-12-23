@@ -35,6 +35,7 @@ pub enum PanelKind {
     History,
     ReplayGainScan,
     SmartPlaylist,
+    Organize,
 }
 
 /// What a button or check box in a panel stands for.
@@ -68,6 +69,14 @@ pub enum Act {
     RemoveShortcut,
     /// Forgets the plays and ratings of the files that are gone.
     ForgetMissing,
+    /// Organize Files: a naming option was ticked; its defaults back; its
+    /// settings kept.
+    OrganizeOption,
+    RestoreDefaults,
+    SaveSettings,
+    /// Adds a folder to the collection, or takes the one picked out.
+    AddFolder,
+    RemoveFolder,
     /// Adds a rule to the smart playlist, in the group at this row or at
     /// the end.
     SmartAdd(Option<usize>),
@@ -101,6 +110,7 @@ pub enum Panel {
     Skins(SkinBrowser),
     History(crate::history::HistoryPanel),
     Scan(crate::scan::ScanPanel),
+    Organize(crate::organize::OrganizeDialog),
     Smart(crate::smart_edit::SmartEditor),
 }
 
@@ -121,6 +131,7 @@ impl Panel {
             PanelKind::SkinBrowser => Panel::Skins(SkinBrowser::new(model)),
             PanelKind::History => Panel::History(crate::history::HistoryPanel::new(model)),
             PanelKind::ReplayGainScan => Panel::Scan(crate::scan::ScanPanel::new(model)),
+            PanelKind::Organize => Panel::Organize(crate::organize::OrganizeDialog::new(model)),
             PanelKind::SmartPlaylist => Panel::Smart(crate::smart_edit::SmartEditor::new(model)),
         }
     }
@@ -136,6 +147,7 @@ impl Panel {
             Panel::Skins(_) => PanelKind::SkinBrowser,
             Panel::History(_) => PanelKind::History,
             Panel::Scan(_) => PanelKind::ReplayGainScan,
+            Panel::Organize(_) => PanelKind::Organize,
             Panel::Smart(_) => PanelKind::SmartPlaylist,
         }
     }
@@ -151,6 +163,7 @@ impl Panel {
             Panel::Skins(_) => tr!("window.skinBrowser"),
             Panel::History(_) => tr!("window.history"),
             Panel::Scan(_) => tr!("window.replayGainScan"),
+            Panel::Organize(_) => tr!("organize.title"),
             Panel::Smart(_) => tr!("window.smartPlaylist"),
         }
     }
@@ -166,6 +179,7 @@ impl Panel {
             Panel::Skins(p) => &p.form,
             Panel::History(p) => &p.form,
             Panel::Scan(p) => &p.form,
+            Panel::Organize(p) => &p.form,
             Panel::Smart(p) => &p.form,
         }
     }
@@ -181,6 +195,7 @@ impl Panel {
             Panel::Skins(p) => &mut p.form,
             Panel::History(p) => &mut p.form,
             Panel::Scan(p) => &mut p.form,
+            Panel::Organize(p) => &mut p.form,
             Panel::Smart(p) => &mut p.form,
         }
     }
@@ -198,6 +213,7 @@ impl Panel {
             Panel::Skins(p) => p.handle(ev, model),
             Panel::History(p) => p.handle(ev, model),
             Panel::Scan(p) => p.handle(ev, model),
+            Panel::Organize(p) => p.handle(ev, model),
             Panel::Smart(p) => p.handle(ev, model),
         }
     }
@@ -247,7 +263,7 @@ impl Panel {
             Panel::Skins(p) => p.refresh(model),
             Panel::History(p) => p.refresh(model),
             Panel::Scan(p) => p.refresh(model),
-            Panel::Prefs(p) => p.plugins.refresh(&mut p.form, p.pages, model),
+            Panel::Prefs(p) => p.show_folders(model) | p.plugins.refresh(&mut p.form, p.pages, model),
             _ => false,
         }
     }
@@ -273,8 +289,9 @@ impl Panel {
     }
 }
 
-pub(crate) fn button(form: &mut Form<Act>, x: i32, y: i32, label: &str, action: Act, default: bool) {
-    form.add(Rect::new(x, y, BUTTON.0, BUTTON.1), Widget::Button { label: label.into(), action, default });
+/// Adds a button; returns its index.
+pub(crate) fn button(form: &mut Form<Act>, x: i32, y: i32, label: &str, action: Act, default: bool) -> usize {
+    form.add(Rect::new(x, y, BUTTON.0, BUTTON.1), Widget::Button { label: label.into(), action, default })
 }
 
 // --- Jump to file ---------------------------------------------------------------
@@ -375,6 +392,8 @@ pub enum Flag {
     ScanPeriodically,
     ListPanes,
     LibraryTopStrip,
+    FolderFullPaths,
+    RemoveEmptyFolders,
 }
 
 impl Flag {
@@ -401,6 +420,8 @@ impl Flag {
             Flag::ScanPeriodically => tr!("prefs.option.scanFoldersPeriodically"),
             Flag::ListPanes => tr!("prefs.option.artistsAlbumsInPlaylists"),
             Flag::LibraryTopStrip => tr!("prefs.option.libraryTopStrip"),
+            Flag::FolderFullPaths => tr!("prefs.option.folderFullPaths"),
+            Flag::RemoveEmptyFolders => tr!("prefs.option.removeEmptyFolders"),
         }
     }
 
@@ -440,6 +461,8 @@ impl Flag {
             Flag::ScanPeriodically => &mut s.ml_rescan,
             Flag::ListPanes => &mut s.ml_list_panes,
             Flag::LibraryTopStrip => &mut s.ml_top_strip,
+            Flag::FolderFullPaths => &mut s.ml_full_paths,
+            Flag::RemoveEmptyFolders => &mut s.ml_remove_empty_folders,
         }
     }
 
@@ -467,6 +490,9 @@ impl Flag {
         }
         if self == Flag::LibraryTopStrip {
             model.reload_current_skin();
+        }
+        if self == Flag::FolderFullPaths {
+            model.library.set_full_paths(on);
         }
         model.pl_dirty += 1;
     }
@@ -691,7 +717,14 @@ impl Section {
             }
             Section::Playlist => &[Flag::DimInactive, Flag::ShowNumbers, Flag::ZeroPad],
             Section::Playback => &[Flag::AutoAdvance, Flag::KeepScanOpen],
-            Section::Library => &[Flag::ScanAtStart, Flag::ScanPeriodically, Flag::ListPanes, Flag::LibraryTopStrip],
+            Section::Library => &[
+                Flag::ScanAtStart,
+                Flag::ScanPeriodically,
+                Flag::ListPanes,
+                Flag::LibraryTopStrip,
+                Flag::FolderFullPaths,
+                Flag::RemoveEmptyFolders,
+            ],
             Section::Desktop => &[Flag::TrayIcon, Flag::MinimizeToTray, Flag::NotifyTracks, Flag::GlobalHotkeys],
             Section::Internet => &[Flag::CheckUpdates],
             Section::FileTypes | Section::Shortcuts => &[],
@@ -724,6 +757,9 @@ pub struct Preferences {
     status: usize,
     /// Tells how many tracks' plays and ratings wait for their file.
     missing_note: usize,
+    /// The collection's folders, as Strawberry's Collection page lists them.
+    folder_list: usize,
+    folders: Vec<String>,
     /// The drop-down of languages: the system's, then [`Lang::ALL`].
     language: usize,
     shortcuts: ShortcutEditor,
@@ -834,6 +870,8 @@ impl ShortcutEditor {
 /// Rows the list of file types shows at once.
 #[cfg(linux_like)]
 const TYPE_ROWS: i32 = 12;
+/// Rows the list of the collection's folders shows at once.
+const FOLDER_ROWS: i32 = 4;
 /// Rows the device list shows at once.
 const DEVICE_ROWS: i32 = 4;
 /// The labels of the typed values in Preferences: "Count a play after
@@ -841,9 +879,19 @@ const DEVICE_ROWS: i32 = 4;
 const LABEL_W: i32 = 172;
 
 impl Preferences {
+    /// Lists the collection's folders again; true when they changed.
+    fn show_folders(&mut self, model: &Model) -> bool {
+        if self.folders == model.library.lib.folders {
+            return false;
+        }
+        self.folders = model.library.lib.folders.clone();
+        self.form.set_rows(self.folder_list, self.folders.clone(), None);
+        true
+    }
+
     fn new(model: &Model, mut devices: Vec<Device>, file_types: FileTypes) -> Preferences {
         let s = model.settings();
-        let w = 560;
+        let w = 680;
         let mut form = Form::new(w, 0);
         let mut entries: Vec<PageEntry> = Section::ALL.iter().map(|p| PageEntry::top(p.label())).collect();
         let (x0, cw) = (160, w - 170);
@@ -854,6 +902,7 @@ impl Preferences {
         let mut device_list = 0;
         let mut shortcuts = None;
         let mut missing_note = 0;
+        let mut folder_list = 0;
         let mut language = 0;
         for (page, section) in Section::ALL.into_iter().enumerate() {
             let flags = section.flags();
@@ -957,6 +1006,25 @@ impl Preferences {
                         Widget::Button { label: tr!("prefs.forgetThemNow").into(), action: Act::ForgetMissing, default: false },
                     );
                     y += 28 + BUTTON.1 + 10;
+                    let note = tr!("prefs.foldersScanned").into();
+                    form.add_on(page, Rect::new(x0 + 4, y, cw - 8, 24), Widget::Label { text: note, dim: false });
+                    let r = Rect::new(x0 + 4, y + 26, cw - 8, FOLDER_ROWS * ROW_H + 4);
+                    folder_list = form.add_on(page, r, Widget::list());
+                    form.set_rows(folder_list, model.library.lib.folders.clone(), None);
+                    let by = y + 26 + FOLDER_ROWS * ROW_H + 10;
+                    let r = Rect::new(x0 + 4, by, BUTTON.0 + 40, BUTTON.1);
+                    form.add_on(
+                        page,
+                        r,
+                        Widget::Button { label: tr!("prefs.addNewFolder").into(), action: Act::AddFolder, default: false },
+                    );
+                    let r = Rect::new(x0 + 12 + BUTTON.0 + 40, by, BUTTON.0 + 40, BUTTON.1);
+                    form.add_on(
+                        page,
+                        r,
+                        Widget::Button { label: tr!("prefs.removeFolder").into(), action: Act::RemoveFolder, default: false },
+                    );
+                    y = by + BUTTON.1 + 10;
                 }
                 _ => {}
             }
@@ -986,6 +1054,8 @@ impl Preferences {
             device_list,
             status,
             missing_note,
+            folder_list,
+            folders: model.library.lib.folders.clone(),
             language,
             shortcuts: shortcuts.expect("Preferences has a Shortcuts page"),
             pages,
@@ -1009,6 +1079,18 @@ impl Preferences {
             }
             Event::Clicked(Act::RemoveShortcut) => {
                 self.shortcuts.remove(&mut self.form);
+                true
+            }
+            Event::Clicked(Act::AddFolder) => {
+                model.exec(Command::LibraryAddFolder);
+                true
+            }
+            Event::Clicked(Act::RemoveFolder) => {
+                let picked = self.form.selected(self.folder_list).and_then(|n| model.library.lib.folders.get(n).cloned());
+                if let Some(folder) = picked {
+                    model.library_remove_folder_at(&folder);
+                    self.show_folders(model);
+                }
                 true
             }
             Event::Clicked(Act::ForgetMissing) => {

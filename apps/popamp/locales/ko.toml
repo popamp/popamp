@@ -329,12 +329,12 @@ aboutName = "{name} 정보"
   playlistEntry = "재생목록 항목…"
   # Edit metadata for selection…
   editTags = "선택 항목 메타데이터 편집…"
-  # Move to library
-  moveToLibrary = "라이브러리로 이동"
-  # Copy to library
-  copyToLibrary = "라이브러리로 복사"
-  # (no library folders)
-  noLibraryFolders = "(라이브러리 폴더 없음)"
+  # Move to library…
+  moveToLibrary = "라이브러리로 이동…"
+  # Copy to library…
+  copyToLibrary = "라이브러리에 복사하기…"
+  # Organize files…
+  organizeFiles = "Organize files…"
   # Bookmark item(s)
   bookmarkItems = "북마크에 추가"
   # Scan ReplayGain
@@ -537,14 +537,6 @@ deleteFiles = "파일 삭제"
 deleteFilesAsk = ["파일 {n}개를 디스크에서 완전히 삭제할까요?\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "일부 파일을 삭제하지 못함, 로그 참조"
-# CANNOT MOVE SOME FILES, SEE THE LOG
-cannotMove = "일부 파일을 이동하지 못함, 로그 참조"
-# CANNOT COPY SOME FILES, SEE THE LOG
-cannotCopy = "일부 파일을 복사하지 못함, 로그 참조"
-# MOVED {n} FILE TO THE LIBRARY | MOVED {n} FILES TO THE LIBRARY
-moved = ["파일 {n}개를 라이브러리로 이동함"]
-# COPIED {n} FILE TO THE LIBRARY | COPIED {n} FILES TO THE LIBRARY
-copied = ["파일 {n}개를 라이브러리로 복사함"]
 # SAVE FAILED: {e}
 saveFailed = "저장 실패: {e}"
 # EMPTY EQ FILE
@@ -634,6 +626,108 @@ replayGain = "ReplayGain"
 # {gain} dB (track)
 gainTrack = "{gain} dB (곡)"
 
+[organize]
+# Organize Files
+title = "파일 정리"
+# Destination
+destination = "대상"
+# After copying…
+afterCopying = "복사한 후…"
+# Keep the original files
+keepOriginals = "원본 파일 유지"
+# Delete the original files
+deleteOriginals = "원본 파일 삭제"
+# Naming options
+namingOptions = "이름 짓기 옵션"
+# Tokens start with %, for example: %artist %album %title
+tokensHint = "토큰은 %로 시작합니다. 예: %artist %album %title"
+# If you surround sections of text that contain a token with curly-braces, that section will be hidden if the token is empty.
+blocksHint = "토큰을 포함하는 텍스트를 중괄호로 둘러싸면 토큰이 비어 있을 때 해당 부분은 표시되지 않습니다."
+# Insert…
+insert = "삽입…"
+# Remove problematic characters from filenames
+removeProblematic = "파일 이름에서 문제가 되는 문자 제거"
+# Restrict to characters allowed on FAT filesystems
+removeNonFat = "FAT 파일 시스템에서 사용할 수 있는 글자로 제한"
+# Restrict characters to ASCII
+removeNonAscii = "ASCII로 글자 제한"
+# Allow extended ASCII characters
+allowAsciiExt = "확장 ASCII 글자 허용"
+# Replace spaces with underscores
+replaceSpaces = "공백을 밑줄로 대체"
+# Overwrite existing files
+overwrite = "기존 파일 덮어쓰기"
+# Copy album cover artwork
+albumCover = "앨범아트 복사"
+# Preview
+preview = "미리 보기"
+# Restore Defaults
+restoreDefaults = "기본값 복원"
+# Save settings
+saveSettings = "설정 저장"
+# Title
+tag.title = "제목"
+# Album
+tag.album = "앨범"
+# Artist
+tag.artist = "아티스트"
+# Artist's initial
+tag.artistInitial = "아티스트 이니셜"
+# Album artist
+tag.albumArtist = "앨범 아티스트"
+# Composer
+tag.composer = "작곡가"
+# Performer
+tag.performer = "연주가"
+# Grouping
+tag.grouping = "그룹"
+# Track
+tag.track = "트랙"
+# Disc
+tag.disc = "디스크"
+# Year
+tag.year = "년도"
+# Original year
+tag.originalYear = "원본 년도"
+# Genre
+tag.genre = "장르"
+# Comment
+tag.comment = "설명"
+# Length
+tag.length = "길이"
+# Bitrate
+tag.bitrate = "Bitrate"
+# Sample rate
+tag.sampleRate = "샘플링 레이트"
+# Bit depth
+tag.bitDepth = "비트 해상도"
+# File extension
+tag.fileExtension = "파일 확장자"
+# None of the selected songs were suitable for organizing
+noSongs = "선택한 곡 중 정리할 수 있는 곡이 없습니다"
+# Error
+error = "오류"
+# Error copying songs
+errorCopying = "노래 복사 오류"
+# There were problems copying the songs.
+problemsAll = "곡을 복사하는 중 문제가 생겼습니다."
+# There were problems copying some songs.  The following files could not be copied:
+problemsSome = "일부 곡을 복사하는 중 문제가 발생했습니다. 다음 파일을 복사할 수 없습니다: "
+# The tracks of the CUE sheet {a} were not organized, the tracks of a CUE sheet can't be organized.
+problem.cue = "CUE 시트 {a}의 트랙은 정리하지 않았습니다. CUE 시트의 트랙은 정리할 수 없습니다."
+# File {a} does not exist.
+problem.notThere = "파일 {a}이(가) 없습니다."
+# Destination {a} is outside of {b}.
+problem.outside = "대상 {a}이(가) {b} 밖에 있습니다."
+# Failed to create directory {a}.
+problem.noFolder = "폴더 {a}을(를) 만들지 못했습니다."
+# Destination file {a} exists, but not allowed to overwrite.
+problem.exists = "대상 파일 {a}이(가) 있지만 덮어쓰기가 허용되지 않았습니다."
+# Could not move file {a} to {b}.
+problem.cannotMove = "파일 {a}을(를) {b}(으)로 옮기지 못했습니다."
+# Could not copy file {a} to {b}.
+problem.cannotCopy = "파일 {a}을(를) {b}(으)로 복사하지 못했습니다."
+
 [library]
 # Playlists
 playlists = "재생목록"
@@ -647,10 +741,6 @@ allMusic = "모든 음악"
 albums = "앨범"
 # Various artists
 variousArtists = "여러 아티스트"
-# Unknown artist
-unknownArtist = "알 수 없는 아티스트"
-# Unknown album
-unknownAlbum = "알 수 없는 앨범"
 # Scanning: {done}
 scanningDone = "스캔 중: {done}"
 # {n} track | {n} tracks
@@ -955,6 +1045,12 @@ defaultApps = "기본 앱"
 macDefaultApps = "Finder에서 Popamp를 선택하고 '정보 가져오기'에서 '다음으로 열기'를 지정하세요."
 # Forget them now
 forgetThemNow = "지금 지우기"
+# These folders will be scanned for music to make up your library
+foldersScanned = "이 폴더들은 라이브러리를 생성하기 위하여 음악이 검색됩니다."
+# Add new folder…
+addNewFolder = "새 폴더 추가하기…"
+# Remove folder
+removeFolder = "폴더 제거"
 # Forgot the plays and ratings of {n} missing file. | Forgot the plays and ratings of {n} missing files.
 forgotMissing = ["없어진 파일 {n}개의 재생 기록과 평점을 지웠습니다."]
 
@@ -1019,6 +1115,10 @@ forgotMissing = ["없어진 파일 {n}개의 재생 기록과 평점을 지웠�
   artistsAlbumsInPlaylists = "재생목록에서 아티스트와 앨범 표시"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "라이브러리 위에 재생 중인 곡과 시각화 표시"
+  # Show the library's folders by their full path
+  folderFullPaths = "라이브러리 폴더를 전체 경로로 표시"
+  # Delete a folder emptied by moving into the library
+  removeEmptyFolders = "라이브러리로 옮겨 빈 폴더 삭제"
 
   [prefs.field]
   # Playlist font size

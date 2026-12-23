@@ -329,12 +329,12 @@ aboutName = "Acerca de {name}"
   playlistEntry = "Entrada de la lista…"
   # Edit metadata for selection…
   editTags = "Editar metadatos de la selección…"
-  # Move to library
-  moveToLibrary = "Mover a la biblioteca"
-  # Copy to library
-  copyToLibrary = "Copiar a la biblioteca"
-  # (no library folders)
-  noLibraryFolders = "(no hay carpetas en la biblioteca)"
+  # Move to library…
+  moveToLibrary = "Mover a la fonoteca…"
+  # Copy to library…
+  copyToLibrary = "Copiar en la fonoteca…"
+  # Organize files…
+  organizeFiles = "Organizar archivos…"
   # Bookmark item(s)
   bookmarkItems = "Añadir a marcadores"
   # Scan ReplayGain
@@ -537,14 +537,6 @@ deleteFiles = "Borrar archivos"
 deleteFilesAsk = ["¿Borrar definitivamente {n} archivo del disco?\n\n{files}", "¿Borrar definitivamente {n} archivos del disco?\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "ALGUNOS ARCHIVOS NO SE BORRARON, VER EL REGISTRO"
-# CANNOT MOVE SOME FILES, SEE THE LOG
-cannotMove = "ALGUNOS ARCHIVOS NO SE MOVIERON, VEA EL REGISTRO"
-# CANNOT COPY SOME FILES, SEE THE LOG
-cannotCopy = "ALGUNOS ARCHIVOS NO SE COPIARON, VEA EL REGISTRO"
-# MOVED {n} FILE TO THE LIBRARY | MOVED {n} FILES TO THE LIBRARY
-moved = ["{n} ARCHIVO MOVIDO A LA BIBLIOTECA", "{n} ARCHIVOS MOVIDOS A LA BIBLIOTECA"]
-# COPIED {n} FILE TO THE LIBRARY | COPIED {n} FILES TO THE LIBRARY
-copied = ["{n} ARCHIVO COPIADO A LA BIBLIOTECA", "{n} ARCHIVOS COPIADOS A LA BIBLIOTECA"]
 # SAVE FAILED: {e}
 saveFailed = "NO SE PUDO GUARDAR: {e}"
 # EMPTY EQ FILE
@@ -634,6 +626,108 @@ replayGain = "ReplayGain"
 # {gain} dB (track)
 gainTrack = "{gain} dB (pista)"
 
+[organize]
+# Organize Files
+title = "Organizar archivos"
+# Destination
+destination = "Destino"
+# After copying…
+afterCopying = "Después de copiar…"
+# Keep the original files
+keepOriginals = "Mantener los archivos originales"
+# Delete the original files
+deleteOriginals = "Eliminar los archivos originales"
+# Naming options
+namingOptions = "Opciones de nomenclatura"
+# Tokens start with %, for example: %artist %album %title
+tokensHint = "Los tokens comienzan por %, por ejemplo: %artist %album %title"
+# If you surround sections of text that contain a token with curly-braces, that section will be hidden if the token is empty.
+blocksHint = "Si encierra una sección de texto que contenga un token entre llaves, esa sección no se mostrará si el token está vacío."
+# Insert…
+insert = "Insertar…"
+# Remove problematic characters from filenames
+removeProblematic = "Elimina caracteres especiales de nombres de archivo"
+# Restrict to characters allowed on FAT filesystems
+removeNonFat = "Limitar a caracteres permitidos en sistemas de archivos FAT"
+# Restrict characters to ASCII
+removeNonAscii = "Limitar caracteres a conjunto ASCII"
+# Allow extended ASCII characters
+allowAsciiExt = "Admitir caracteres de ASCII ampliado"
+# Replace spaces with underscores
+replaceSpaces = "Sustituir espacios pòr caracteres de subrayado"
+# Overwrite existing files
+overwrite = "Sobrescribir los archivos existentes"
+# Copy album cover artwork
+albumCover = "Copiar portada del álbum"
+# Preview
+preview = "Previsualización"
+# Restore Defaults
+restoreDefaults = "Restaurar valores predeterminados"
+# Save settings
+saveSettings = "Guardar ajustes"
+# Title
+tag.title = "Título"
+# Album
+tag.album = "Álbum"
+# Artist
+tag.artist = "Artista"
+# Artist's initial
+tag.artistInitial = "Iniciales del artista"
+# Album artist
+tag.albumArtist = "Artista del álbum"
+# Composer
+tag.composer = "Compositor"
+# Performer
+tag.performer = "Intérprete"
+# Grouping
+tag.grouping = "Agrupamiento"
+# Track
+tag.track = "Pista"
+# Disc
+tag.disc = "Disco"
+# Year
+tag.year = "Año"
+# Original year
+tag.originalYear = "Año original"
+# Genre
+tag.genre = "Género"
+# Comment
+tag.comment = "Comentario"
+# Length
+tag.length = "Duración"
+# Bitrate
+tag.bitrate = "Tasa de bits"
+# Sample rate
+tag.sampleRate = "Frecuencia"
+# Bit depth
+tag.bitDepth = "Resolución"
+# File extension
+tag.fileExtension = "Extensión del archivo"
+# None of the selected songs were suitable for organizing
+noSongs = "Ninguna de las canciones seleccionadas era apta para organizar"
+# Error
+error = "Error"
+# Error copying songs
+errorCopying = "Error al copiar temas"
+# There were problems copying the songs.
+problemsAll = "Hubo problemas al copiar las canciones."
+# There were problems copying some songs.  The following files could not be copied:
+problemsSome = "Hubo problemas al copiar algunos temas. No se pudieron copiar los siguientes archivos:"
+# The tracks of the CUE sheet {a} were not organized, the tracks of a CUE sheet can't be organized.
+problem.cue = "Las pistas de la hoja CUE {a} no se organizaron; las pistas de una hoja CUE no se pueden organizar."
+# File {a} does not exist.
+problem.notThere = "El archivo {a} no existe."
+# Destination {a} is outside of {b}.
+problem.outside = "El destino {a} está fuera de {b}."
+# Failed to create directory {a}.
+problem.noFolder = "No se pudo crear el directorio {a}."
+# Destination file {a} exists, but not allowed to overwrite.
+problem.exists = "El fichero de destino {a} existe, pero no está permitida la sobreescritura."
+# Could not move file {a} to {b}.
+problem.cannotMove = "No se pudo mover el archivo {a} a {b}."
+# Could not copy file {a} to {b}.
+problem.cannotCopy = "No se pudo copiar el fichero {a} a {b}."
+
 [library]
 # Playlists
 playlists = "Listas de reproducción"
@@ -647,10 +741,6 @@ allMusic = "Toda la música"
 albums = "Álbumes"
 # Various artists
 variousArtists = "Varios artistas"
-# Unknown artist
-unknownArtist = "Artista desconocido"
-# Unknown album
-unknownAlbum = "Álbum desconocido"
 # Scanning: {done}
 scanningDone = "Analizando: {done}"
 # {n} track | {n} tracks
@@ -955,6 +1045,12 @@ defaultApps = "Aplicaciones predeterminadas"
 macDefaultApps = "Elija Popamp en el Finder: Obtener información y luego Abrir con."
 # Forget them now
 forgetThemNow = "Olvidarlos ahora"
+# These folders will be scanned for music to make up your library
+foldersScanned = "Estas carpetas se analizarán en busca de música para crear su fonoteca"
+# Add new folder…
+addNewFolder = "Añadir carpeta nueva…"
+# Remove folder
+removeFolder = "Quitar carpeta"
 # Forgot the plays and ratings of {n} missing file. | Forgot the plays and ratings of {n} missing files.
 forgotMissing = ["Se olvidaron las reproducciones y valoraciones de {n} archivo que falta.", "Se olvidaron las reproducciones y valoraciones de {n} archivos que faltan."]
 
@@ -1019,6 +1115,10 @@ forgotMissing = ["Se olvidaron las reproducciones y valoraciones de {n} archivo 
   artistsAlbumsInPlaylists = "Mostrar artistas y álbumes en las listas de reproducción"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "Mostrar la pista en reproducción y el visualizador sobre la biblioteca"
+  # Show the library's folders by their full path
+  folderFullPaths = "Mostrar las carpetas con su ruta completa"
+  # Delete a folder emptied by moving into the library
+  removeEmptyFolders = "Borrar la carpeta vaciada al mover a la biblioteca"
 
   [prefs.field]
   # Playlist font size

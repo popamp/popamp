@@ -15,6 +15,7 @@ pub mod library;
 pub mod library_txt;
 pub mod meta;
 mod old_secrets;
+pub mod organize;
 pub mod plain;
 pub mod playlist;
 pub mod plformats;

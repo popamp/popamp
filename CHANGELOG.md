@@ -33,12 +33,23 @@ All notable changes to this project are documented here. The format follows
   own. A value all the files have is filled in, a field where they
   differ is marked with a star, and only the fields ticked (typing
   ticks one) are written, an empty ticked one clearing it in all.
-- **Move to library** and **Copy to library**, in the playlist's and the
-  library's menus, each with the library's folders: the picked files go
-  into the folder as `Artist/Album/<file name>`, by their album artist
-  or else their artist. A file already there is left alone. The playlist
-  follows moved files, and the library finds them with their plays and
-  ratings.
+- **Copy to library…, Move to library… and Organize files…**, ported
+  from Strawberry: the playlist's menu offers Copy and Move for files
+  outside the library and Organize files… for its own tracks, as does the
+  library's. Its Organize Files window picks the library folder, keeps
+  or deletes the originals, names the files from a format of tags
+  (`%albumartist/%album{ (Disc %disc)}/{%track - }…%title.%extension` by
+  default, with Insert… for the tags) with Strawberry's options (remove
+  problematic characters, FAT or ASCII only, spaces to underscores,
+  overwrite, copy the album cover), and previews every new path; a track
+  without a title or number gets no OK. Moved tracks keep their place in
+  the playlists and their plays and ratings; a folder left empty inside
+  the library goes, and what failed is listed after.
+- **The library's folders in Preferences**, as Strawberry's Collection
+  page: the list with Add new folder… and Remove folder, a tick to show
+  the folders by their full path instead of their name, and a tick to
+  delete a folder outside the library that moving its files left empty
+  (the library's own folders always stay).
 - **HLS streams** (`.m3u8`), as many stations now send, the BBC's among
   them: Popamp reads the station's list of short pieces again for the
   new ones and plays them as one stream, the best bitrate up to

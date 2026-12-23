@@ -329,12 +329,12 @@ aboutName = "Σχετικά με το {name}"
   playlistEntry = "Στοιχείο λίστας…"
   # Edit metadata for selection…
   editTags = "Επεξεργασία μεταδεδομένων επιλογής…"
-  # Move to library
-  moveToLibrary = "Μετακίνηση στη βιβλιοθήκη"
-  # Copy to library
-  copyToLibrary = "Αντιγραφή στη βιβλιοθήκη"
-  # (no library folders)
-  noLibraryFolders = "(η βιβλιοθήκη δεν έχει φακέλους)"
+  # Move to library…
+  moveToLibrary = "Μετακίνηση στην βιβλιοθήκη…"
+  # Copy to library…
+  copyToLibrary = "Αντιγραφή στην βιβλιοθήκη…"
+  # Organize files…
+  organizeFiles = "Οργάνωση αρχείων…"
   # Bookmark item(s)
   bookmarkItems = "Προσθήκη στους σελιδοδείκτες"
   # Scan ReplayGain
@@ -537,14 +537,6 @@ deleteFiles = "Διαγραφή αρχείων"
 deleteFilesAsk = ["Οριστική διαγραφή {n} αρχείου από τον δίσκο;\n\n{files}", "Οριστική διαγραφή {n} αρχείων από τον δίσκο;\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "ΚΑΠΟΙΑ ΑΡΧΕΙΑ ΔΕΝ ΔΙΑΓΡΑΦΗΚΑΝ, ΔΕΙΤΕ ΤΟ ΑΡΧΕΙΟ ΚΑΤΑΓΡΑΦΗΣ"
-# CANNOT MOVE SOME FILES, SEE THE LOG
-cannotMove = "ΚΑΠΟΙΑ ΑΡΧΕΙΑ ΔΕΝ ΜΕΤΑΚΙΝΗΘΗΚΑΝ, ΔΕΙΤΕ ΤΟ ΑΡΧΕΙΟ ΚΑΤΑΓΡΑΦΗΣ"
-# CANNOT COPY SOME FILES, SEE THE LOG
-cannotCopy = "ΚΑΠΟΙΑ ΑΡΧΕΙΑ ΔΕΝ ΑΝΤΙΓΡΑΦΗΚΑΝ, ΔΕΙΤΕ ΤΟ ΑΡΧΕΙΟ ΚΑΤΑΓΡΑΦΗΣ"
-# MOVED {n} FILE TO THE LIBRARY | MOVED {n} FILES TO THE LIBRARY
-moved = ["{n} ΑΡΧΕΙΟ ΜΕΤΑΚΙΝΗΘΗΚΕ ΣΤΗ ΒΙΒΛΙΟΘΗΚΗ", "{n} ΑΡΧΕΙΑ ΜΕΤΑΚΙΝΗΘΗΚΑΝ ΣΤΗ ΒΙΒΛΙΟΘΗΚΗ"]
-# COPIED {n} FILE TO THE LIBRARY | COPIED {n} FILES TO THE LIBRARY
-copied = ["{n} ΑΡΧΕΙΟ ΑΝΤΙΓΡΑΦΗΚΕ ΣΤΗ ΒΙΒΛΙΟΘΗΚΗ", "{n} ΑΡΧΕΙΑ ΑΝΤΙΓΡΑΦΗΚΑΝ ΣΤΗ ΒΙΒΛΙΟΘΗΚΗ"]
 # SAVE FAILED: {e}
 saveFailed = "Η ΑΠΟΘΗΚΕΥΣΗ ΑΠΕΤΥΧΕ: {e}"
 # EMPTY EQ FILE
@@ -634,6 +626,108 @@ replayGain = "ReplayGain"
 # {gain} dB (track)
 gainTrack = "{gain} dB (κομμάτι)"
 
+[organize]
+# Organize Files
+title = "Οργάνωση αρχείων"
+# Destination
+destination = "Προορισμός"
+# After copying…
+afterCopying = "Μετά την αντιγραφή…"
+# Keep the original files
+keepOriginals = "Κρατήστε τα αρχικά αρχεία"
+# Delete the original files
+deleteOriginals = "Διαγραφή των αρχικών αρχείων"
+# Naming options
+namingOptions = "Επιλογές ονομασίας"
+# Tokens start with %, for example: %artist %album %title
+tokensHint = "Τα διακριτικά αρχίζουν με %, για παράδειγμα: %artist %album %title"
+# If you surround sections of text that contain a token with curly-braces, that section will be hidden if the token is empty.
+blocksHint = "Αν περικλείσετε ένα τμήμα κειμένου που περιέχει διακριτικό σε άγκιστρα, το τμήμα κρύβεται όταν το διακριτικό είναι κενό."
+# Insert…
+insert = "Εισαγωγή…"
+# Remove problematic characters from filenames
+removeProblematic = "Αφαίρεση προβληματικών χαρακτήρων από ονόματα αρχείων"
+# Restrict to characters allowed on FAT filesystems
+removeNonFat = "Περιορισμός στους χαρακτήρες που επιτρέπονται στα FAT συστήματα αρχείων"
+# Restrict characters to ASCII
+removeNonAscii = "Περιορισμός χαρακτήρων στο ASCII"
+# Allow extended ASCII characters
+allowAsciiExt = "Να επιτρέπονται εκτεταμένοι χαρακτήρες ASCII"
+# Replace spaces with underscores
+replaceSpaces = "Αντικατάσταση των κενών με κάτω παύλες"
+# Overwrite existing files
+overwrite = "Αντικατάσταση υφιστάμενων αρχείων"
+# Copy album cover artwork
+albumCover = "Αντιγραφή εξώφυλλου άλμπουμ"
+# Preview
+preview = "Προεπισκόπιση"
+# Restore Defaults
+restoreDefaults = "Επαναφορά προεπιλογών"
+# Save settings
+saveSettings = "Αποθήκευση ρυθμίσεων"
+# Title
+tag.title = "Τίτλος"
+# Album
+tag.album = "Άλμπουμ"
+# Artist
+tag.artist = "Καλλιτέχνης"
+# Artist's initial
+tag.artistInitial = "Αρχικά καλλιτέχνη"
+# Album artist
+tag.albumArtist = "Καλλιτέχνης άλμπουμ"
+# Composer
+tag.composer = "Συνθέτης"
+# Performer
+tag.performer = "Εκτελεστής"
+# Grouping
+tag.grouping = "Ομαδοποίηση"
+# Track
+tag.track = "Τραγούδι"
+# Disc
+tag.disc = "Δίσκος"
+# Year
+tag.year = "Έτος"
+# Original year
+tag.originalYear = "Αρχικό έτος"
+# Genre
+tag.genre = "Είδος"
+# Comment
+tag.comment = "Σχόλιο"
+# Length
+tag.length = "Διάρκεια"
+# Bitrate
+tag.bitrate = "Bitrate"
+# Sample rate
+tag.sampleRate = "Ρυθμός δειγματοληψίας"
+# Bit depth
+tag.bitDepth = "Βάθος bit"
+# File extension
+tag.fileExtension = "Επέκταση αρχείου"
+# None of the selected songs were suitable for organizing
+noSongs = "Κανένα από τα επιλεγμένα τραγούδια δεν ήταν κατάλληλο για οργάνωση"
+# Error
+error = "Σφάλμα"
+# Error copying songs
+errorCopying = "Σφάλμα αντιγραφής τραγουδιών"
+# There were problems copying the songs.
+problemsAll = "Υπήρξαν προβλήματα κατά την αντιγραφή των τραγουδιών."
+# There were problems copying some songs.  The following files could not be copied:
+problemsSome = "Υπήρξαν προβλήματα στην αντιγραφή κάποιων τραγουδιών. Τα ακόλουθα αρχεία δεν μπόρεσαν να αντιγραφούν:"
+# The tracks of the CUE sheet {a} were not organized, the tracks of a CUE sheet can't be organized.
+problem.cue = "Τα κομμάτια του φύλλου CUE {a} δεν οργανώθηκαν· τα κομμάτια ενός φύλλου CUE δεν οργανώνονται."
+# File {a} does not exist.
+problem.notThere = "Το αρχείο {a} δεν υπάρχει."
+# Destination {a} is outside of {b}.
+problem.outside = "Ο προορισμός {a} είναι εκτός του {b}."
+# Failed to create directory {a}.
+problem.noFolder = "Αποτυχία δημιουργίας καταλόγου {a}."
+# Destination file {a} exists, but not allowed to overwrite.
+problem.exists = "Το αρχείο προορισμού {a} υπάρχει, αλλά δεν επιτρέπεται να αντικατασταθεί."
+# Could not move file {a} to {b}.
+problem.cannotMove = "Δεν ήταν δυνατή η μετακίνηση του αρχείου {a} στο {b}."
+# Could not copy file {a} to {b}.
+problem.cannotCopy = "Αδυναμία αντιγραφής αρχείου {a} στο {b}."
+
 [library]
 # Playlists
 playlists = "Λίστες αναπαραγωγής"
@@ -647,10 +741,6 @@ allMusic = "Όλη η μουσική"
 albums = "Άλμπουμ"
 # Various artists
 variousArtists = "Διάφοροι καλλιτέχνες"
-# Unknown artist
-unknownArtist = "Άγνωστος καλλιτέχνης"
-# Unknown album
-unknownAlbum = "Άγνωστο άλμπουμ"
 # Scanning: {done}
 scanningDone = "Σάρωση: {done}"
 # {n} track | {n} tracks
@@ -955,6 +1045,12 @@ defaultApps = "Προεπιλεγμένες εφαρμογές"
 macDefaultApps = "Επιλέξτε το Popamp στο Finder: Λήψη πληροφοριών, μετά Άνοιγμα με."
 # Forget them now
 forgetThemNow = "Διαγραφή τους τώρα"
+# These folders will be scanned for music to make up your library
+foldersScanned = "Οι φάκελοι αυτοί θα σαρωθούν για μουσικά αρχεία για την βιβλιοθήκη σας"
+# Add new folder…
+addNewFolder = "Προσθήκη νέου φακέλου…"
+# Remove folder
+removeFolder = "Αφαίρεση φακέλου"
 # Forgot the plays and ratings of {n} missing file. | Forgot the plays and ratings of {n} missing files.
 forgotMissing = ["Ξεχάστηκαν οι αναπαραγωγές και οι βαθμολογίες {n} αρχείου που λείπει.", "Ξεχάστηκαν οι αναπαραγωγές και οι βαθμολογίες {n} αρχείων που λείπουν."]
 
@@ -1019,6 +1115,10 @@ forgotMissing = ["Ξεχάστηκαν οι αναπαραγωγές και οι
   artistsAlbumsInPlaylists = "Εμφάνιση καλλιτεχνών και άλμπουμ στις λίστες αναπαραγωγής"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "Εμφάνιση του κομματιού που παίζει και του οπτικοποιητή πάνω από τη βιβλιοθήκη"
+  # Show the library's folders by their full path
+  folderFullPaths = "Φάκελοι βιβλιοθήκης με πλήρη διαδρομή"
+  # Delete a folder emptied by moving into the library
+  removeEmptyFolders = "Διαγραφή φακέλου που άδειασε με μετακίνηση"
 
   [prefs.field]
   # Playlist font size

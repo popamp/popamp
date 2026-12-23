@@ -306,8 +306,12 @@ impl<A: Copy + PartialEq> Form<A> {
         self.masked[i]
     }
 
+    #[cfg(test)]
+    pub fn disabled(&self, i: usize) -> bool {
+        self.disabled[i]
+    }
+
     /// Greys control `i` out, or brings it back.
-    #[allow(dead_code)] // the plug-ins' pages use it
     pub fn set_disabled(&mut self, i: usize, disabled: bool) {
         self.disabled[i] = disabled;
         if disabled && self.focus == Some(i) {
@@ -512,6 +516,23 @@ impl<A: Copy + PartialEq> Form<A> {
     pub fn push_rows(&mut self, i: usize, more: impl IntoIterator<Item = String>) {
         if let Widget::List { rows, .. } = &mut self.controls[i].1 {
             rows.extend(more);
+        }
+    }
+
+    /// Puts `new` in field `i`, the cursor at its end.
+    pub fn set_text(&mut self, i: usize, new: &str) {
+        if let Widget::Input { text, cursor } = &mut self.controls[i].1 {
+            *text = new.to_string();
+            *cursor = new.chars().count();
+        }
+    }
+
+    /// Types `more` into field `i` where its cursor is.
+    pub fn insert_text(&mut self, i: usize, more: &str) {
+        if let Widget::Input { text, cursor } = &mut self.controls[i].1 {
+            let at = text.char_indices().nth(*cursor).map_or(text.len(), |(b, _)| b);
+            text.insert_str(at, more);
+            *cursor += more.chars().count();
         }
     }
 

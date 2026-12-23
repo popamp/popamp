@@ -329,12 +329,12 @@ aboutName = "Over {name}"
   playlistEntry = "Lijstitem…"
   # Edit metadata for selection…
   editTags = "Metadata van selectie bewerken…"
-  # Move to library
-  moveToLibrary = "Naar bibliotheek verplaatsen"
-  # Copy to library
-  copyToLibrary = "Naar bibliotheek kopiëren"
-  # (no library folders)
-  noLibraryFolders = "(geen bibliotheekmappen)"
+  # Move to library…
+  moveToLibrary = "Naar bibliotheek verplaatsen…"
+  # Copy to library…
+  copyToLibrary = "Naar bibliotheek kopiëren…"
+  # Organize files…
+  organizeFiles = "Organize files…"
   # Bookmark item(s)
   bookmarkItems = "Als bladwijzer"
   # Scan ReplayGain
@@ -537,14 +537,6 @@ deleteFiles = "Bestanden wissen"
 deleteFilesAsk = ["{n} bestand definitief van schijf wissen?\n\n{files}", "{n} bestanden definitief van schijf wissen?\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "SOMMIGE BESTANDEN NIET VERWIJDERD, ZIE HET LOGBOEK"
-# CANNOT MOVE SOME FILES, SEE THE LOG
-cannotMove = "SOMMIGE BESTANDEN NIET VERPLAATST, ZIE HET LOGBOEK"
-# CANNOT COPY SOME FILES, SEE THE LOG
-cannotCopy = "SOMMIGE BESTANDEN NIET GEKOPIEERD, ZIE HET LOGBOEK"
-# MOVED {n} FILE TO THE LIBRARY | MOVED {n} FILES TO THE LIBRARY
-moved = ["{n} BESTAND NAAR DE BIBLIOTHEEK VERPLAATST", "{n} BESTANDEN NAAR DE BIBLIOTHEEK VERPLAATST"]
-# COPIED {n} FILE TO THE LIBRARY | COPIED {n} FILES TO THE LIBRARY
-copied = ["{n} BESTAND NAAR DE BIBLIOTHEEK GEKOPIEERD", "{n} BESTANDEN NAAR DE BIBLIOTHEEK GEKOPIEERD"]
 # SAVE FAILED: {e}
 saveFailed = "OPSLAAN MISLUKT: {e}"
 # EMPTY EQ FILE
@@ -634,6 +626,108 @@ replayGain = "ReplayGain"
 # {gain} dB (track)
 gainTrack = "{gain} dB (nummer)"
 
+[organize]
+# Organize Files
+title = "Bestanden organiseren"
+# Destination
+destination = "Bestemming"
+# After copying…
+afterCopying = "Na het kopiëren…"
+# Keep the original files
+keepOriginals = "De originele bestanden behouden"
+# Delete the original files
+deleteOriginals = "Oorspronkelijke bestanden verwijderen"
+# Naming options
+namingOptions = "Benoemingsopties"
+# Tokens start with %, for example: %artist %album %title
+tokensHint = "Tokens beginnen met  %, Bijvoorbeeld: %artist %album %title"
+# If you surround sections of text that contain a token with curly-braces, that section will be hidden if the token is empty.
+blocksHint = "Als u tekstgedeelten die tokens bevatten tussen accolades zet, zal dat gedeelte verborgen worden als het token leeg is."
+# Insert…
+insert = "Invoegen…"
+# Remove problematic characters from filenames
+removeProblematic = "Verwijder problematische tekens uit bestandsnamen"
+# Restrict to characters allowed on FAT filesystems
+removeNonFat = "Beperken tot tekens toegestaan ​​op FAT-bestandssystemen"
+# Restrict characters to ASCII
+removeNonAscii = "Beperk tekens tot ASCII"
+# Allow extended ASCII characters
+allowAsciiExt = "Uitgebreide ASCII-tekens toestaan"
+# Replace spaces with underscores
+replaceSpaces = "Spaties vervangen door onderstrepingstekens"
+# Overwrite existing files
+overwrite = "Overschrijf bestaande bestanden"
+# Copy album cover artwork
+albumCover = "Kopieer albumhoes"
+# Preview
+preview = "Voorbeeld"
+# Restore Defaults
+restoreDefaults = "Standaardwaarden herstellen"
+# Save settings
+saveSettings = "Instellingen opslaan"
+# Title
+tag.title = "Titel"
+# Album
+tag.album = "Album"
+# Artist
+tag.artist = "Artiest"
+# Artist's initial
+tag.artistInitial = "Artiest's initiaal"
+# Album artist
+tag.albumArtist = "Albumartiest"
+# Composer
+tag.composer = "Componist"
+# Performer
+tag.performer = "Uitvoerend artiest"
+# Grouping
+tag.grouping = "Groepering"
+# Track
+tag.track = "Nummer"
+# Disc
+tag.disc = "Schijf"
+# Year
+tag.year = "Jaar"
+# Original year
+tag.originalYear = "Oorspronkelijk jaar"
+# Genre
+tag.genre = "Genre"
+# Comment
+tag.comment = "Opmerking"
+# Length
+tag.length = "Duur"
+# Bitrate
+tag.bitrate = "Bitrate"
+# Sample rate
+tag.sampleRate = "Samplerate"
+# Bit depth
+tag.bitDepth = "Bitdiepte"
+# File extension
+tag.fileExtension = "Bestandsextensie"
+# None of the selected songs were suitable for organizing
+noSongs = "Geen van de geselecteerde nummers was geschikt om te organiseren"
+# Error
+error = "Fout"
+# Error copying songs
+errorCopying = "Fout tijdens het kopiëren van de nummers"
+# There were problems copying the songs.
+problemsAll = "Er waren problemen bij het kopiëren van de nummers."
+# There were problems copying some songs.  The following files could not be copied:
+problemsSome = "Er waren problemen tijdens het kopiëren van bepaalde nummers. De volgende bestanden konden niet gekopieerd worden:"
+# The tracks of the CUE sheet {a} were not organized, the tracks of a CUE sheet can't be organized.
+problem.cue = "De nummers van het CUE-blad {a} zijn niet georganiseerd; nummers van een CUE-blad kunnen niet worden georganiseerd."
+# File {a} does not exist.
+problem.notThere = "Bestand {a} bestaat niet."
+# Destination {a} is outside of {b}.
+problem.outside = "Doel {a} ligt buiten {b}."
+# Failed to create directory {a}.
+problem.noFolder = "Kan map {a} niet aanmaken."
+# Destination file {a} exists, but not allowed to overwrite.
+problem.exists = "Doelbestand {a} bestaat, maar overschrijven is niet toegestaan."
+# Could not move file {a} to {b}.
+problem.cannotMove = "Kan bestand {a} niet verplaatsen naar {b}."
+# Could not copy file {a} to {b}.
+problem.cannotCopy = "Could not copy file {a} to {b}."
+
 [library]
 # Playlists
 playlists = "Afspeellijsten"
@@ -647,10 +741,6 @@ allMusic = "Alle muziek"
 albums = "Albums"
 # Various artists
 variousArtists = "Diverse artiesten"
-# Unknown artist
-unknownArtist = "Onbekende artiest"
-# Unknown album
-unknownAlbum = "Onbekend album"
 # Scanning: {done}
 scanningDone = "Scannen: {done}"
 # {n} track | {n} tracks
@@ -955,6 +1045,12 @@ defaultApps = "Standaard-apps"
 macDefaultApps = "Kies Popamp in de Finder: Toon info, dan Open met."
 # Forget them now
 forgetThemNow = "Nu vergeten"
+# These folders will be scanned for music to make up your library
+foldersScanned = "Deze mappen zullen op muziek doorzocht worden om uw bibliotheek te vullen"
+# Add new folder…
+addNewFolder = "Nieuwe map toevoegen…"
+# Remove folder
+removeFolder = "Map verwijderen"
 # Forgot the plays and ratings of {n} missing file. | Forgot the plays and ratings of {n} missing files.
 forgotMissing = ["Afspeelgegevens en waarderingen van {n} ontbrekend bestand vergeten.", "Afspeelgegevens en waarderingen van {n} ontbrekende bestanden vergeten."]
 
@@ -1019,6 +1115,10 @@ forgotMissing = ["Afspeelgegevens en waarderingen van {n} ontbrekend bestand ver
   artistsAlbumsInPlaylists = "Artiesten en albums tonen in afspeellijsten"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "Spelend nummer en visualisatie boven de mediabibliotheek tonen"
+  # Show the library's folders by their full path
+  folderFullPaths = "Bibliotheekmappen met volledig pad tonen"
+  # Delete a folder emptied by moving into the library
+  removeEmptyFolders = "Map verwijderen die leeg raakt na verplaatsen"
 
   [prefs.field]
   # Playlist font size

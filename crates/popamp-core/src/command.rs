@@ -200,6 +200,9 @@ commands! {
     RecordStream = 50116,
     EditSelectionTags = 50117,
     LibraryEditTags = 50118,
+    CopyToLibrary = 50119,
+    MoveToLibrary = 50120,
+    LibraryOrganizeFiles = 50121,
 }
 
 #[cfg(test)]

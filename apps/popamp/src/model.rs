@@ -212,6 +212,8 @@ pub struct Model {
     /// The files File info changes the tags of at once; none when it is
     /// about one entry.
     pub tag_files: Vec<PathBuf>,
+    /// The tracks Organize Files opens on.
+    pub organize: Option<crate::organize::Request>,
     /// What a bar spans: the main window's monitor less the desktop's
     /// panels.
     pub screen: Option<crate::bar::Screen>,
@@ -369,6 +371,7 @@ impl Model {
         library.left = config.settings.ml_left;
         library.panes_h = config.settings.ml_panes;
         library.set_list_panes(config.settings.ml_list_panes);
+        library.full_paths = config.settings.ml_full_paths;
         library.restore_tree_state(&config.settings.ml_tree, &config.settings.ml_view);
         library.recount();
         let skin = as_set(&config.settings, Skin::builtin_vector(Some(&config.settings.skin_colors)));
@@ -421,6 +424,7 @@ impl Model {
             now_cover: crate::fileinfo::OneCover::default(),
             info_file: None,
             tag_files: Vec::new(),
+            organize: None,
         };
         let skin = m.settings().skin.clone();
         if !skin.is_empty() {
@@ -1929,6 +1933,9 @@ impl Model {
                 self.edit_tags(files);
             }
             C::LibraryEditTags => self.edit_tags(self.library.selected_paths()),
+            C::CopyToLibrary => self.organize_tracks(self.playlist_picked_tracks(), true),
+            C::MoveToLibrary => self.organize_tracks(self.playlist_picked_tracks(), false),
+            C::LibraryOrganizeFiles => self.organize_tracks(self.library.picked_tracks(), false),
             C::SelectAll => {
                 self.playlist.select_all(true);
                 self.pl_dirty += 1;
@@ -2135,7 +2142,6 @@ impl Model {
             }
             MenuAction::EqDialog(kind) => self.request_dialog(kind),
             MenuAction::PlaySelected => self.exec(Command::PlaySelected),
-            MenuAction::ToLibrary(to) => self.file_into_library(to),
             MenuAction::PlayBookmark(i) => {
                 if let Some(b) = self.bookmarks.get(i) {
                     self.add(vec![b.location.clone()], AddMode::ReplaceAndPlay);
@@ -2443,16 +2449,24 @@ impl Model {
 
     pub fn playlist_row_menu(&self) -> Vec<MenuItem> {
         use Command as C;
-        let [move_to, copy_to] = crate::library::filing::menu(&self.library.lib.folders, crate::library::filing::Picked::Playlist);
-        vec![
+        // As Strawberry's playlist menu: a collection track can be organized,
+        // other local files copied or moved into the collection.
+        let local = self.playlist.entries().iter().any(|e| e.selected && e.is_file());
+        let organize = match (local, self.picked_in_collection()) {
+            (false, _) => vec![],
+            (true, true) => vec![MenuItem::cmd(tr!("menu.playlist.organizeFiles"), "", C::MoveToLibrary)],
+            (true, false) => vec![
+                MenuItem::cmd(tr!("menu.playlist.copyToLibrary"), "", C::CopyToLibrary),
+                MenuItem::cmd(tr!("menu.playlist.moveToLibrary"), "", C::MoveToLibrary),
+            ],
+        };
+        let mut items = vec![
             MenuItem::action(tr!("menu.playlist.playItem"), "Enter", MenuAction::PlaySelected),
             MenuItem::cmd(tr!("menu.playlist.queueItems"), "Q", C::PlQueueToggle),
             MenuItem::cmd(tr!("menu.playlist.playNext"), "Shift+Q", C::PlPlayNext),
             MenuItem::sep(),
             MenuItem::cmd(tr!("menu.playlist.removeItems"), "Del", C::PlRemoveSelected),
             MenuItem::cmd(tr!("menu.playlist.cropItems"), "Ctrl+Del", C::PlCropSelected),
-            move_to,
-            copy_to,
             MenuItem::cmd(tr!("menu.buttons.deleteSelectedFiles"), "", C::PhysicallyRemove),
             MenuItem::sep(),
             MenuItem::cmd(tr!("menu.playlist.viewFileInfo"), "Alt+3", C::FileInfo),
@@ -2464,7 +2478,11 @@ impl Model {
             MenuItem::sub(tr!("menu.playlist.rateItems"), crate::library::rate_menu(&PL_RATE)),
             MenuItem::sep(),
             MenuItem::sub(tr!("menu.playlist.sort"), self.sort_menu()),
-        ]
+        ];
+        // Before "Delete from disk...", as in Strawberry.
+        let at = items.iter().position(|i| i.label == tr!("menu.buttons.deleteSelectedFiles")).unwrap_or(items.len());
+        items.splice(at..at, organize);
+        items
     }
 
     /// The playlist's MISC > Misc options menu.

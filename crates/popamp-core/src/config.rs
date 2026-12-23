@@ -196,6 +196,24 @@ settings! {
     ml_max: bool = false,
     /// Look for new and changed files in the library's folders at start.
     ml_scan_at_start: bool = true,
+    /// The collection's folders are listed by their whole path, not their
+    /// name.
+    ml_full_paths: bool = false,
+    /// A file moved into the collection takes its folder along when it
+    /// leaves that folder empty; the collection's own folders stay.
+    ml_remove_empty_folders: bool = true,
+    // Organize files, as Strawberry keeps them; written by its "Save
+    // settings" button only.
+    organize_format: String = crate::organize::DEFAULT_FORMAT.to_string(),
+    organize_remove_problematic: bool = true,
+    organize_remove_non_fat: bool = false,
+    organize_remove_non_ascii: bool = false,
+    organize_allow_ascii_ext: bool = false,
+    organize_replace_spaces: bool = true,
+    organize_overwrite: bool = false,
+    organize_albumcover: bool = true,
+    /// The destination last saved, as its list shows it.
+    organize_destination: String = String::new(),
     /// Look through them again from time to time while Popamp runs: each
     /// `ml_rescan_minutes`. Off by default, as a scan of a large library
     /// keeps the disk busy.

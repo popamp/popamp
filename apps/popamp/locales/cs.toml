@@ -329,12 +329,12 @@ aboutName = "O aplikaci {name}"
   playlistEntry = "Položka playlistu…"
   # Edit metadata for selection…
   editTags = "Upravit metadata výběru…"
-  # Move to library
-  moveToLibrary = "Přesunout do knihovny"
-  # Copy to library
-  copyToLibrary = "Kopírovat do knihovny"
-  # (no library folders)
-  noLibraryFolders = "(knihovna nemá složky)"
+  # Move to library…
+  moveToLibrary = "Přesunout do sbírky…"
+  # Copy to library…
+  copyToLibrary = "Zkopírovat do sbírky…"
+  # Organize files…
+  organizeFiles = "Uspořádat soubory…"
   # Bookmark item(s)
   bookmarkItems = "Přidat do záložek"
   # Scan ReplayGain
@@ -537,14 +537,6 @@ deleteFiles = "Smazat soubory"
 deleteFilesAsk = ["Trvale smazat {n} soubor z disku?\n\n{files}", "Trvale smazat {n} soubory z disku?\n\n{files}", "Trvale smazat {n} souborů z disku?\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "NĚKTERÉ SOUBORY NESMAZÁNY, VIZ PROTOKOL"
-# CANNOT MOVE SOME FILES, SEE THE LOG
-cannotMove = "NĚKTERÉ SOUBORY NELZE PŘESUNOUT, VIZ PROTOKOL"
-# CANNOT COPY SOME FILES, SEE THE LOG
-cannotCopy = "NĚKTERÉ SOUBORY NELZE ZKOPÍROVAT, VIZ PROTOKOL"
-# MOVED {n} FILE TO THE LIBRARY | MOVED {n} FILES TO THE LIBRARY
-moved = ["DO KNIHOVNY PŘESUNUT {n} SOUBOR", "DO KNIHOVNY PŘESUNUTY {n} SOUBORY", "DO KNIHOVNY PŘESUNUTO {n} SOUBORŮ"]
-# COPIED {n} FILE TO THE LIBRARY | COPIED {n} FILES TO THE LIBRARY
-copied = ["DO KNIHOVNY ZKOPÍROVÁN {n} SOUBOR", "DO KNIHOVNY ZKOPÍROVÁNY {n} SOUBORY", "DO KNIHOVNY ZKOPÍROVÁNO {n} SOUBORŮ"]
 # SAVE FAILED: {e}
 saveFailed = "ULOŽENÍ SELHALO: {e}"
 # EMPTY EQ FILE
@@ -634,6 +626,108 @@ replayGain = "ReplayGain"
 # {gain} dB (track)
 gainTrack = "{gain} dB (skladba)"
 
+[organize]
+# Organize Files
+title = "Uspořádat Soubory"
+# Destination
+destination = "Cíl"
+# After copying…
+afterCopying = "Po zkopírování…"
+# Keep the original files
+keepOriginals = "Zachovat původní soubory"
+# Delete the original files
+deleteOriginals = "Smazat původní soubory"
+# Naming options
+namingOptions = "Volby pro pojmenování"
+# Tokens start with %, for example: %artist %album %title
+tokensHint = "Symboly začínají %, například: %artist %album %title"
+# If you surround sections of text that contain a token with curly-braces, that section will be hidden if the token is empty.
+blocksHint = "Pokud obklopíte části textu obsahující symbol složenými závorkami, tato část bude skryta, je-li symbol prázdný."
+# Insert…
+insert = "Vložit…"
+# Remove problematic characters from filenames
+removeProblematic = "Odstranit problémové znaky z názvů souborů"
+# Restrict to characters allowed on FAT filesystems
+removeNonFat = "Omezit na znaky dostupné na FAT systémech souborů"
+# Restrict characters to ASCII
+removeNonAscii = "Omezit na ASCII znaky"
+# Allow extended ASCII characters
+allowAsciiExt = "Povolit rozšířené ASCII znaky"
+# Replace spaces with underscores
+replaceSpaces = "Nahradit mezery podtržítky"
+# Overwrite existing files
+overwrite = "Přepsat existující soubory"
+# Copy album cover artwork
+albumCover = "Kopírovat obrázek alba"
+# Preview
+preview = "Náhled"
+# Restore Defaults
+restoreDefaults = "Obnovit výchozí"
+# Save settings
+saveSettings = "Uložit nastavení"
+# Title
+tag.title = "Název"
+# Album
+tag.album = "Album"
+# Artist
+tag.artist = "Umělec"
+# Artist's initial
+tag.artistInitial = "Začáteční písmena umělce"
+# Album artist
+tag.albumArtist = "Umělec alba"
+# Composer
+tag.composer = "Skladatel"
+# Performer
+tag.performer = "Účinkující"
+# Grouping
+tag.grouping = "Seskupení"
+# Track
+tag.track = "Skladba"
+# Disc
+tag.disc = "Disk"
+# Year
+tag.year = "Rok"
+# Original year
+tag.originalYear = "Původní rok"
+# Genre
+tag.genre = "Žánr"
+# Comment
+tag.comment = "Poznámka"
+# Length
+tag.length = "Délka"
+# Bitrate
+tag.bitrate = "Datový tok"
+# Sample rate
+tag.sampleRate = "Vzorkovací kmitočet"
+# Bit depth
+tag.bitDepth = "Bitová hloubka"
+# File extension
+tag.fileExtension = "Přípona souboru"
+# None of the selected songs were suitable for organizing
+noSongs = "Žádná z vybraných skladeb nebyla vhodná k uspořádání"
+# Error
+error = "Chyba"
+# Error copying songs
+errorCopying = "Chyba při kopírování písní"
+# There were problems copying the songs.
+problemsAll = "Při kopírování skladeb se vyskytly potíže."
+# There were problems copying some songs.  The following files could not be copied:
+problemsSome = "Při kopírování některých písní nastaly potíže. Nepodařilo se zkopírovat následující soubory:"
+# The tracks of the CUE sheet {a} were not organized, the tracks of a CUE sheet can't be organized.
+problem.cue = "Skladby listu CUE {a} nebyly uspořádány, skladby listu CUE nelze uspořádat."
+# File {a} does not exist.
+problem.notThere = "Soubor {a} neexistuje."
+# Destination {a} is outside of {b}.
+problem.outside = "Cíl {a} je mimo {b}."
+# Failed to create directory {a}.
+problem.noFolder = "Nepodařilo se vytvořit složku {a}."
+# Destination file {a} exists, but not allowed to overwrite.
+problem.exists = "Cílový soubor {a} existuje, ale přepsání není povoleno."
+# Could not move file {a} to {b}.
+problem.cannotMove = "Nelze přesunout soubor {a} do {b}."
+# Could not copy file {a} to {b}.
+problem.cannotCopy = "Nelze zkopírovat soubor {a} do {b}."
+
 [library]
 # Playlists
 playlists = "Playlisty"
@@ -647,10 +741,6 @@ allMusic = "Veškerá hudba"
 albums = "Alba"
 # Various artists
 variousArtists = "Různí interpreti"
-# Unknown artist
-unknownArtist = "Neznámý interpret"
-# Unknown album
-unknownAlbum = "Neznámé album"
 # Scanning: {done}
 scanningDone = "Prohledávání: {done}"
 # {n} track | {n} tracks
@@ -955,6 +1045,12 @@ defaultApps = "Výchozí aplikace"
 macDefaultApps = "Vyberte Popamp ve Finderu: Informace, pak Otevřít v aplikaci."
 # Forget them now
 forgetThemNow = "Zapomenout je teď"
+# These folders will be scanned for music to make up your library
+foldersScanned = "Clementine bude novou hudbu pro vaši sbírku hledat v těchto složkách"
+# Add new folder…
+addNewFolder = "Přidat novou složku…"
+# Remove folder
+removeFolder = "Odstranit složku"
 # Forgot the plays and ratings of {n} missing file. | Forgot the plays and ratings of {n} missing files.
 forgotMissing = ["Zapomenuta přehrání a hodnocení {n} chybějícího souboru.", "Zapomenuta přehrání a hodnocení {n} chybějících souborů.", "Zapomenuta přehrání a hodnocení {n} chybějících souborů."]
 
@@ -1019,6 +1115,10 @@ forgotMissing = ["Zapomenuta přehrání a hodnocení {n} chybějícího souboru
   artistsAlbumsInPlaylists = "Zobrazovat interprety a alba v playlistech"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "Zobrazovat přehrávanou skladbu a vizualizaci nad knihovnou"
+  # Show the library's folders by their full path
+  folderFullPaths = "Zobrazovat složky knihovny celou cestou"
+  # Delete a folder emptied by moving into the library
+  removeEmptyFolders = "Smazat složku vyprázdněnou přesunem do knihovny"
 
   [prefs.field]
   # Playlist font size
