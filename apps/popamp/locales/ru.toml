@@ -327,6 +327,14 @@ aboutName = "О программе {name}"
   viewFileInfo = "Сведения о файле…"
   # Playlist entry…
   playlistEntry = "Запись плейлиста…"
+  # Edit metadata for selection…
+  editTags = "Правка тегов выделенных…"
+  # Move to library
+  moveToLibrary = "Перенести в библиотеку"
+  # Copy to library
+  copyToLibrary = "Скопировать в библиотеку"
+  # (no library folders)
+  noLibraryFolders = "(в библиотеке нет папок)"
   # Bookmark item(s)
   bookmarkItems = "Добавить в закладки"
   # Scan ReplayGain
@@ -529,6 +537,14 @@ deleteFiles = "Удаление файлов"
 deleteFilesAsk = ["Безвозвратно удалить {n} файл с диска?\n\n{files}", "Безвозвратно удалить {n} файла с диска?\n\n{files}", "Безвозвратно удалить {n} файлов с диска?\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "НЕ ВСЕ ФАЙЛЫ УДАЛЕНЫ, СМ. ЖУРНАЛ"
+# CANNOT MOVE SOME FILES, SEE THE LOG
+cannotMove = "НЕ ВСЕ ФАЙЛЫ ПЕРЕНЕСЕНЫ, СМ. ЖУРНАЛ"
+# CANNOT COPY SOME FILES, SEE THE LOG
+cannotCopy = "НЕ ВСЕ ФАЙЛЫ СКОПИРОВАНЫ, СМ. ЖУРНАЛ"
+# MOVED {n} FILE TO THE LIBRARY | MOVED {n} FILES TO THE LIBRARY
+moved = ["В БИБЛИОТЕКУ ПЕРЕНЕСЁН {n} ФАЙЛ", "В БИБЛИОТЕКУ ПЕРЕНЕСЕНО {n} ФАЙЛА", "В БИБЛИОТЕКУ ПЕРЕНЕСЕНО {n} ФАЙЛОВ"]
+# COPIED {n} FILE TO THE LIBRARY | COPIED {n} FILES TO THE LIBRARY
+copied = ["В БИБЛИОТЕКУ СКОПИРОВАН {n} ФАЙЛ", "В БИБЛИОТЕКУ СКОПИРОВАНО {n} ФАЙЛА", "В БИБЛИОТЕКУ СКОПИРОВАНО {n} ФАЙЛОВ"]
 # SAVE FAILED: {e}
 saveFailed = "ОШИБКА СОХРАНЕНИЯ: {e}"
 # EMPTY EQ FILE
@@ -551,6 +567,16 @@ noCover = "Нет обложки"
 change = "Заменить…"
 # Not saved: {e}
 notSaved = "Не сохранено: {e}"
+# Not saved into {n} file: {e} | Not saved into {n} files: {e}
+notSavedInto = ["Не сохранено в {n} файл: {e}", "Не сохранено в {n} файла: {e}", "Не сохранено в {n} файлов: {e}"]
+# {n} file | {n} files
+files = ["{n} файл", "{n} файла", "{n} файлов"]
+# * Differs among the files; ticked, it goes into all
+differ = "* В файлах разное; отмеченное запишется во все"
+# Covers stay as they are
+coverKept = "Обложки не меняются"
+# SELECT FILES TO EDIT THEIR TAGS
+selectFiles = "ВЫДЕЛИТЕ ФАЙЛЫ ДЛЯ ПРАВКИ ТЕГОВ"
 # {file} is not a JPEG, PNG, GIF or BMP picture.
 notAPicture = "{file} — не картинка JPEG, PNG, GIF или BMP."
 # A stream's tags cannot be changed.
@@ -621,6 +647,10 @@ allMusic = "Вся музыка"
 albums = "Альбомы"
 # Various artists
 variousArtists = "Разные исполнители"
+# Unknown artist
+unknownArtist = "Неизвестный исполнитель"
+# Unknown album
+unknownAlbum = "Неизвестный альбом"
 # Scanning: {done}
 scanningDone = "Сканирование: {done}"
 # {n} track | {n} tracks

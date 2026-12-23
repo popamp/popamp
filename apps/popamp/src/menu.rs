@@ -47,6 +47,8 @@ pub enum MenuAction {
     EqDialog(DialogKind),
     PlaySelected,
     PlayBookmark(usize),
+    /// Moves or copies the picked files into a library folder.
+    ToLibrary(crate::library::filing::ToLibrary),
     /// Opens the newer version's page.
     UpdateDownload,
     /// Tells no more of the newer version.

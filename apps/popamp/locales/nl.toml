@@ -327,6 +327,14 @@ aboutName = "Over {name}"
   viewFileInfo = "Bestandsinfo bekijken…"
   # Playlist entry…
   playlistEntry = "Lijstitem…"
+  # Edit metadata for selection…
+  editTags = "Metadata van selectie bewerken…"
+  # Move to library
+  moveToLibrary = "Naar bibliotheek verplaatsen"
+  # Copy to library
+  copyToLibrary = "Naar bibliotheek kopiëren"
+  # (no library folders)
+  noLibraryFolders = "(geen bibliotheekmappen)"
   # Bookmark item(s)
   bookmarkItems = "Als bladwijzer"
   # Scan ReplayGain
@@ -529,6 +537,14 @@ deleteFiles = "Bestanden wissen"
 deleteFilesAsk = ["{n} bestand definitief van schijf wissen?\n\n{files}", "{n} bestanden definitief van schijf wissen?\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "SOMMIGE BESTANDEN NIET VERWIJDERD, ZIE HET LOGBOEK"
+# CANNOT MOVE SOME FILES, SEE THE LOG
+cannotMove = "SOMMIGE BESTANDEN NIET VERPLAATST, ZIE HET LOGBOEK"
+# CANNOT COPY SOME FILES, SEE THE LOG
+cannotCopy = "SOMMIGE BESTANDEN NIET GEKOPIEERD, ZIE HET LOGBOEK"
+# MOVED {n} FILE TO THE LIBRARY | MOVED {n} FILES TO THE LIBRARY
+moved = ["{n} BESTAND NAAR DE BIBLIOTHEEK VERPLAATST", "{n} BESTANDEN NAAR DE BIBLIOTHEEK VERPLAATST"]
+# COPIED {n} FILE TO THE LIBRARY | COPIED {n} FILES TO THE LIBRARY
+copied = ["{n} BESTAND NAAR DE BIBLIOTHEEK GEKOPIEERD", "{n} BESTANDEN NAAR DE BIBLIOTHEEK GEKOPIEERD"]
 # SAVE FAILED: {e}
 saveFailed = "OPSLAAN MISLUKT: {e}"
 # EMPTY EQ FILE
@@ -551,6 +567,16 @@ noCover = "Geen hoes"
 change = "Wijzigen…"
 # Not saved: {e}
 notSaved = "Niet opgeslagen: {e}"
+# Not saved into {n} file: {e} | Not saved into {n} files: {e}
+notSavedInto = ["Niet opgeslagen in {n} bestand: {e}", "Niet opgeslagen in {n} bestanden: {e}"]
+# {n} file | {n} files
+files = ["{n} bestand", "{n} bestanden"]
+# * Differs among the files; ticked, it goes into all
+differ = "* Verschilt per bestand; aangevinkt gaat naar alle"
+# Covers stay as they are
+coverKept = "Hoezen blijven zoals ze zijn"
+# SELECT FILES TO EDIT THEIR TAGS
+selectFiles = "SELECTEER BESTANDEN OM HUN TAGS TE BEWERKEN"
 # {file} is not a JPEG, PNG, GIF or BMP picture.
 notAPicture = "{file} is geen JPEG-, PNG-, GIF- of BMP-afbeelding."
 # A stream's tags cannot be changed.
@@ -621,6 +647,10 @@ allMusic = "Alle muziek"
 albums = "Albums"
 # Various artists
 variousArtists = "Diverse artiesten"
+# Unknown artist
+unknownArtist = "Onbekende artiest"
+# Unknown album
+unknownAlbum = "Onbekend album"
 # Scanning: {done}
 scanningDone = "Scannen: {done}"
 # {n} track | {n} tracks

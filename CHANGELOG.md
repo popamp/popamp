@@ -18,8 +18,6 @@ All notable changes to this project are documented here. The format follows
   original date, label, grouping, MusicBrainz track ID, ReplayGain,
   sample rate, channels, bit depth and codec of each track.
 
-### Changed
-
 - **Plug-in API 2.0.** A track's tags are one record for the library and
   plug-ins, the same as a line of `library.jsonl`; plug-ins built for
   API 1.x stay off with a message until they are rebuilt. A plug-in's
@@ -27,6 +25,20 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Edit metadata for selection** (Shift+E in the playlist, and in the
+  library's menu of tracks): one window changes the tags of all the
+  picked files at once, as in Winamp (#91). It holds the fields files
+  share (artist, album, album artist, year, genre, disc, composer,
+  comment) and the cover; titles and track numbers stay each file's
+  own. A value all the files have is filled in, a field where they
+  differ is marked with a star, and only the fields ticked (typing
+  ticks one) are written, an empty ticked one clearing it in all.
+- **Move to library** and **Copy to library**, in the playlist's and the
+  library's menus, each with the library's folders: the picked files go
+  into the folder as `Artist/Album/<file name>`, by their album artist
+  or else their artist. A file already there is left alone. The playlist
+  follows moved files, and the library finds them with their plays and
+  ratings.
 - **HLS streams** (`.m3u8`), as many stations now send, the BBC's among
   them: Popamp reads the station's list of short pieces again for the
   new ones and plays them as one stream, the best bitrate up to
@@ -63,6 +75,8 @@ All notable changes to this project are documented here. The format follows
   it open lost the playlist's changes, and a plug-in just switched on
   was off again. The playlist is now written a moment after it changes,
   and a plug-in's permissions and settings at once.
+- **File info shows its keys in your language**, and no longer lists the
+  fields again below the boxes in languages other than English.
 
 ## [1.5.1] - 2026-12-22
 

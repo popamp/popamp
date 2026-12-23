@@ -327,6 +327,14 @@ aboutName = "Acerca de {name}"
   viewFileInfo = "Ver información del archivo…"
   # Playlist entry…
   playlistEntry = "Entrada de la lista…"
+  # Edit metadata for selection…
+  editTags = "Editar metadatos de la selección…"
+  # Move to library
+  moveToLibrary = "Mover a la biblioteca"
+  # Copy to library
+  copyToLibrary = "Copiar a la biblioteca"
+  # (no library folders)
+  noLibraryFolders = "(no hay carpetas en la biblioteca)"
   # Bookmark item(s)
   bookmarkItems = "Añadir a marcadores"
   # Scan ReplayGain
@@ -529,6 +537,14 @@ deleteFiles = "Borrar archivos"
 deleteFilesAsk = ["¿Borrar definitivamente {n} archivo del disco?\n\n{files}", "¿Borrar definitivamente {n} archivos del disco?\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "ALGUNOS ARCHIVOS NO SE BORRARON, VER EL REGISTRO"
+# CANNOT MOVE SOME FILES, SEE THE LOG
+cannotMove = "ALGUNOS ARCHIVOS NO SE MOVIERON, VEA EL REGISTRO"
+# CANNOT COPY SOME FILES, SEE THE LOG
+cannotCopy = "ALGUNOS ARCHIVOS NO SE COPIARON, VEA EL REGISTRO"
+# MOVED {n} FILE TO THE LIBRARY | MOVED {n} FILES TO THE LIBRARY
+moved = ["{n} ARCHIVO MOVIDO A LA BIBLIOTECA", "{n} ARCHIVOS MOVIDOS A LA BIBLIOTECA"]
+# COPIED {n} FILE TO THE LIBRARY | COPIED {n} FILES TO THE LIBRARY
+copied = ["{n} ARCHIVO COPIADO A LA BIBLIOTECA", "{n} ARCHIVOS COPIADOS A LA BIBLIOTECA"]
 # SAVE FAILED: {e}
 saveFailed = "NO SE PUDO GUARDAR: {e}"
 # EMPTY EQ FILE
@@ -551,6 +567,16 @@ noCover = "Sin carátula"
 change = "Cambiar…"
 # Not saved: {e}
 notSaved = "No guardado: {e}"
+# Not saved into {n} file: {e} | Not saved into {n} files: {e}
+notSavedInto = ["No guardado en {n} archivo: {e}", "No guardado en {n} archivos: {e}"]
+# {n} file | {n} files
+files = ["{n} archivo", "{n} archivos"]
+# * Differs among the files; ticked, it goes into all
+differ = "* Difiere entre archivos; si se marca, va a todos"
+# Covers stay as they are
+coverKept = "Portadas sin cambios"
+# SELECT FILES TO EDIT THEIR TAGS
+selectFiles = "SELECCIONE ARCHIVOS PARA EDITAR SUS ETIQUETAS"
 # {file} is not a JPEG, PNG, GIF or BMP picture.
 notAPicture = "{file} no es una imagen JPEG, PNG, GIF ni BMP."
 # A stream's tags cannot be changed.
@@ -621,6 +647,10 @@ allMusic = "Toda la música"
 albums = "Álbumes"
 # Various artists
 variousArtists = "Varios artistas"
+# Unknown artist
+unknownArtist = "Artista desconocido"
+# Unknown album
+unknownAlbum = "Álbum desconocido"
 # Scanning: {done}
 scanningDone = "Analizando: {done}"
 # {n} track | {n} tracks

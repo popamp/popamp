@@ -536,9 +536,15 @@ impl<A: Copy + PartialEq> Form<A> {
     }
 
     /// Whether check box `i` is ticked.
-    #[allow(dead_code)] // the file types and the plug-ins' pages use it
     pub fn checked(&self, i: usize) -> bool {
         matches!(self.controls[i].1, Widget::Check { checked: true, .. })
+    }
+
+    /// Ticks or clears check box `i`.
+    pub fn set_checked(&mut self, i: usize, on: bool) {
+        if let Widget::Check { checked, .. } = &mut self.controls[i].1 {
+            *checked = on;
+        }
     }
 
     /// The option picked in drop-down `i`.

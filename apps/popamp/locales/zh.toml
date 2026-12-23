@@ -327,6 +327,14 @@ aboutName = "关于 {name}"
   viewFileInfo = "文件信息…"
   # Playlist entry…
   playlistEntry = "播放列表项…"
+  # Edit metadata for selection…
+  editTags = "编辑所选项的元数据…"
+  # Move to library
+  moveToLibrary = "移动到媒体库"
+  # Copy to library
+  copyToLibrary = "复制到媒体库"
+  # (no library folders)
+  noLibraryFolders = "（媒体库没有文件夹）"
   # Bookmark item(s)
   bookmarkItems = "加入书签"
   # Scan ReplayGain
@@ -529,6 +537,14 @@ deleteFiles = "删除文件"
 deleteFilesAsk = ["从磁盘永久删除 {n} 个文件？\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "部分文件未能删除，请查看日志"
+# CANNOT MOVE SOME FILES, SEE THE LOG
+cannotMove = "部分文件无法移动，请查看日志"
+# CANNOT COPY SOME FILES, SEE THE LOG
+cannotCopy = "部分文件无法复制，请查看日志"
+# MOVED {n} FILE TO THE LIBRARY | MOVED {n} FILES TO THE LIBRARY
+moved = ["已将 {n} 个文件移动到媒体库"]
+# COPIED {n} FILE TO THE LIBRARY | COPIED {n} FILES TO THE LIBRARY
+copied = ["已将 {n} 个文件复制到媒体库"]
 # SAVE FAILED: {e}
 saveFailed = "保存失败：{e}"
 # EMPTY EQ FILE
@@ -551,6 +567,16 @@ noCover = "无封面"
 change = "更改…"
 # Not saved: {e}
 notSaved = "未保存：{e}"
+# Not saved into {n} file: {e} | Not saved into {n} files: {e}
+notSavedInto = ["{n} 个文件未保存：{e}"]
+# {n} file | {n} files
+files = ["{n} 个文件"]
+# * Differs among the files; ticked, it goes into all
+differ = "* 各文件不同；勾选后写入全部"
+# Covers stay as they are
+coverKept = "封面保持不变"
+# SELECT FILES TO EDIT THEIR TAGS
+selectFiles = "请选择要编辑标签的文件"
 # {file} is not a JPEG, PNG, GIF or BMP picture.
 notAPicture = "{file} 不是 JPEG、PNG、GIF 或 BMP 图片。"
 # A stream's tags cannot be changed.
@@ -621,6 +647,10 @@ allMusic = "全部音乐"
 albums = "专辑"
 # Various artists
 variousArtists = "群星"
+# Unknown artist
+unknownArtist = "未知艺人"
+# Unknown album
+unknownAlbum = "未知专辑"
 # Scanning: {done}
 scanningDone = "正在扫描：{done}"
 # {n} track | {n} tracks

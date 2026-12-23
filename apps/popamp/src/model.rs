@@ -209,6 +209,9 @@ pub struct Model {
     /// The library track File info is about; none when it is about the
     /// playlist.
     pub info_file: Option<Entry>,
+    /// The files File info changes the tags of at once; none when it is
+    /// about one entry.
+    pub tag_files: Vec<PathBuf>,
     /// What a bar spans: the main window's monitor less the desktop's
     /// panels.
     pub screen: Option<crate::bar::Screen>,
@@ -417,6 +420,7 @@ impl Model {
             tags_generation: 0,
             now_cover: crate::fileinfo::OneCover::default(),
             info_file: None,
+            tag_files: Vec::new(),
         };
         let skin = m.settings().skin.clone();
         if !skin.is_empty() {
@@ -1403,6 +1407,16 @@ impl Model {
         idx.and_then(|i| self.playlist.entry(i))
     }
 
+    /// Opens File info on the tags of the files at `locations` at once.
+    fn edit_tags(&mut self, locations: Vec<String>) {
+        self.info_file = None;
+        self.tag_files = locations.into_iter().filter(|l| popamp_core::playlist::is_file(l)).map(PathBuf::from).collect();
+        if self.tag_files.is_empty() {
+            return self.flash(tr!("fileInfo.selectFiles"));
+        }
+        self.ui.push(UiReq::Panel(PanelKind::FileInfo));
+    }
+
     /// Popamp changed the tags of the file at `location`: its entries read
     /// them again, and covers are read again.
     pub fn tags_changed(&mut self, location: &str) {
@@ -1729,6 +1743,7 @@ impl Model {
             C::JumpToFile => self.ui.push(UiReq::Panel(PanelKind::JumpToFile)),
             C::FileInfo => {
                 self.info_file = None;
+                self.tag_files.clear();
                 self.ui.push(UiReq::Panel(PanelKind::FileInfo));
             }
             C::LibraryFileInfo => self.library_file_info(),
@@ -1909,6 +1924,11 @@ impl Model {
                 self.ask_to_delete(paths);
             }
             C::LibraryDeleteFiles => self.ask_to_delete(self.library.selected_paths()),
+            C::EditSelectionTags => {
+                let files = self.playlist.entries().iter().filter(|e| e.selected).map(|e| e.location.clone()).collect();
+                self.edit_tags(files);
+            }
+            C::LibraryEditTags => self.edit_tags(self.library.selected_paths()),
             C::SelectAll => {
                 self.playlist.select_all(true);
                 self.pl_dirty += 1;
@@ -2115,6 +2135,7 @@ impl Model {
             }
             MenuAction::EqDialog(kind) => self.request_dialog(kind),
             MenuAction::PlaySelected => self.exec(Command::PlaySelected),
+            MenuAction::ToLibrary(to) => self.file_into_library(to),
             MenuAction::PlayBookmark(i) => {
                 if let Some(b) = self.bookmarks.get(i) {
                     self.add(vec![b.location.clone()], AddMode::ReplaceAndPlay);
@@ -2422,6 +2443,7 @@ impl Model {
 
     pub fn playlist_row_menu(&self) -> Vec<MenuItem> {
         use Command as C;
+        let [move_to, copy_to] = crate::library::filing::menu(&self.library.lib.folders, crate::library::filing::Picked::Playlist);
         vec![
             MenuItem::action(tr!("menu.playlist.playItem"), "Enter", MenuAction::PlaySelected),
             MenuItem::cmd(tr!("menu.playlist.queueItems"), "Q", C::PlQueueToggle),
@@ -2429,9 +2451,12 @@ impl Model {
             MenuItem::sep(),
             MenuItem::cmd(tr!("menu.playlist.removeItems"), "Del", C::PlRemoveSelected),
             MenuItem::cmd(tr!("menu.playlist.cropItems"), "Ctrl+Del", C::PlCropSelected),
+            move_to,
+            copy_to,
             MenuItem::cmd(tr!("menu.buttons.deleteSelectedFiles"), "", C::PhysicallyRemove),
             MenuItem::sep(),
             MenuItem::cmd(tr!("menu.playlist.viewFileInfo"), "Alt+3", C::FileInfo),
+            MenuItem::cmd(tr!("menu.playlist.editTags"), "Shift+E", C::EditSelectionTags),
             MenuItem::cmd(tr!("menu.playlist.playlistEntry"), "Ctrl+E", C::EditPlaylistEntry),
             MenuItem::cmd(tr!("menu.playlist.bookmarkItems"), "Alt+I", C::BookmarkSelected),
             MenuItem::cmd(tr!("menu.playlist.scanReplayGain"), "", C::ScanReplayGain),

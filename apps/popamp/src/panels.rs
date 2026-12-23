@@ -45,6 +45,8 @@ pub enum Act {
     /// Picks a picture for the cover in File info.
     ChangeCover,
     RemoveCover,
+    /// The tick that says File info writes a field into all the files.
+    WriteField,
     Flag(Flag),
     /// A section of Preferences was picked.
     Section,

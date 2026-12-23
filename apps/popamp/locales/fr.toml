@@ -327,6 +327,14 @@ aboutName = "À propos de {name}"
   viewFileInfo = "Infos du fichier…"
   # Playlist entry…
   playlistEntry = "Entrée de la liste…"
+  # Edit metadata for selection…
+  editTags = "Modifier les métadonnées de la sélection…"
+  # Move to library
+  moveToLibrary = "Déplacer vers la bibliothèque"
+  # Copy to library
+  copyToLibrary = "Copier vers la bibliothèque"
+  # (no library folders)
+  noLibraryFolders = "(aucun dossier de bibliothèque)"
   # Bookmark item(s)
   bookmarkItems = "Ajouter aux signets"
   # Scan ReplayGain
@@ -529,6 +537,14 @@ deleteFiles = "Supprimer des fichiers"
 deleteFilesAsk = ["Supprimer définitivement {n} fichier du disque ?\n\n{files}", "Supprimer définitivement {n} fichiers du disque ?\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "CERTAINS FICHIERS NON SUPPRIMÉS, VOIR LE JOURNAL"
+# CANNOT MOVE SOME FILES, SEE THE LOG
+cannotMove = "CERTAINS FICHIERS NON DÉPLACÉS, VOIR LE JOURNAL"
+# CANNOT COPY SOME FILES, SEE THE LOG
+cannotCopy = "CERTAINS FICHIERS NON COPIÉS, VOIR LE JOURNAL"
+# MOVED {n} FILE TO THE LIBRARY | MOVED {n} FILES TO THE LIBRARY
+moved = ["{n} FICHIER DÉPLACÉ VERS LA BIBLIOTHÈQUE", "{n} FICHIERS DÉPLACÉS VERS LA BIBLIOTHÈQUE"]
+# COPIED {n} FILE TO THE LIBRARY | COPIED {n} FILES TO THE LIBRARY
+copied = ["{n} FICHIER COPIÉ VERS LA BIBLIOTHÈQUE", "{n} FICHIERS COPIÉS VERS LA BIBLIOTHÈQUE"]
 # SAVE FAILED: {e}
 saveFailed = "ÉCHEC DE L’ENREGISTREMENT : {e}"
 # EMPTY EQ FILE
@@ -551,6 +567,16 @@ noCover = "Pas de pochette"
 change = "Changer…"
 # Not saved: {e}
 notSaved = "Non enregistré : {e}"
+# Not saved into {n} file: {e} | Not saved into {n} files: {e}
+notSavedInto = ["Non enregistré dans {n} fichier : {e}", "Non enregistré dans {n} fichiers : {e}"]
+# {n} file | {n} files
+files = ["{n} fichier", "{n} fichiers"]
+# * Differs among the files; ticked, it goes into all
+differ = "* Diffère selon les fichiers ; coché, va dans tous"
+# Covers stay as they are
+coverKept = "Pochettes inchangées"
+# SELECT FILES TO EDIT THEIR TAGS
+selectFiles = "SÉLECTIONNEZ DES FICHIERS POUR MODIFIER LEURS TAGS"
 # {file} is not a JPEG, PNG, GIF or BMP picture.
 notAPicture = "{file} n’est pas une image JPEG, PNG, GIF ou BMP."
 # A stream's tags cannot be changed.
@@ -621,6 +647,10 @@ allMusic = "Toute la musique"
 albums = "Albums"
 # Various artists
 variousArtists = "Artistes divers"
+# Unknown artist
+unknownArtist = "Artiste inconnu"
+# Unknown album
+unknownAlbum = "Album inconnu"
 # Scanning: {done}
 scanningDone = "Analyse : {done}"
 # {n} track | {n} tracks

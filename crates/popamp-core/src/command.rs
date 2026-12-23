@@ -198,6 +198,8 @@ commands! {
     LibraryCatalogRefresh = 50114,
     LibraryDeleteFiles = 50115,
     RecordStream = 50116,
+    EditSelectionTags = 50117,
+    LibraryEditTags = 50118,
 }
 
 #[cfg(test)]

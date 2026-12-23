@@ -327,6 +327,14 @@ aboutName = "O programie {name}"
   viewFileInfo = "Informacje o pliku…"
   # Playlist entry…
   playlistEntry = "Pozycja listy…"
+  # Edit metadata for selection…
+  editTags = "Edytuj metadane zaznaczonych…"
+  # Move to library
+  moveToLibrary = "Przenieś do biblioteki"
+  # Copy to library
+  copyToLibrary = "Kopiuj do biblioteki"
+  # (no library folders)
+  noLibraryFolders = "(brak folderów biblioteki)"
   # Bookmark item(s)
   bookmarkItems = "Dodaj do zakładek"
   # Scan ReplayGain
@@ -529,6 +537,14 @@ deleteFiles = "Skasuj pliki"
 deleteFilesAsk = ["Trwale skasować {n} plik z dysku?\n\n{files}", "Trwale skasować {n} pliki z dysku?\n\n{files}", "Trwale skasować {n} plików z dysku?\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "NIE USUNIĘTO NIEKTÓRYCH PLIKÓW, ZOBACZ DZIENNIK"
+# CANNOT MOVE SOME FILES, SEE THE LOG
+cannotMove = "NIE PRZENIESIONO NIEKTÓRYCH PLIKÓW, ZOBACZ DZIENNIK"
+# CANNOT COPY SOME FILES, SEE THE LOG
+cannotCopy = "NIE SKOPIOWANO NIEKTÓRYCH PLIKÓW, ZOBACZ DZIENNIK"
+# MOVED {n} FILE TO THE LIBRARY | MOVED {n} FILES TO THE LIBRARY
+moved = ["PRZENIESIONO {n} PLIK DO BIBLIOTEKI", "PRZENIESIONO {n} PLIKI DO BIBLIOTEKI", "PRZENIESIONO {n} PLIKÓW DO BIBLIOTEKI"]
+# COPIED {n} FILE TO THE LIBRARY | COPIED {n} FILES TO THE LIBRARY
+copied = ["SKOPIOWANO {n} PLIK DO BIBLIOTEKI", "SKOPIOWANO {n} PLIKI DO BIBLIOTEKI", "SKOPIOWANO {n} PLIKÓW DO BIBLIOTEKI"]
 # SAVE FAILED: {e}
 saveFailed = "ZAPIS NIE POWIÓDŁ SIĘ: {e}"
 # EMPTY EQ FILE
@@ -551,6 +567,16 @@ noCover = "Brak okładki"
 change = "Zmień…"
 # Not saved: {e}
 notSaved = "Nie zapisano: {e}"
+# Not saved into {n} file: {e} | Not saved into {n} files: {e}
+notSavedInto = ["Nie zapisano w {n} pliku: {e}", "Nie zapisano w {n} plikach: {e}", "Nie zapisano w {n} plikach: {e}"]
+# {n} file | {n} files
+files = ["{n} plik", "{n} pliki", "{n} plików"]
+# * Differs among the files; ticked, it goes into all
+differ = "* Różne w plikach; zaznaczone trafi do wszystkich"
+# Covers stay as they are
+coverKept = "Okładki bez zmian"
+# SELECT FILES TO EDIT THEIR TAGS
+selectFiles = "ZAZNACZ PLIKI, BY EDYTOWAĆ TAGI"
 # {file} is not a JPEG, PNG, GIF or BMP picture.
 notAPicture = "{file} nie jest obrazem JPEG, PNG, GIF ani BMP."
 # A stream's tags cannot be changed.
@@ -621,6 +647,10 @@ allMusic = "Cała muzyka"
 albums = "Albumy"
 # Various artists
 variousArtists = "Różni wykonawcy"
+# Unknown artist
+unknownArtist = "Nieznany wykonawca"
+# Unknown album
+unknownAlbum = "Nieznany album"
 # Scanning: {done}
 scanningDone = "Skanowanie: {done}"
 # {n} track | {n} tracks

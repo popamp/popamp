@@ -327,6 +327,14 @@ aboutName = "{name} 정보"
   viewFileInfo = "파일 정보…"
   # Playlist entry…
   playlistEntry = "재생목록 항목…"
+  # Edit metadata for selection…
+  editTags = "선택 항목 메타데이터 편집…"
+  # Move to library
+  moveToLibrary = "라이브러리로 이동"
+  # Copy to library
+  copyToLibrary = "라이브러리로 복사"
+  # (no library folders)
+  noLibraryFolders = "(라이브러리 폴더 없음)"
   # Bookmark item(s)
   bookmarkItems = "북마크에 추가"
   # Scan ReplayGain
@@ -529,6 +537,14 @@ deleteFiles = "파일 삭제"
 deleteFilesAsk = ["파일 {n}개를 디스크에서 완전히 삭제할까요?\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "일부 파일을 삭제하지 못함, 로그 참조"
+# CANNOT MOVE SOME FILES, SEE THE LOG
+cannotMove = "일부 파일을 이동하지 못함, 로그 참조"
+# CANNOT COPY SOME FILES, SEE THE LOG
+cannotCopy = "일부 파일을 복사하지 못함, 로그 참조"
+# MOVED {n} FILE TO THE LIBRARY | MOVED {n} FILES TO THE LIBRARY
+moved = ["파일 {n}개를 라이브러리로 이동함"]
+# COPIED {n} FILE TO THE LIBRARY | COPIED {n} FILES TO THE LIBRARY
+copied = ["파일 {n}개를 라이브러리로 복사함"]
 # SAVE FAILED: {e}
 saveFailed = "저장 실패: {e}"
 # EMPTY EQ FILE
@@ -551,6 +567,16 @@ noCover = "커버 없음"
 change = "변경…"
 # Not saved: {e}
 notSaved = "저장 안 됨: {e}"
+# Not saved into {n} file: {e} | Not saved into {n} files: {e}
+notSavedInto = ["{n}개 파일에 저장 안 됨: {e}"]
+# {n} file | {n} files
+files = ["파일 {n}개"]
+# * Differs among the files; ticked, it goes into all
+differ = "* 파일마다 다름. 체크하면 모두에 씀"
+# Covers stay as they are
+coverKept = "커버는 그대로"
+# SELECT FILES TO EDIT THEIR TAGS
+selectFiles = "태그를 편집할 파일을 선택하세요"
 # {file} is not a JPEG, PNG, GIF or BMP picture.
 notAPicture = "{file}은(는) JPEG, PNG, GIF, BMP 이미지가 아닙니다."
 # A stream's tags cannot be changed.
@@ -621,6 +647,10 @@ allMusic = "모든 음악"
 albums = "앨범"
 # Various artists
 variousArtists = "여러 아티스트"
+# Unknown artist
+unknownArtist = "알 수 없는 아티스트"
+# Unknown album
+unknownAlbum = "알 수 없는 앨범"
 # Scanning: {done}
 scanningDone = "스캔 중: {done}"
 # {n} track | {n} tracks

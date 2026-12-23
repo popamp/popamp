@@ -45,6 +45,7 @@ use std::time::Instant;
 
 pub(crate) mod catalog_covers;
 mod catalogs;
+pub mod filing;
 #[cfg(feature = "plugins")]
 pub use catalogs::WHOLE;
 
@@ -798,6 +799,13 @@ pub enum LibEvent {
     Covers(Vec<String>, usize),
     /// An album's cover was read for its tile; none when it has none.
     Cover(crate::albums::Ask, Option<Bitmap>),
+    /// Files went into a library folder, moved or copied: the old and new
+    /// path of each; so many more could not.
+    Filed {
+        done: Vec<(String, String)>,
+        failed: usize,
+        copy: bool,
+    },
     /// What a catalog gave for a folder.
     Browsed(Browsed),
     /// The cover of a catalog's track came, or could not.
@@ -2560,6 +2568,7 @@ impl Model {
         let id = match &ev {
             LibEvent::Progress(id, _) | LibEvent::Folder(id, ..) | LibEvent::Done(id) => *id,
             LibEvent::Covers(done, failed) => return self.covers_written(done, *failed),
+            LibEvent::Filed { done, failed, copy } => return self.filed(done, *failed, *copy),
             LibEvent::Cover(..) | LibEvent::Browsed(_) | LibEvent::CatalogCover(..) => unreachable!("handled above"),
         };
         if pane.scan.as_ref().is_none_or(|s| s.id != id) {
@@ -2581,7 +2590,7 @@ impl Model {
                 self.save_library();
                 self.follow_moves(&before);
             }
-            LibEvent::Covers(..) | LibEvent::Cover(..) | LibEvent::Browsed(_) | LibEvent::CatalogCover(..) => {}
+            LibEvent::Covers(..) | LibEvent::Filed { .. } | LibEvent::Cover(..) | LibEvent::Browsed(_) | LibEvent::CatalogCover(..) => {}
         }
     }
 
@@ -2811,6 +2820,7 @@ impl Model {
                 MenuItem::sep(),
                 MenuItem::sub(tr!("library.menu.rate"), rate_menu(&RATE)),
                 MenuItem::cmd(tr!("library.menu.fileInfo"), "", Command::LibraryFileInfo),
+                MenuItem::cmd(tr!("menu.playlist.editTags"), "", Command::LibraryEditTags),
             ]);
             if let Some(n) = self.library.plain_index() {
                 let name = &self.library.plain[n].name;
@@ -2820,6 +2830,7 @@ impl Model {
                 items.push(MenuItem::cmd(tr!("library.menu.rename"), "", Command::LibraryRenameTrack));
             }
             if self.library.selected_paths().iter().any(|p| popamp_core::playlist::is_file(p)) {
+                items.extend(filing::menu(&self.library.lib.folders, filing::Picked::Library));
                 items.push(MenuItem::cmd(tr!("menu.buttons.deleteSelectedFiles"), "", Command::LibraryDeleteFiles));
             }
         }
@@ -2882,6 +2893,7 @@ impl Model {
         let mut entry = popamp_core::playlist::Entry::new(path.clone());
         entry.meta = self.sources.of(&path).describe(&path).and_then(Result::ok).map(Arc::new);
         self.info_file = Some(entry);
+        self.tag_files.clear();
         self.ui.push(UiReq::Panel(PanelKind::FileInfo));
     }
 
@@ -3959,7 +3971,17 @@ mod tests {
         right_click(&mut m, first);
         let track = labels(&m);
         assert_eq!(m.library.selected_paths(), ["/music/1.mp3"], "the row under the mouse");
-        assert_eq!(track, ["Play", "Add to playlist", "Play next", "Rate", "File info…", "Physically remove selected file(s)…"]);
+        let want = [
+            "Play",
+            "Add to playlist",
+            "Play next",
+            "Rate",
+            "File info…",
+            "Edit metadata for selection…",
+            "Move to library",
+            "Copy to library",
+        ];
+        assert_eq!(track, [&want[..], &["Physically remove selected file(s)…"]].concat());
         right_click(&mut m, parts.views);
         let lists = labels(&m);
         assert!(lists.iter().all(|l| !track.contains(l)), "{lists:?}");
