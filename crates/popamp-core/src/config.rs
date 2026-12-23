@@ -695,8 +695,14 @@ impl Config {
     /// only sliders and window places have moved: those once they have
     /// kept still for [`SLIDER_REST`], so that a dragged volume is written
     /// once, not at each step. A shutdown or a crash, which never reach the
-    /// save at quitting, keeps them.
+    /// save at quitting, keeps them. Plug-ins' settings and grants are
+    /// written at once.
     pub fn save_when_due(&mut self, now: Instant) -> io::Result<()> {
+        let plugins = self.plugins.save();
+        self.save_settings_when_due(now).and(plugins)
+    }
+
+    fn save_settings_when_due(&mut self, now: Instant) -> io::Result<()> {
         if self.settings == self.saved {
             return Ok(());
         }
@@ -879,6 +885,16 @@ mod tests {
         std::fs::write(&path, "[Popamp]\nvolume=7\n").unwrap();
         cfg.save_when_due(at(9000)).unwrap();
         assert_eq!(on_disk().volume, 7, "written already: not again");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_plugin_allowed_is_written_at_once_like_a_setting() {
+        let (dir, path) = temp_ini("due-plugin", "[Popamp]\nvolume=50\n");
+        let mut cfg = Config::load(path.clone());
+        cfg.set_plugin_grant("youtube", "exec=yt-dlp;net=");
+        cfg.save_when_due(Instant::now()).unwrap();
+        assert_eq!(Config::load(path).plugins().grant("youtube"), "exec=yt-dlp;net=", "a crash next keeps it");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
