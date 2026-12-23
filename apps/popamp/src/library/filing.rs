@@ -229,7 +229,7 @@ mod tests {
         let lib = d.join("lib");
         let (done, failed) = file_all(&[location], &lib, false);
         m.filed(&done, failed, false);
-        let to = lib.join("Queen/Opera/song.flac");
+        let to = lib.join("Queen").join("Opera").join("song.flac");
         assert!(to.exists() && !from.exists());
         assert_eq!(m.playlist.entry(0).unwrap().location, to.to_string_lossy());
         assert_eq!(m.transient.as_ref().map(|t| t.0.as_str()), Some("MOVED 1 FILE TO THE LIBRARY"));
