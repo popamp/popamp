@@ -371,7 +371,6 @@ impl Model {
         library.left = config.settings.ml_left;
         library.panes_h = config.settings.ml_panes;
         library.set_list_panes(config.settings.ml_list_panes);
-        library.full_paths = config.settings.ml_full_paths;
         library.restore_tree_state(&config.settings.ml_tree, &config.settings.ml_view);
         library.recount();
         let skin = as_set(&config.settings, Skin::builtin_vector(Some(&config.settings.skin_colors)));

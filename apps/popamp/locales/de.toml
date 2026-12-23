@@ -665,6 +665,14 @@ preview = "Vorschau"
 restoreDefaults = "Standardwerte wiederherstellen"
 # Save settings
 saveSettings = "Einstellungen speichern"
+# Used
+used = "Belegt"
+# New songs
+newSongs = "Neue Titel"
+# Available
+available = "Verfügbar"
+# Exceeded by
+exceededBy = "Überschritten um"
 # Title
 tag.title = "Titel"
 # Album
@@ -1115,8 +1123,6 @@ forgotMissing = ["Wiedergaben und Bewertungen von {n} fehlenden Datei vergessen.
   artistsAlbumsInPlaylists = "Interpreten und Alben in Wiedergabelisten zeigen"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "Laufenden Titel und Visualisierung über der Medienbibliothek zeigen"
-  # Show the library's folders by their full path
-  folderFullPaths = "Bibliotheksordner mit vollem Pfad zeigen"
   # Delete a folder emptied by moving into the library
   removeEmptyFolders = "Durch Verschieben geleerten Ordner löschen"
 

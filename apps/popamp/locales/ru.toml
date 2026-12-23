@@ -665,6 +665,14 @@ preview = "Предпросмотр"
 restoreDefaults = "Восстановить значения по умолчанию"
 # Save settings
 saveSettings = "Сохранить настройки"
+# Used
+used = "Использовано"
+# New songs
+newSongs = "Новые композиции"
+# Available
+available = "Доступно"
+# Exceeded by
+exceededBy = "Превышено"
 # Title
 tag.title = "Название"
 # Album
@@ -1115,8 +1123,6 @@ forgotMissing = ["Забыты история и оценки {n} пропавш
   artistsAlbumsInPlaylists = "Показывать исполнителей и альбомы в плейлистах"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "Показывать играющий трек и визуализатор над медиатекой"
-  # Show the library's folders by their full path
-  folderFullPaths = "Показывать папки медиатеки полным путём"
   # Delete a folder emptied by moving into the library
   removeEmptyFolders = "Удалять папку, опустевшую после переноса"
 

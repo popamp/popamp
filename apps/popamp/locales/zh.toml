@@ -665,6 +665,14 @@ preview = "预览"
 restoreDefaults = "恢复默认值"
 # Save settings
 saveSettings = "保存设置"
+# Used
+used = "已使用"
+# New songs
+newSongs = "新曲目"
+# Available
+available = "可用"
+# Exceeded by
+exceededBy = "超出"
 # Title
 tag.title = "标题"
 # Album
@@ -1115,8 +1123,6 @@ forgotMissing = ["已清除 {n} 个丢失文件的播放记录和评分。"]
   artistsAlbumsInPlaylists = "在播放列表中显示艺术家和专辑"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "在媒体库上方显示正在播放的曲目和可视化效果"
-  # Show the library's folders by their full path
-  folderFullPaths = "以完整路径显示媒体库文件夹"
   # Delete a folder emptied by moving into the library
   removeEmptyFolders = "删除移入媒体库后留空的文件夹"
 

@@ -36,18 +36,19 @@ All notable changes to this project are documented here. The format follows
 - **Copy to library…, Move to library… and Organize files…**, ported
   from Strawberry: the playlist's menu offers Copy and Move for files
   outside the library and Organize files… for its own tracks, as does the
-  library's. Its Organize Files window picks the library folder, keeps
-  or deletes the originals, names the files from a format of tags
+  library's. Its Organize Files window picks the library folder (by its
+  full path, with the disk's free space bar under it: used, new songs,
+  available), keeps or deletes the originals, names the files from a format of tags
   (`%albumartist/%album{ (Disc %disc)}/{%track - }…%title.%extension` by
   default, with Insert… for the tags) with Strawberry's options (remove
   problematic characters, FAT or ASCII only, spaces to underscores,
   overwrite, copy the album cover), and previews every new path; a track
-  without a title or number gets no OK. Moved tracks keep their place in
-  the playlists and their plays and ratings; a folder left empty inside
-  the library goes, and what failed is listed after.
+  without a title or number, or more than the disk has room for, gets
+  no OK. Moved tracks keep their place in
+  the playlists and their plays and ratings, and what failed is listed
+  after.
 - **The library's folders in Preferences**, as Strawberry's Collection
-  page: the list with Add new folder… and Remove folder, a tick to show
-  the folders by their full path instead of their name, and a tick to
+  page: the list with Add new folder… and Remove folder, and a tick to
   delete a folder outside the library that moving its files left empty
   (the library's own folders always stay).
 - **HLS streams** (`.m3u8`), as many stations now send, the BBC's among

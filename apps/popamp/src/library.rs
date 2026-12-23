@@ -23,7 +23,7 @@ use crate::dialogs::DialogKind;
 use crate::font::Font;
 use crate::model::{AddMode, AppEvent, Model, Source, UiReq};
 use crate::panels::PanelKind;
-use crate::widgets::Key;
+use crate::widgets::{bytes, Key};
 use popamp_audio::source::{Context, Sources};
 use popamp_audio::PlayState;
 use popamp_core::library::{is_under, Filter, Group, GroupRow, Library, Sort, Track};
@@ -900,8 +900,6 @@ pub struct LibraryPane {
     /// Playlists show their artists and albums too, as All Music does;
     /// the preference `ml_list_panes`.
     list_panes: bool,
-    /// Folders show by their whole path, the preference `ml_full_paths`.
-    pub full_paths: bool,
     /// The gap held, and how far right of its left edge or below its top.
     splitting: Option<(Split, i32)>,
     /// The time zone the dates show in.
@@ -967,7 +965,6 @@ impl LibraryPane {
             left: 0,
             panes_h: 0,
             list_panes: false,
-            full_paths: false,
             splitting: None,
             tz: jiff::tz::TimeZone::system(),
             shown_cover: crate::fileinfo::OneCover::default(),
@@ -1139,7 +1136,7 @@ impl LibraryPane {
             View::Branch(b) => b.label().into(),
             View::Smart(n) => format!("{} ({})", smart_name(&self.smart[*n].name), self.counts.0.get(*n).unwrap_or(&0)),
             View::Plain(n) => format!("{} ({})", self.plain[*n].name, self.counts.1.get(*n).unwrap_or(&0)),
-            View::Folder(f) => self.folder_name(f),
+            View::Folder(f) => folder_label(f),
             View::Catalog(id, node) => self.catalog_label(id, node),
         }
     }
@@ -1162,21 +1159,6 @@ impl LibraryPane {
             View::Albums => false,
             _ => true,
         }
-    }
-
-    /// How `folder` shows: by its name, or its whole path when the user
-    /// wants those.
-    pub fn folder_name(&self, folder: &str) -> String {
-        if self.full_paths {
-            folder.to_string()
-        } else {
-            folder_label(folder)
-        }
-    }
-
-    pub fn set_full_paths(&mut self, on: bool) {
-        self.full_paths = on;
-        self.refresh();
     }
 
     /// Turns the playlists' artists and albums on or off; a pick in them
@@ -2340,23 +2322,6 @@ fn rate_label(n: u8) -> String {
 }
 
 /// A rating as filled and hollow stars out of five; nothing unrated.
-/// A size in bytes as people read it: `830 B`, `4.2 MB`.
-fn bytes(n: u64) -> String {
-    let units = ["KB", "MB", "GB", "TB"];
-    let (mut size, mut unit) = (n as f64, "B");
-    for u in units {
-        if size < 1024.0 {
-            break;
-        }
-        (size, unit) = (size / 1024.0, u);
-    }
-    if unit == "B" {
-        format!("{n} B")
-    } else {
-        format!("{size:.1} {unit}")
-    }
-}
-
 fn stars(r: Rating) -> String {
     if r == Rating::NONE {
         return String::new();
@@ -2896,7 +2861,7 @@ impl Model {
         ]);
         if let Some(folder) = self.library.folder() {
             items.push(MenuItem::cmd(
-                &tr!("library.menu.removeNameFromLibrary", name = self.library.folder_name(folder)),
+                &tr!("library.menu.removeNameFromLibrary", name = folder_label(folder)),
                 "",
                 Command::LibraryRemoveFolder,
             ));

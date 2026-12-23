@@ -196,9 +196,6 @@ settings! {
     ml_max: bool = false,
     /// Look for new and changed files in the library's folders at start.
     ml_scan_at_start: bool = true,
-    /// The collection's folders are listed by their whole path, not their
-    /// name.
-    ml_full_paths: bool = false,
     /// A file moved into the collection takes its folder along when it
     /// leaves that folder empty; the collection's own folders stay.
     ml_remove_empty_folders: bool = true,

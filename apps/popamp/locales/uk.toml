@@ -665,6 +665,14 @@ preview = "Попередній перегляд"
 restoreDefaults = "Відновити типові"
 # Save settings
 saveSettings = "Зберегти налаштування"
+# Used
+used = "Використано"
+# New songs
+newSongs = "Нові композиції"
+# Available
+available = "Доступне"
+# Exceeded by
+exceededBy = "Перевищено за"
 # Title
 tag.title = "Назва"
 # Album
@@ -1115,8 +1123,6 @@ forgotMissing = ["Забуто прослуховування й оцінки {n
   artistsAlbumsInPlaylists = "Показувати виконавців і альбоми в плейлистах"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "Показувати поточний трек і візуалізатор над медіатекою"
-  # Show the library's folders by their full path
-  folderFullPaths = "Показувати теки медіатеки повним шляхом"
   # Delete a folder emptied by moving into the library
   removeEmptyFolders = "Видаляти теку, що спорожніла після перенесення"
 

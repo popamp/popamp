@@ -351,6 +351,10 @@ albumCover = "Copy album cover artwork"
 preview = "Preview"
 restoreDefaults = "Restore Defaults"
 saveSettings = "Save settings"
+used = "Used"
+newSongs = "New songs"
+available = "Available"
+exceededBy = "Exceeded by"
 tag.title = "Title"
 tag.album = "Album"
 tag.artist = "Artist"
@@ -585,7 +589,6 @@ forgotMissing = ["Forgot the plays and ratings of {n} missing file.", "Forgot th
   scanFoldersPeriodically = "Scan the folders periodically"
   artistsAlbumsInPlaylists = "Show artists and albums in playlists"
   libraryTopStrip = "Show the track playing and the visualizer above the library"
-  folderFullPaths = "Show the library's folders by their full path"
   removeEmptyFolders = "Delete a folder emptied by moving into the library"
 
   [prefs.field]

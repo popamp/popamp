@@ -59,6 +59,10 @@ memmap2 = "0.9"
 zbus-secret-service-keyring-store = { version = "1", optional = true, features = ["rt-async-io-crypto-rust"] }
 
 # System fonts through CoreText, and Finder's Apple Events.
+[target.'cfg(unix)'.dependencies]
+# The free space on a disk (statvfs), for Organize Files.
+libc = "0.2"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # Plug-in passwords in the Keychain.
 apple-native-keyring-store = { version = "1", optional = true, features = ["keychain"] }

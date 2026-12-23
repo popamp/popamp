@@ -665,6 +665,14 @@ preview = "Προεπισκόπιση"
 restoreDefaults = "Επαναφορά προεπιλογών"
 # Save settings
 saveSettings = "Αποθήκευση ρυθμίσεων"
+# Used
+used = "Χρησιμοποιημένο"
+# New songs
+newSongs = "Νέα τραγούδια"
+# Available
+available = "Διαθέσιμος"
+# Exceeded by
+exceededBy = "Υπέρβαση από"
 # Title
 tag.title = "Τίτλος"
 # Album
@@ -1115,8 +1123,6 @@ forgotMissing = ["Ξεχάστηκαν οι αναπαραγωγές και οι
   artistsAlbumsInPlaylists = "Εμφάνιση καλλιτεχνών και άλμπουμ στις λίστες αναπαραγωγής"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "Εμφάνιση του κομματιού που παίζει και του οπτικοποιητή πάνω από τη βιβλιοθήκη"
-  # Show the library's folders by their full path
-  folderFullPaths = "Φάκελοι βιβλιοθήκης με πλήρη διαδρομή"
   # Delete a folder emptied by moving into the library
   removeEmptyFolders = "Διαγραφή φακέλου που άδειασε με μετακίνηση"
 

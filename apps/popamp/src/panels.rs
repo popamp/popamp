@@ -392,7 +392,6 @@ pub enum Flag {
     ScanPeriodically,
     ListPanes,
     LibraryTopStrip,
-    FolderFullPaths,
     RemoveEmptyFolders,
 }
 
@@ -420,7 +419,6 @@ impl Flag {
             Flag::ScanPeriodically => tr!("prefs.option.scanFoldersPeriodically"),
             Flag::ListPanes => tr!("prefs.option.artistsAlbumsInPlaylists"),
             Flag::LibraryTopStrip => tr!("prefs.option.libraryTopStrip"),
-            Flag::FolderFullPaths => tr!("prefs.option.folderFullPaths"),
             Flag::RemoveEmptyFolders => tr!("prefs.option.removeEmptyFolders"),
         }
     }
@@ -461,7 +459,6 @@ impl Flag {
             Flag::ScanPeriodically => &mut s.ml_rescan,
             Flag::ListPanes => &mut s.ml_list_panes,
             Flag::LibraryTopStrip => &mut s.ml_top_strip,
-            Flag::FolderFullPaths => &mut s.ml_full_paths,
             Flag::RemoveEmptyFolders => &mut s.ml_remove_empty_folders,
         }
     }
@@ -490,9 +487,6 @@ impl Flag {
         }
         if self == Flag::LibraryTopStrip {
             model.reload_current_skin();
-        }
-        if self == Flag::FolderFullPaths {
-            model.library.set_full_paths(on);
         }
         model.pl_dirty += 1;
     }
@@ -717,14 +711,9 @@ impl Section {
             }
             Section::Playlist => &[Flag::DimInactive, Flag::ShowNumbers, Flag::ZeroPad],
             Section::Playback => &[Flag::AutoAdvance, Flag::KeepScanOpen],
-            Section::Library => &[
-                Flag::ScanAtStart,
-                Flag::ScanPeriodically,
-                Flag::ListPanes,
-                Flag::LibraryTopStrip,
-                Flag::FolderFullPaths,
-                Flag::RemoveEmptyFolders,
-            ],
+            Section::Library => {
+                &[Flag::ScanAtStart, Flag::ScanPeriodically, Flag::ListPanes, Flag::LibraryTopStrip, Flag::RemoveEmptyFolders]
+            }
             Section::Desktop => &[Flag::TrayIcon, Flag::MinimizeToTray, Flag::NotifyTracks, Flag::GlobalHotkeys],
             Section::Internet => &[Flag::CheckUpdates],
             Section::FileTypes | Section::Shortcuts => &[],

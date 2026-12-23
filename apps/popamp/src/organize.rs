@@ -6,7 +6,7 @@
 use crate::library::LibEvent;
 use crate::model::{AppEvent, Model, UiReq};
 use crate::panels::{button, Act, PanelKind};
-use crate::widgets::{Event, Form, Rect, Widget, BUTTON, ROW_H};
+use crate::widgets::{Event, Form, Rect, Widget, BUTTON, ROW_H, SPACE_H};
 use popamp_core::meta::TrackMeta;
 use popamp_core::organize::{self, Format, NewSong, Options, Outcome, Problem, Song, UniqueNames, DEFAULT_FORMAT};
 use std::path::Path;
@@ -118,7 +118,10 @@ pub struct OrganizeDialog {
     insert: usize,
     checks: [usize; 7],
     preview: usize,
+    free_space: usize,
     ok: usize,
+    /// What the tracks take on the disk, Strawberry's `total_size_`.
+    total_size: u64,
     /// The names the tracks get, as the preview shows them.
     new_songs: Vec<NewSong>,
 }
@@ -132,13 +135,14 @@ impl OrganizeDialog {
             form.add(Rect::new(10, y + 3, KEY_W - 10, ROW_H), Widget::Label { text: text.into(), dim: false });
         };
         key(&mut form, 10, tr!("organize.destination"));
-        let options = folders.iter().map(|f| model.library.folder_name(f)).collect();
+        let options = folders.iter().map(|f| native(f)).collect();
         let destination = form.add(Rect::new(KEY_W, 10, W - KEY_W - 10, 24), Widget::Choice { options, selected: 0 });
         key(&mut form, 40, tr!("organize.afterCopying"));
         let options = vec![tr!("organize.keepOriginals").to_string(), tr!("organize.deleteOriginals").to_string()];
         let after_copying =
             form.add(Rect::new(KEY_W, 40, W - KEY_W - 10, 24), Widget::Choice { options, selected: usize::from(!request.copy) });
-        let top = 76;
+        let free_space = form.add(Rect::new(10, 72, W - 20, SPACE_H), Widget::Space { free: 0, total: 0, adding: 0 });
+        let top = 76 + SPACE_H + 4;
         let rows = 3 + Opt::ALL.len() as i32;
         form.add(Rect::new(6, top, W - 12, 26 + rows * 24 + 8), Widget::Group { label: tr!("organize.namingOptions").into() });
         let mut y = top + 22;
@@ -172,6 +176,7 @@ impl OrganizeDialog {
         let ok = button(&mut form, W - 2 * BUTTON.0 - 16, by, tr!("common.ok"), Act::Ok, true);
         button(&mut form, W - BUTTON.0 - 10, by, tr!("common.cancel"), Act::Close, false);
         form.h = by + BUTTON.1 + 10;
+        let total_size = request.songs.iter().filter_map(|(p, _)| std::fs::metadata(p).ok()).map(|m| m.len()).sum();
         let mut d = OrganizeDialog {
             form,
             songs: request.songs,
@@ -182,7 +187,9 @@ impl OrganizeDialog {
             insert,
             checks,
             preview,
+            free_space,
             ok,
+            total_size,
             new_songs: Vec::new(),
         };
         d.load_settings(model);
@@ -249,6 +256,11 @@ impl OrganizeDialog {
         let format = self.format();
         let root = self.root().cloned();
         let mut ok = format.is_valid() && !self.songs.is_empty() && root.is_some();
+        let (free, total) = root.as_deref().and_then(|r| disk_space(Path::new(r))).unwrap_or((0, 0));
+        self.form.set_space(self.free_space, free, total, self.total_size);
+        if total != 0 && self.total_size > free {
+            ok = false;
+        }
         self.new_songs = match (&root, ok) {
             (Some(root), true) => new_songs(&self.songs, &format, root),
             _ => Vec::new(),
@@ -322,6 +334,37 @@ impl OrganizeDialog {
         model.start_organize(root, self.new_songs.clone(), options);
         true
     }
+}
+
+/// The free and whole space of the disk `path` is on, Strawberry's
+/// `FileSystemFreeSpace` and `FileSystemCapacity`.
+#[cfg(unix)]
+fn disk_space(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut fs = std::mem::MaybeUninit::<libc::statvfs>::zeroed();
+    // SAFETY: `c` is a NUL-terminated path and `fs` is room for the answer.
+    if unsafe { libc::statvfs(c.as_ptr(), fs.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    // SAFETY: statvfs filled it in.
+    let fs = unsafe { fs.assume_init() };
+    // f_blocks and f_bavail count f_frsize; f_bsize is larger on macOS.
+    // The fields are u64 on Linux but u32 on macOS, hence the casts.
+    #[allow(clippy::unnecessary_cast)]
+    let (unit, free, blocks) = (fs.f_frsize as u64, fs.f_bavail as u64, fs.f_blocks as u64);
+    Some((free * unit, blocks * unit))
+}
+
+#[cfg(windows)]
+fn disk_space(path: &Path) -> Option<(u64, u64)> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let (mut free, mut total) = (0u64, 0u64);
+    // SAFETY: `wide` is a NUL-terminated path and the answers are u64s.
+    let done = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, &mut total, std::ptr::null_mut()) };
+    (done != 0).then_some((free, total))
 }
 
 /// The names `songs` get under `root`, Strawberry's
@@ -462,6 +505,24 @@ mod tests {
 
     /// A model with a tagged FLAC in `in/` picked in the playlist and a
     /// collection folder `lib/`.
+    #[test]
+    fn the_free_space_bar_shows_the_disk_and_ok_goes_off_when_the_songs_do_not_fit() {
+        let (mut m, d) = setup("space");
+        std::fs::create_dir_all(d.join("lib")).unwrap();
+        m.exec(popamp_core::Command::CopyToLibrary);
+        let mut p = Panel::open(PanelKind::Organize, &m);
+        let size = std::fs::metadata(d.join("in/song.flac")).unwrap().len();
+        let Widget::Space { free, total, adding } = *p.form().widget(dialog(&p).free_space) else { panic!() };
+        assert!(total > 0 && free <= total, "the disk the library folder is on");
+        assert_eq!(adding, size, "the new songs are the picked files");
+        assert!(!p.form().disabled(dialog(&p).ok));
+        let Panel::Organize(o) = &mut p else { panic!() };
+        o.total_size = free + 1;
+        o.update_previews();
+        assert!(p.form().disabled(dialog(&p).ok), "more than the disk has room for");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     fn setup(name: &str) -> (Model, std::path::PathBuf) {
         let d = scratch(name);
         let file = d.join("in/song.flac");

@@ -665,6 +665,14 @@ preview = "미리 보기"
 restoreDefaults = "기본값 복원"
 # Save settings
 saveSettings = "설정 저장"
+# Used
+used = "사용됨"
+# New songs
+newSongs = "새로운 음악"
+# Available
+available = "사용 가능"
+# Exceeded by
+exceededBy = "초과"
 # Title
 tag.title = "제목"
 # Album
@@ -1115,8 +1123,6 @@ forgotMissing = ["없어진 파일 {n}개의 재생 기록과 평점을 지웠�
   artistsAlbumsInPlaylists = "재생목록에서 아티스트와 앨범 표시"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "라이브러리 위에 재생 중인 곡과 시각화 표시"
-  # Show the library's folders by their full path
-  folderFullPaths = "라이브러리 폴더를 전체 경로로 표시"
   # Delete a folder emptied by moving into the library
   removeEmptyFolders = "라이브러리로 옮겨 빈 폴더 삭제"
 
