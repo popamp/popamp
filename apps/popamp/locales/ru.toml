@@ -335,6 +335,8 @@ aboutName = "О программе {name}"
   copyToLibrary = "Копировать в медиатеку…"
   # Organize files…
   organizeFiles = "Организовать файлы…"
+  # Remove duplicates from playlist
+  removeDuplicates = "Убрать повторы из плейлиста"
   # Bookmark item(s)
   bookmarkItems = "Добавить в закладки"
   # Scan ReplayGain

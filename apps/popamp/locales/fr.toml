@@ -335,6 +335,8 @@ aboutName = "À propos de {name}"
   copyToLibrary = "Copier vers la bibliothèque…"
   # Organize files…
   organizeFiles = "Organisation des fichiers…"
+  # Remove duplicates from playlist
+  removeDuplicates = "Supprimer les doublons de la liste de lecture"
   # Bookmark item(s)
   bookmarkItems = "Ajouter aux signets"
   # Scan ReplayGain

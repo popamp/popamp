@@ -335,6 +335,8 @@ aboutName = "O aplikaci {name}"
   copyToLibrary = "Zkopírovat do sbírky…"
   # Organize files…
   organizeFiles = "Uspořádat soubory…"
+  # Remove duplicates from playlist
+  removeDuplicates = "Odstranit duplikáty ze seznamu skladeb"
   # Bookmark item(s)
   bookmarkItems = "Přidat do záložek"
   # Scan ReplayGain

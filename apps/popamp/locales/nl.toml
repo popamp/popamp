@@ -334,7 +334,9 @@ aboutName = "Over {name}"
   # Copy to library…
   copyToLibrary = "Naar bibliotheek kopiëren…"
   # Organize files…
-  organizeFiles = "Organize files…"
+  organizeFiles = "Bestanden organiseren…"
+  # Remove duplicates from playlist
+  removeDuplicates = "Duplicaten uit de afspeellijst verwijderen"
   # Bookmark item(s)
   bookmarkItems = "Als bladwijzer"
   # Scan ReplayGain

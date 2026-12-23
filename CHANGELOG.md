@@ -47,6 +47,12 @@ All notable changes to this project are documented here. The format follows
   no OK. Moved tracks keep their place in
   the playlists and their plays and ratings, and what failed is listed
   after.
+- **Remove duplicates from playlist**, from Strawberry, in the
+  playlist's menu and in the menu of the library's own playlists (not
+  smart playlists or plug-ins' lists), beside Remove missing files,
+  which those menus now offer too: tracks with the same title, artist
+  and album are one song, and the one with the highest bitrate stays;
+  untagged files repeat only themselves.
 - **The library's folders in Preferences**, as Strawberry's Collection
   page: the list with Add new folder… and Remove folder, and a tick to
   delete a folder outside the library that moving its files left empty
@@ -75,6 +81,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Remove missing files keeps the tracks of a CUE sheet** that is
+  there; it took them for files gone missing.
 - **Ratings and plays of internet streams are kept.** Tidying the
   statistics after a scan took a stream for a file gone missing and
   forgot its stars and plays after thirty days.

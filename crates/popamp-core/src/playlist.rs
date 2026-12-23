@@ -72,6 +72,60 @@ pub fn is_url(s: &str) -> bool {
 /// Whether `location` is a file on this computer, not a stream or a
 /// plug-in's track: nothing like `https:` or `radio:` in front of it. A
 /// drive letter (`C:`) is no such name.
+/// Whether `location` is a file that is not there; a CUE sheet's track
+/// is there when its sheet is.
+pub fn missing(location: &str) -> bool {
+    let path = crate::cue::split_location(location).map_or(location, |(sheet, _)| sheet);
+    is_file(location) && !std::path::Path::new(path).exists()
+}
+
+/// The places of the tracks that repeat others, Strawberry's
+/// `RemoveDuplicateSongs` and `Song::IsSimilar`: tracks with the same
+/// title, artist and album, case aside, are one song, and the one with
+/// the highest bitrate stays, else the first. A track without such tags,
+/// one with no title or only its file's name for a title, is the same
+/// only as the same file (a CUE sheet's track as the same track).
+pub fn duplicates<'a>(tracks: impl Iterator<Item = (&'a str, Option<&'a TrackMeta>)>) -> std::collections::HashSet<usize> {
+    #[derive(PartialEq, Eq, Hash)]
+    enum Song {
+        Tags(String, String, String),
+        File(String),
+    }
+    // Upper case folds as Qt's case-insensitive compare does: σ and ς alike.
+    let fold = |v: &Option<String>| v.as_deref().unwrap_or("").to_uppercase();
+    let mut kept: std::collections::HashMap<Song, (usize, u32)> = std::collections::HashMap::new();
+    let mut gone = std::collections::HashSet::new();
+    for (row, (location, meta)) in tracks.enumerate() {
+        let bitrate = meta.and_then(|m| m.bitrate_kbps).unwrap_or(0);
+        let song = match meta {
+            Some(m) if has_similar_metadata(location, m) => Song::Tags(fold(&m.title), fold(&m.artist), fold(&m.album)),
+            _ => Song::File(location.to_string()),
+        };
+        match kept.get_mut(&song) {
+            Some(first) if bitrate > first.1 => {
+                gone.insert(first.0);
+                *first = (row, bitrate);
+            }
+            Some(_) => {
+                gone.insert(row);
+            }
+            None => {
+                kept.insert(song, (row, bitrate));
+            }
+        }
+    }
+    gone
+}
+
+/// Strawberry's `HasSimilarMetadata`, without fingerprints: a title, and
+/// not just the file's name unless there is an artist or album too.
+fn has_similar_metadata(location: &str, m: &TrackMeta) -> bool {
+    let title = m.title.as_deref().unwrap_or("");
+    let base = std::path::Path::new(location).file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    let set = |v: &Option<String>| v.as_deref().is_some_and(|v| !v.is_empty());
+    !title.is_empty() && (title != base || set(&m.artist) || set(&m.album))
+}
+
 pub fn is_file(location: &str) -> bool {
     let named = |name: &str| {
         name.len() > 1
@@ -221,8 +275,16 @@ impl Playlist {
     pub fn remove_locations(&mut self, locations: &[String]) {
         self.retain_by(|e| !locations.contains(&e.location));
     }
+    /// Strawberry's `RemoveUnavailableSongs`: takes off the files that
+    /// are not there; streams and catalogs' tracks stay.
     pub fn remove_missing(&mut self) {
-        self.retain_by(|e| !e.is_file() || std::path::Path::new(&e.location).exists());
+        self.retain_by(|e| !missing(&e.location));
+    }
+    /// Strawberry's `RemoveDuplicateSongs`: see [`duplicates`].
+    pub fn remove_duplicates(&mut self) {
+        let rows = duplicates(self.entries.iter().map(|e| (e.location.as_str(), e.meta.as_deref())));
+        let gone: std::collections::HashSet<u64> = rows.into_iter().map(|i| self.entries[i].id).collect();
+        self.retain_by(|e| !gone.contains(&e.id));
     }
     pub fn remove_at(&mut self, idx: usize) {
         if idx < self.entries.len() {
@@ -417,6 +479,51 @@ impl Playlist {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cue_sheets_track_is_there_when_its_sheet_is() {
+        let d = std::env::temp_dir().join(format!("popamp-missing-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let sheet = d.join("album.cue");
+        std::fs::write(&sheet, "").unwrap();
+        let sheet = sheet.to_string_lossy().into_owned();
+        assert!(!missing(&crate::cue::track_location(&sheet, 3)));
+        assert!(missing(&crate::cue::track_location(&d.join("gone.cue").to_string_lossy(), 3)));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn duplicates_are_the_same_title_artist_and_album_and_the_best_bitrate_stays() {
+        let meta = |title: &str, artist: &str, album: &str, kbps: u32| TrackMeta {
+            title: Some(title.into()),
+            artist: Some(artist.into()),
+            album: Some(album.into()),
+            bitrate_kbps: Some(kbps),
+            ..TrackMeta::default()
+        };
+        let mut pl = Playlist::new();
+        pl.extend(["/a/1.mp3", "/b/1.flac", "/c/1.mp3", "/d/2.mp3", "/e/x.mp3", "/f/x.mp3", "/g/song.mp3", "/h/song.mp3"].map(Entry::new));
+        let metas = [
+            Some(meta("Love", "Queen", "Opera", 128)),
+            Some(meta("LOVE", "queen", "opera", 900)),
+            Some(meta("Love", "Queen", "Opera", 320)),
+            Some(meta("Love", "Queen", "Live", 128)),
+            None,
+            None,
+            Some(TrackMeta { title: Some("song".into()), ..TrackMeta::default() }),
+            Some(TrackMeta { title: Some("song".into()), ..TrackMeta::default() }),
+        ];
+        for (i, m) in metas.into_iter().enumerate() {
+            pl.entries[i].meta = m.map(Arc::new);
+        }
+        pl.remove_duplicates();
+        let left: Vec<&str> = pl.entries().iter().map(|e| e.location.as_str()).collect();
+        assert_eq!(left, ["/b/1.flac", "/d/2.mp3", "/e/x.mp3", "/f/x.mp3", "/g/song.mp3", "/h/song.mp3"], "untagged files differ");
+        let mut twice = Playlist::new();
+        twice.extend(["/e/x.mp3", "/e/x.mp3"].map(Entry::new));
+        twice.remove_duplicates();
+        assert_eq!(twice.len(), 1, "the same file twice");
+    }
 
     #[test]
     fn removing_missing_files_keeps_streams_and_catalogs_tracks() {

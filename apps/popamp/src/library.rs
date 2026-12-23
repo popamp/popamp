@@ -2845,6 +2845,8 @@ impl Model {
             let name = &self.library.plain[n].name;
             items.push(MenuItem::cmd(&tr!("library.menu.renameName", name), "", Command::LibraryPlaylistRename));
             items.push(MenuItem::cmd(&tr!("library.menu.deleteName", name), "", Command::LibraryPlaylistDelete));
+            items.push(MenuItem::cmd(tr!("menu.playlist.removeDuplicates"), "", Command::LibraryPlaylistRemoveDuplicates));
+            items.push(MenuItem::cmd(tr!("menu.buttons.removeMissingFiles"), "", Command::LibraryPlaylistRemoveMissing));
         }
         items.extend([MenuItem::sep(), MenuItem::cmd(tr!("library.menu.newSmartPlaylist"), "", Command::LibrarySmartNew)]);
         if !self.library.query.trim().is_empty() {
@@ -3058,12 +3060,18 @@ impl Model {
     /// The selected tracks leave the plain playlist on screen; the
     /// library keeps them.
     pub fn library_playlist_remove_tracks(&mut self) {
-        let Some(n) = self.library.plain_index() else { return };
         let gone = self.library.selected_paths();
-        let list = &mut self.library.plain[n];
-        list.remove(&gone);
-        let list = list.clone();
+        self.edit_plain(|list, _| list.remove(&gone));
+    }
+
+    /// Changes the plain playlist on screen with `edit`, which may read
+    /// the library, and keeps it.
+    pub fn edit_plain(&mut self, edit: impl FnOnce(&mut PlainList, &Library)) {
+        let Some(n) = self.library.plain_index() else { return };
+        let mut list = self.library.plain[n].clone();
+        edit(&mut list, &self.library.lib);
         self.write_plain(&list);
+        self.library.plain[n] = list;
         self.library.changed();
     }
 
@@ -4199,6 +4207,14 @@ mod tests {
             [("Trip", 1)]
         );
         assert!(view_rows(&m.library).contains(&"Trip (1)".to_string()));
+        // As the main playlist, it loses its repeats and missing files.
+        m.library.menu_for = Menu::Lists;
+        let menu = labels(&m);
+        assert!(menu.contains(&"Remove duplicates from playlist".to_string()) && menu.contains(&"Remove missing files".to_string()));
+        m.exec(Command::LibraryPlaylistRemoveDuplicates);
+        assert_eq!(popamp_core::plain::load(&m.paths.playlists_dir())[0].tracks.len(), 1, "one track repeats none");
+        m.exec(Command::LibraryPlaylistRemoveMissing);
+        assert!(popamp_core::plain::load(&m.paths.playlists_dir())[0].tracks.is_empty(), "the test's tracks are not on the disk");
         m.exec(Command::LibraryPlaylistDelete);
         assert!(matches!(m.ui.last(), Some(UiReq::Dialog(DialogKind::DeletePlaylist { index: 0 }, _))), "asks first");
         answer(&mut m, DialogKind::DeletePlaylist { index: 0 }, "yes");

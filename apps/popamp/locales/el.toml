@@ -335,6 +335,8 @@ aboutName = "Σχετικά με το {name}"
   copyToLibrary = "Αντιγραφή στην βιβλιοθήκη…"
   # Organize files…
   organizeFiles = "Οργάνωση αρχείων…"
+  # Remove duplicates from playlist
+  removeDuplicates = "Αφαίρεση διπλότυπων από τη λίστα αναπαραγωγής"
   # Bookmark item(s)
   bookmarkItems = "Προσθήκη στους σελιδοδείκτες"
   # Scan ReplayGain

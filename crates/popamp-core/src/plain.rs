@@ -71,6 +71,25 @@ impl PlainList {
         self.tracks.retain(|t| !paths.contains(t));
     }
 
+    /// Takes off the tracks that repeat others, by their tags in `lib`,
+    /// as [`crate::playlist::duplicates`] does in the playlist.
+    pub fn remove_duplicates(&mut self, lib: &Library) {
+        let tags: std::collections::HashMap<&str, &crate::meta::TrackMeta> =
+            lib.tracks.iter().map(|t| (t.path.as_str(), &t.meta)).collect();
+        let gone = crate::playlist::duplicates(self.tracks.iter().map(|p| (p.as_str(), tags.get(p.as_str()).copied())));
+        let mut row = 0;
+        self.tracks.retain(|_| {
+            row += 1;
+            !gone.contains(&(row - 1))
+        });
+    }
+
+    /// Takes off the files that are not there, as the playlist's Remove
+    /// missing files does.
+    pub fn remove_missing(&mut self) {
+        self.tracks.retain(|p| !crate::playlist::missing(p));
+    }
+
     /// The list's tracks that are in `lib`, as places in `lib.tracks`, in
     /// the list's order; with `query`, only those that have its words.
     pub fn tracks(&self, lib: &Library, query: &str) -> Vec<usize> {
@@ -127,5 +146,21 @@ mod tests {
         assert_eq!(list.tracks(&lib, "one"), [0]);
         list.remove(&["/m/2.mp3".into()]);
         assert_eq!(list.tracks(&lib, ""), [0]);
+    }
+
+    #[test]
+    fn a_list_loses_its_repeated_songs_by_the_librarys_tags_and_its_missing_files() {
+        let track = |path: &str, kbps: u32| Track {
+            path: path.into(),
+            meta: TrackMeta { title: Some("Love".into()), artist: Some("Queen".into()), bitrate_kbps: Some(kbps), ..TrackMeta::default() },
+            ..Track::default()
+        };
+        let lib = Library { tracks: vec![track("/m/a.mp3", 128), track("/m/b.flac", 900)], ..Library::default() };
+        let mut list = PlainList::default();
+        list.add(["/m/a.mp3".to_string(), "/elsewhere/c.mp3".into(), "/m/b.flac".into()]);
+        list.remove_duplicates(&lib);
+        assert_eq!(list.tracks, ["/elsewhere/c.mp3", "/m/b.flac"], "the higher bitrate stays");
+        list.remove_missing();
+        assert!(list.tracks.is_empty(), "none of them is on the disk");
     }
 }

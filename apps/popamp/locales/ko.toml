@@ -335,6 +335,8 @@ aboutName = "{name} 정보"
   copyToLibrary = "라이브러리에 복사하기…"
   # Organize files…
   organizeFiles = "Organize files…"
+  # Remove duplicates from playlist
+  removeDuplicates = "재생 목록에서 중복 항목 삭제"
   # Bookmark item(s)
   bookmarkItems = "북마크에 추가"
   # Scan ReplayGain

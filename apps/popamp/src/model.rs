@@ -1921,6 +1921,12 @@ impl Model {
                 self.playlist.remove_missing();
                 self.pl_dirty += 1;
             }
+            C::RemoveDuplicates => {
+                self.playlist.remove_duplicates();
+                self.pl_dirty += 1;
+            }
+            C::LibraryPlaylistRemoveDuplicates => self.edit_plain(|list, lib| list.remove_duplicates(lib)),
+            C::LibraryPlaylistRemoveMissing => self.edit_plain(|list, _| list.remove_missing()),
             C::PhysicallyRemove => {
                 let paths: Vec<String> =
                     self.playlist.selected_indices().iter().filter_map(|&i| self.playlist.entry(i)).map(|e| e.location.clone()).collect();
@@ -2477,6 +2483,9 @@ impl Model {
             MenuItem::sub(tr!("menu.playlist.rateItems"), crate::library::rate_menu(&PL_RATE)),
             MenuItem::sep(),
             MenuItem::sub(tr!("menu.playlist.sort"), self.sort_menu()),
+            // As Clementine's and Strawberry's, after the playlist's order.
+            MenuItem::cmd(tr!("menu.playlist.removeDuplicates"), "", C::RemoveDuplicates),
+            MenuItem::cmd(tr!("menu.buttons.removeMissingFiles"), "Alt+Del", C::RemoveMissing),
         ];
         // Before "Delete from disk...", as in Strawberry.
         let at = items.iter().position(|i| i.label == tr!("menu.buttons.deleteSelectedFiles")).unwrap_or(items.len());
@@ -3231,6 +3240,18 @@ mod tests {
         m.playlist.select_only(3);
         m.exec(Command::PlQueueToggle);
         assert_eq!((m.queue.len(), m.queue_mark(3)), (2, String::new()), "Queue again takes it off");
+    }
+
+    #[test]
+    fn the_playlist_menu_removes_duplicates_and_missing_files() {
+        let mut m = with_songs(3);
+        let cmds: Vec<_> = m.playlist_row_menu().into_iter().filter_map(|i| i.action).collect();
+        assert!(cmds.iter().any(|a| matches!(a, MenuAction::Cmd(Command::RemoveDuplicates))));
+        assert!(cmds.iter().any(|a| matches!(a, MenuAction::Cmd(Command::RemoveMissing))));
+        let first = m.playlist.entry(0).unwrap().location.clone();
+        m.playlist.extend([popamp_core::playlist::Entry::new(first)]);
+        m.exec(Command::RemoveDuplicates);
+        assert_eq!(m.playlist.len(), 3, "the same file twice is one song");
     }
 
     /// A file manager starts one popamp per file; the instance gets their
