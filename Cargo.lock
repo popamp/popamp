@@ -3278,7 +3278,7 @@ dependencies = [
 
 [[package]]
 name = "popamp"
-version = "1.5.1"
+version = "1.6.0"
 dependencies = [
  "apple-native-keyring-store",
  "crossbeam-channel",
@@ -3329,7 +3329,7 @@ dependencies = [
 
 [[package]]
 name = "popamp-audio"
-version = "1.5.1"
+version = "1.6.0"
 dependencies = [
  "crossbeam-channel",
  "ebur128",
@@ -3356,7 +3356,7 @@ dependencies = [
 
 [[package]]
 name = "popamp-core"
-version = "1.5.1"
+version = "1.6.0"
 dependencies = [
  "chardetng",
  "deunicode",
@@ -3382,7 +3382,7 @@ dependencies = [
 
 [[package]]
 name = "popamp-plugins"
-version = "1.5.1"
+version = "1.6.0"
 dependencies = [
  "base64 0.22.1",
  "extism",
@@ -3402,7 +3402,7 @@ dependencies = [
 
 [[package]]
 name = "popamp-skin"
-version = "1.5.1"
+version = "1.6.0"
 dependencies = [
  "fontdue",
  "image",
