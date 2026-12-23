@@ -8,8 +8,8 @@
     {
         "type": "git",
         "url": "https://github.com/popamp/popamp-plugin-api",
-        "commit": "e1ebd3fa7e5ad5bae767006ba795784388fd2484",
-        "dest": "flatpak-cargo/git/popamp-plugin-api-e1ebd3f"
+        "commit": "1f15a65b7f2b0b2e23e63ad412310319f336225f",
+        "dest": "flatpak-cargo/git/popamp-plugin-api-1f15a65"
     },
     {
         "type": "git",
@@ -4412,7 +4412,7 @@
     {
         "type": "shell",
         "commands": [
-            "cp -r --reflink=auto \"flatpak-cargo/git/popamp-plugin-api-e1ebd3f/.\" \"cargo/vendor/popamp-plugin-api\""
+            "cp -r --reflink=auto \"flatpak-cargo/git/popamp-plugin-api-1f15a65/.\" \"cargo/vendor/popamp-plugin-api\""
         ]
     },
     {
@@ -8175,7 +8175,7 @@
     },
     {
         "type": "inline",
-        "contents": "[source.vendored-sources]\ndirectory = \"cargo/vendor\"\n\n[source.crates-io]\nreplace-with = \"vendored-sources\"\n\n[source.\"https://github.com/popamp/winit\"]\ngit = \"https://github.com/popamp/winit\"\nreplace-with = \"vendored-sources\"\nbranch = \"popamp-0.30\"\n\n[source.\"https://github.com/popamp/popamp-plugin-api\"]\ngit = \"https://github.com/popamp/popamp-plugin-api\"\nreplace-with = \"vendored-sources\"\nbranch = \"api-2\"\n\n[source.\"https://github.com/popamp/popamp-skin-default\"]\ngit = \"https://github.com/popamp/popamp-skin-default\"\nreplace-with = \"vendored-sources\"\nbranch = \"main\"\n\n[source.\"https://github.com/popamp/popamp-visual\"]\ngit = \"https://github.com/popamp/popamp-visual\"\nreplace-with = \"vendored-sources\"\nbranch = \"main\"\n",
+        "contents": "[source.vendored-sources]\ndirectory = \"cargo/vendor\"\n\n[source.crates-io]\nreplace-with = \"vendored-sources\"\n\n[source.\"https://github.com/popamp/winit\"]\ngit = \"https://github.com/popamp/winit\"\nreplace-with = \"vendored-sources\"\nbranch = \"popamp-0.30\"\n\n[source.\"https://github.com/popamp/popamp-plugin-api\"]\ngit = \"https://github.com/popamp/popamp-plugin-api\"\nreplace-with = \"vendored-sources\"\nbranch = \"main\"\n\n[source.\"https://github.com/popamp/popamp-skin-default\"]\ngit = \"https://github.com/popamp/popamp-skin-default\"\nreplace-with = \"vendored-sources\"\nbranch = \"main\"\n\n[source.\"https://github.com/popamp/popamp-visual\"]\ngit = \"https://github.com/popamp/popamp-visual\"\nreplace-with = \"vendored-sources\"\nbranch = \"main\"\n",
         "dest": "cargo",
         "dest-filename": "config"
     }
