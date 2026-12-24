@@ -1454,7 +1454,7 @@ mod tests {
             offline(),
             vec![
                 EngineCmd::Config { device: "null".into(), buffer_ms: 150, fade_ms: 0, crossfade_ms: 300, cx: Context::default() },
-                EngineCmd::Effects(vec![Box::new(Meter(meter.clone()))]),
+                EngineCmd::Effects(vec![Box::new(Meter::new(meter.clone()))]),
                 EngineCmd::Open { id: 1, location: a.to_string_lossy().into(), start_ms: 0 },
                 EngineCmd::SetNext(Some((2, "cat:2".into()))),
             ],
@@ -1526,7 +1526,7 @@ mod tests {
             Sources::default(),
             vec![
                 EngineCmd::Config { device: "null".into(), buffer_ms: 150, fade_ms: 0, crossfade_ms: 0, cx: Context::default() },
-                EngineCmd::Effects(vec![Box::new(Meter(meter.clone()))]),
+                EngineCmd::Effects(vec![Box::new(Meter::new(meter.clone()))]),
                 EngineCmd::Open { id: 1, location: url, start_ms: 0 },
             ],
         );
@@ -1566,7 +1566,7 @@ mod tests {
             Sources::default(),
             vec![
                 EngineCmd::Config { device: "null".into(), buffer_ms: 150, fade_ms: 0, crossfade_ms: 0, cx: Context::default() },
-                EngineCmd::Effects(vec![Box::new(Meter(meter.clone()))]),
+                EngineCmd::Effects(vec![Box::new(Meter::new(meter.clone()))]),
                 EngineCmd::Open { id: 1, location: format!("{address}/recording.m3u8"), start_ms: 0 },
             ],
         );
@@ -1617,14 +1617,30 @@ mod tests {
     /// Counts the frames it is given and keeps the loudest sample. It
     /// takes a quarter of their time, as a device would take all of it:
     /// `null` alone plays a track out at once, before the next one opens.
-    struct Meter(Arc<parking_lot::Mutex<(u64, f32)>>);
+    /// The quarter is kept from the first block on, so a sleep that
+    /// overshoots (by milliseconds on macOS) is made up by the next ones
+    /// instead of adding up.
+    struct Meter {
+        seen: Arc<parking_lot::Mutex<(u64, f32)>>,
+        /// When the first block came, and the frames given since.
+        paced: Option<(std::time::Instant, u64)>,
+    }
+
+    impl Meter {
+        fn new(seen: Arc<parking_lot::Mutex<(u64, f32)>>) -> Meter {
+            Meter { seen, paced: None }
+        }
+    }
 
     impl crate::dsp::Effect for Meter {
         fn reset(&mut self, _: u32) {}
         fn process(&mut self, block: &mut [f32]) {
             let frames = block.len() as u64 / 2;
-            std::thread::sleep(Duration::from_micros(frames * 1_000_000 / 44_100 / 4));
-            let mut m = self.0.lock();
+            let (start, given) = self.paced.get_or_insert_with(|| (std::time::Instant::now(), 0));
+            *given += frames;
+            let due = *start + Duration::from_micros(*given * 1_000_000 / 44_100 / 4);
+            std::thread::sleep(due.saturating_duration_since(std::time::Instant::now()));
+            let mut m = self.seen.lock();
             m.0 += frames;
             m.1 = block.iter().fold(m.1, |peak, s| peak.max(s.abs()));
         }
@@ -1640,7 +1656,7 @@ mod tests {
             Sources::default(),
             vec![
                 EngineCmd::Config { device: "null".into(), buffer_ms: 150, fade_ms: 1000, crossfade_ms, cx: Context::default() },
-                EngineCmd::Effects(vec![Box::new(Meter(meter.clone()))]),
+                EngineCmd::Effects(vec![Box::new(Meter::new(meter.clone()))]),
                 EngineCmd::Open { id: 1, location: a.to_string_lossy().into(), start_ms: 0 },
                 EngineCmd::SetNext(Some((2, b.to_string_lossy().into()))),
             ],
@@ -1703,7 +1719,7 @@ mod tests {
         let cx = Context { scanned: Arc::new(scanned), ..Context::default() };
         engine.send(EngineCmd::Config { device: "null".into(), buffer_ms: 150, fade_ms: 1000, crossfade_ms: 0, cx });
         engine.send(EngineCmd::ReplayGain(ReplayGainSettings { enabled: true, ..Default::default() }));
-        engine.send(EngineCmd::Effects(vec![Box::new(Meter(meter.clone()))]));
+        engine.send(EngineCmd::Effects(vec![Box::new(Meter::new(meter.clone()))]));
         engine.send(EngineCmd::Open { id: 1, location, start_ms: 0 });
         let started = events.recv_timeout(Duration::from_secs(3));
         events_until_finished(&events);
