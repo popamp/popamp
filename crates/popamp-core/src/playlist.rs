@@ -163,6 +163,10 @@ pub struct Playlist {
     entries: Vec<Entry>,
     /// Index of the "current" (playing or to-be-played) entry.
     current: Option<usize>,
+    /// The current entry was taken off the list: the place it left, where
+    /// the entry after it now is, for next and previous to go on from
+    /// there rather than the top. Only while `current` is `None`.
+    resume: Option<usize>,
     /// Keyboard cursor / focus row.
     pub cursor: usize,
     shuffle: ShuffleState,
@@ -220,6 +224,7 @@ impl Playlist {
 
     pub fn set_current(&mut self, idx: Option<usize>) {
         self.current = idx.filter(|&i| i < self.entries.len());
+        self.resume = None;
         if let Some(i) = self.current {
             let id = self.entries[i].id;
             if self.shuffle.history.last() != Some(&id) {
@@ -262,6 +267,7 @@ impl Playlist {
     pub fn clear(&mut self) {
         self.entries.clear();
         self.current = None;
+        self.resume = None;
         self.cursor = 0;
         self.shuffle = ShuffleState::default();
         self.touch();
@@ -269,8 +275,12 @@ impl Playlist {
 
     fn retain_by(&mut self, keep: impl Fn(&Entry) -> bool) {
         let current_id = self.current_entry().map(|e| e.id);
+        // Where the current entry, or the place it left, is once the
+        // entries before it that go are gone.
+        let place = self.current.or(self.resume).map(|at| self.entries[..at.min(self.entries.len())].iter().filter(|e| keep(e)).count());
         self.entries.retain(|e| keep(e));
         self.current = current_id.and_then(|id| self.index_of_id(id));
+        self.resume = if self.current.is_none() { place } else { None };
         self.touch();
     }
 
@@ -420,7 +430,11 @@ impl Playlist {
         }
         if !shuffle {
             return match self.current {
-                None => Some(0),
+                None => match self.resume {
+                    Some(r) if r < n => Some(r),
+                    Some(_) if !repeat => None,
+                    _ => Some(0),
+                },
                 Some(c) if c + 1 < n => Some(c + 1),
                 Some(_) if repeat => Some(0),
                 Some(_) => None,
@@ -464,7 +478,7 @@ impl Playlist {
                 }
             }
         }
-        match self.current {
+        match self.current.or(self.resume) {
             None => Some(0),
             Some(0) if repeat => Some(n - 1),
             Some(0) => Some(0),
@@ -495,6 +509,32 @@ impl Playlist {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn taking_off_the_playing_track_goes_on_from_its_place_not_the_top() {
+        let mut pl = Playlist::new();
+        pl.extend(["/m/0.mp3", "/m/1.mp3", "/m/2.mp3", "/m/3.mp3", "/m/4.mp3"].map(Entry::new));
+        pl.set_current(Some(2));
+        pl.remove_locations(&["/m/2.mp3".to_string()]);
+        assert_eq!(pl.current(), None, "what plays is no longer in the list");
+        let next = pl.next_index(false, false).map(|i| pl.entry(i).unwrap().location.clone());
+        assert_eq!(next.as_deref(), Some("/m/3.mp3"), "the one after it");
+        let prev = pl.prev_index(false, false).map(|i| pl.entry(i).unwrap().location.clone());
+        assert_eq!(prev.as_deref(), Some("/m/1.mp3"), "the one before it");
+        pl.set_current(Some(0));
+        pl.set_current(None);
+        assert_eq!(pl.next_index(false, false), Some(0), "nothing taken off: from the top, as before");
+    }
+
+    #[test]
+    fn taking_off_the_playing_last_track_ends_or_repeats() {
+        let mut pl = Playlist::new();
+        pl.extend(["/m/0.mp3", "/m/1.mp3"].map(Entry::new));
+        pl.set_current(Some(1));
+        pl.remove_locations(&["/m/1.mp3".to_string()]);
+        assert_eq!(pl.next_index(false, false), None);
+        assert_eq!(pl.next_index(false, true), Some(0));
+    }
 
     #[test]
     fn a_cue_sheets_track_is_there_when_its_sheet_is() {
