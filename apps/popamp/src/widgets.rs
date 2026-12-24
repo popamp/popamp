@@ -213,6 +213,8 @@ pub struct Form<A> {
     masked: Vec<bool>,
     /// The scroll bar's thumb is being dragged: the mouse's distance from its top.
     grip: Option<i32>,
+    /// The field just clicked, whose cursor `place_caret` puts under the mouse.
+    clicked_input: Option<usize>,
 }
 
 impl<A: Copy + PartialEq> Form<A> {
@@ -232,6 +234,7 @@ impl<A: Copy + PartialEq> Form<A> {
             disabled: Vec::new(),
             masked: Vec::new(),
             grip: None,
+            clicked_input: None,
         }
     }
 
@@ -526,6 +529,20 @@ impl<A: Copy + PartialEq> Form<A> {
         }
     }
 
+    /// After `mouse_down` on a field at `x`: its cursor goes between the
+    /// two letters nearest the click, `width` measuring text as drawn.
+    pub fn place_caret(&mut self, x: i32, mut width: impl FnMut(&str) -> i32) {
+        let Some(i) = self.clicked_input.take() else { return };
+        let r = self.screen_rect(i);
+        let masked = self.masked[i];
+        let Widget::Input { text, cursor } = &mut self.controls[i].1 else { return };
+        let shown = if masked { "*".repeat(text.chars().count()) } else { text.clone() };
+        let prefix = |n: usize| -> String { shown.chars().take(n).collect() };
+        let start = input_text_x(r, width(&prefix(*cursor)));
+        let count = text.chars().count();
+        *cursor = (0..=count).min_by_key(|&n| (start + width(&prefix(n)) - x).abs()).unwrap_or(count);
+    }
+
     /// Puts `new` in field `i`, the cursor at its end.
     pub fn set_text(&mut self, i: usize, new: &str) {
         if let Widget::Input { text, cursor } = &mut self.controls[i].1 {
@@ -745,8 +762,11 @@ impl<A: Copy + PartialEq> Form<A> {
         let rect = self.screen_rect(i);
         match &mut self.controls[i].1 {
             Widget::Input { text, cursor } => {
+                // At the end, until `place_caret`, which measures the
+                // text, puts it under the click.
                 self.focus = Some(i);
                 *cursor = text.chars().count();
+                self.clicked_input = Some(i);
                 Event::None
             }
             Widget::List { rows, selected, scroll, ticks } => {
@@ -1043,15 +1063,18 @@ fn text_y(r: Rect) -> i32 {
     r.y + (r.h - FONT_PX as i32) / 2 - 1
 }
 
+/// Where the text of field `r` starts, its cursor `caret` units into the
+/// text: scrolled left when the cursor would leave the field.
+fn input_text_x(r: Rect, caret: i32) -> i32 {
+    r.x + 4 - (caret - (r.w - 12)).max(0)
+}
+
 fn draw_input(pen: &mut Pen, r: Rect, text: &str, cursor: usize, focused: bool, ink: u32) {
     sunken(pen, r, focused);
-    let (clip_x, clip_w) = (r.x + 2, r.w - 4);
-    // Scroll the text left when the caret would leave the field.
     let before: String = text.chars().take(cursor).collect();
     let caret = pen.width(&before);
-    let shift = (caret - (clip_w - 8)).max(0);
-    let x = r.x + 4 - shift;
-    pen.text(x, text_y(r), text, ink, clip_x, clip_w);
+    let x = input_text_x(r, caret);
+    pen.text(x, text_y(r), text, ink, r.x + 2, r.w - 4);
     if focused {
         pen.vline(x + caret, r.y + 4, r.h - 8, TEXT);
     }
@@ -1337,6 +1360,35 @@ mod tests {
         for c in s.chars() {
             f.key(Key::Char(c));
         }
+    }
+
+    /// Text 6 units wide per character, as a font would measure it.
+    fn six_each(s: &str) -> i32 {
+        6 * s.chars().count() as i32
+    }
+
+    #[test]
+    fn a_click_in_a_field_puts_the_cursor_between_the_letters_under_it() {
+        let (mut f, input, _) = form();
+        f.set_text(input, "abcdef");
+        // The text starts 4 units into the field at x = 10; "abc" ends at 14 + 18.
+        f.mouse_down(14 + 18 + 2, 20, false);
+        f.place_caret(14 + 18 + 2, six_each);
+        type_text(&mut f, "X");
+        assert_eq!(f.text(input), "abcXdef");
+    }
+
+    #[test]
+    fn a_click_in_a_long_field_counts_the_text_scrolled_out_of_sight() {
+        let (mut f, input, _) = form();
+        f.set_text(input, &"a".repeat(49));
+        f.insert_text(input, "z");
+        // 300 units of text in a 196-wide field, the cursor at its end: drawn
+        // 112 units to the left, so the field's left edge is past letter 18.
+        f.mouse_down(14, 20, false);
+        f.place_caret(14, six_each);
+        type_text(&mut f, "X");
+        assert_eq!(f.text(input).find('X'), Some(19));
     }
 
     #[test]

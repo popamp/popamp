@@ -1243,7 +1243,10 @@ impl App {
                 let now = Instant::now();
                 let double = p.last_click.is_some_and(|(t, at)| now - t < Duration::from_millis(400) && at == (x, y));
                 p.last_click = Some((now, (x, y)));
-                form.mouse_down(x, y, double)
+                let ev = form.mouse_down(x, y, double);
+                let fonts = &mut self.fonts.list;
+                form.place_caret(x, |s| crate::pen::text_width(fonts, s, p.pct));
+                ev
             }
             WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => form.mouse_up(x, y),
             WindowEvent::MouseWheel { delta, .. } => {
