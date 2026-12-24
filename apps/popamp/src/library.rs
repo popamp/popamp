@@ -1011,8 +1011,9 @@ impl LibraryPane {
             rows.extend((0..self.smart.len()).map(|n| Row { view: View::Smart(n), depth: 1, fold: None }));
         }
         if self.grow_branch(&mut rows, Branch::Folders, true) {
+            let inside = self.folders_inside();
             for f in &self.lib.folders {
-                self.grow_folder(&mut rows, f, 1);
+                self.grow_folder(&mut rows, &inside, f, 1);
             }
         }
         for c in &self.catalogs {
@@ -1033,33 +1034,38 @@ impl LibraryPane {
 
     /// Adds the row of `folder` at `depth`, and when it is open, the rows
     /// of the folders in it.
-    fn grow_folder(&self, rows: &mut Vec<Row>, folder: &str, depth: u8) {
-        let inside = self.folders_in(folder);
+    fn grow_folder(&self, rows: &mut Vec<Row>, inside: &FoldersInside, folder: &str, depth: u8) {
+        let within = folders_in(inside, folder);
         let open = self.open.contains(&Node::Folder(folder.to_string()));
-        let fold = (!inside.is_empty()).then_some(open);
+        let fold = (!within.is_empty()).then_some(open);
         rows.push(Row { view: View::Folder(folder.to_string()), depth, fold });
         if fold == Some(true) {
-            for f in inside {
-                self.grow_folder(rows, &f, depth + 1);
+            for f in within {
+                self.grow_folder(rows, inside, &f, depth + 1);
             }
         }
     }
 
     /// The folders right inside `folder` that hold tracks, at any depth,
     /// in natural order.
-    fn folders_in(&self, folder: &str) -> Vec<String> {
-        let base = Path::new(folder);
-        let mut names = BTreeSet::new();
+    /// Every folder that holds tracks of the library, at any depth, with
+    /// the names of the folders right inside it that do: one pass over
+    /// the tracks for the whole tree (a CUE sheet's track is in its
+    /// sheet's folder).
+    fn folders_inside(&self) -> FoldersInside {
+        let mut inside = FoldersInside::new();
         for t in &self.lib.tracks {
             let file = popamp_core::cue::split_location(&t.path).map_or(t.path.as_str(), |(sheet, _)| sheet);
-            let Some(rest) = Path::new(file).parent().and_then(|d| d.strip_prefix(base).ok()) else { continue };
-            if let Some(first) = rest.components().next() {
-                names.insert(base.join(first).to_string_lossy().into_owned());
+            let Some(dir) = Path::new(file).parent() else { continue };
+            let mut above = PathBuf::new();
+            for part in dir.components() {
+                if !above.as_os_str().is_empty() {
+                    inside.entry(above.clone()).or_default().insert(part.as_os_str().to_os_string());
+                }
+                above.push(part);
             }
         }
-        let mut out: Vec<String> = names.into_iter().collect();
-        out.sort_by(|a, b| popamp_core::text::natural_cmp(a, b));
-        out
+        inside
     }
 
     /// Whether `v` is still there to show: a playlist, or a folder that
@@ -3152,8 +3158,21 @@ impl Model {
     }
 }
 
+/// Folders and the names of the folders right inside them, as
+/// `LibraryPane::folders_inside` finds them.
+type FoldersInside = HashMap<PathBuf, BTreeSet<std::ffi::OsString>>;
+
+/// The folders right inside `folder` that hold tracks, in natural order.
+fn folders_in(inside: &FoldersInside, folder: &str) -> Vec<String> {
+    let base = Path::new(folder);
+    let mut out: Vec<String> = inside.get(base).into_iter().flatten().map(|name| base.join(name).to_string_lossy().into_owned()).collect();
+    out.sort_by(|a, b| popamp_core::text::natural_cmp(a, b));
+    out
+}
+
 #[cfg(test)]
 mod tests {
+
     use super::*;
     use popamp_core::meta::TrackMeta;
 
