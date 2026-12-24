@@ -557,6 +557,16 @@ impl Columns {
     }
 }
 
+/// Where the 5 pixels wide sort arrow of a column at `x`, `w` wide, starts:
+/// after its name `name` wide, or before it when the name is on the right.
+fn sort_arrow_x(right: bool, (x, w): (i32, i32), name: i32) -> i32 {
+    if right {
+        (x + w - 2 - name - 7).max(x + 1)
+    } else {
+        (x + 4 + name).min(x + w - 6)
+    }
+}
+
 /// Places `cols` across `area`, left to right.
 fn lay<T: Copy>(cols: &[(T, Width)], area: Rect, px: i32) -> Vec<(T, i32, i32)> {
     let fixed: i32 = cols.iter().map(|c| if let Width::Px(n) = c.1 { n * px } else { 0 }).sum();
@@ -880,6 +890,11 @@ pub struct LibraryPane {
     pub covers: Covers,
     /// The table's tracks, as places in `lib.tracks`.
     shown: Vec<usize>,
+    /// What the table showed them for, at the last refresh.
+    showing: Option<Showing>,
+    /// A playlist's table sorted from its header instead of the list's
+    /// own order, until the view changes.
+    list_sort: Option<(Sort, bool)>,
     selected: Vec<bool>,
     /// The table row the keys move from, and where a Shift range starts.
     cursor: usize,
@@ -973,6 +988,8 @@ impl LibraryPane {
             cursor: 0,
             anchor: 0,
             scroll: [0; 4],
+            showing: None,
+            list_sort: None,
             focus: List::Tracks,
             menu_for: Menu::Tracks,
             columns: Columns::default(),
@@ -1246,17 +1263,43 @@ impl LibraryPane {
                 Some(own) if self.list_panes => self.find_in_list(own),
                 Some(own) => {
                     self.shown = own;
+                    if let Some((sort, reverse)) = self.list_sort {
+                        self.lib.sort_tracks(&mut self.shown, sort, reverse);
+                    }
                     self.clear_panes();
                 }
                 None => self.find_in_library(),
             }
         }
+        let showing = Some(self.now_showing());
+        let same = showing == self.showing;
+        self.showing = showing;
         if self.shown == before {
             return;
         }
         self.selected = vec![false; self.shown.len()];
-        (self.cursor, self.anchor) = (0, 0);
-        self.scroll[List::Tracks as usize] = 0;
+        if same {
+            // The library changed under the same view, as by a delete or
+            // a scan: the table stays where it was.
+            let last = self.shown.len().saturating_sub(1);
+            (self.cursor, self.anchor) = (self.cursor.min(last), self.anchor.min(last));
+        } else {
+            (self.cursor, self.anchor) = (0, 0);
+            self.scroll[List::Tracks as usize] = 0;
+        }
+    }
+
+    /// What the table shows its tracks for.
+    fn now_showing(&self) -> Showing {
+        Showing {
+            view: self.view.clone(),
+            query: self.query.clone(),
+            sort: self.sort,
+            list_sort: self.list_sort,
+            artist: self.artist.clone(),
+            album: self.album.clone(),
+            tile: self.tile.clone(),
+        }
     }
 
     /// A playlist's tracks in its own order, after the search; none for a
@@ -1764,7 +1807,7 @@ impl LibraryPane {
     /// A small arrow after the name of the column the table is sorted by:
     /// up for A to Z.
     fn draw_sort_arrow(pen: &mut Pen, header: Rect, (col, x, w): (Column, i32, i32), reverse: bool) {
-        let ax = if col.right() { x + 1 } else { (x + 4 + pen.width(col.label())).min(x + w - 6) };
+        let ax = sort_arrow_x(col.right(), (x, w), pen.width(col.label()));
         let mid = header.y + header.h / 2;
         for k in 0..3 {
             let y = if reverse { mid + 1 - k } else { mid - 1 + k };
@@ -1791,9 +1834,9 @@ impl LibraryPane {
             // The artists and the albums above end on it.
             pen.b.fill(t.header.x, t.header.y - 2, t.header.w, 1, pen.line);
         }
-        if self.has_panes() {
-            if let Some(&(col, x, w)) = columns.iter().find(|c| c.0.sort() == self.sort.0) {
-                Self::draw_sort_arrow(pen, t.header, (col, x, w), self.sort.1);
+        if let Some((sort, reverse)) = self.table_sort() {
+            if let Some(&(col, x, w)) = columns.iter().find(|c| c.0.sort() == sort) {
+                Self::draw_sort_arrow(pen, t.header, (col, x, w), reverse);
             }
         }
         if self.lib.folders.is_empty() && self.catalog_view().is_none() {
@@ -1890,6 +1933,7 @@ impl LibraryPane {
             self.want(id, node);
         }
         (self.view, self.artist, self.album, self.tile) = (v, None, None, None);
+        self.list_sort = None;
         self.seed = fastrand::u64(..);
         self.scroll = [self.scroll[List::Views as usize], 0, 0, 0];
         self.focus = if self.has_panes() { List::Artists } else { List::Tracks };
@@ -2097,19 +2141,40 @@ impl LibraryPane {
         shown[..inner].iter().position(|&(_, cx, cw)| (x - (cx + cw)).abs() <= BORDER_SLACK)
     }
 
+    /// The order the table's header shows, if any: the library's, or a
+    /// playlist's own order sorted from the header.
+    fn table_sort(&self) -> Option<(Sort, bool)> {
+        match self.view {
+            View::Albums => None,
+            _ if self.has_panes() => Some(self.sort),
+            _ => self.list_sort,
+        }
+    }
+
     /// A press on the table's header: a border between two columns takes
-    /// hold, the rest sorts by the column under it, but not a playlist
-    /// shown in its own order.
+    /// hold, the rest sorts by the column under it. A playlist shown in
+    /// its own order goes back to it at the third click.
     fn press_header(&mut self, p: &Parts, px: i32, x: i32) -> Reaction {
         let shown = self.table_columns().lay(p.table.rows, px);
         if let Some(i) = Self::border_at(&shown, x) {
             self.resizing = Some(i);
             return Reaction { capture: true, run: None };
         }
-        if let Some(&(col, ..)) = shown.iter().find(|&&(_, cx, cw)| x >= cx && x < cx + cw).filter(|_| self.has_panes()) {
+        let Some(&(col, ..)) = shown.iter().find(|&&(_, cx, cw)| x >= cx && x < cx + cw) else {
+            return Reaction::default();
+        };
+        if self.has_panes() {
             self.sort = if self.sort.0 == col.sort() { (self.sort.0, !self.sort.1) } else { (col.sort(), false) };
-            self.refresh();
+        } else if self.view != View::Albums {
+            self.list_sort = match self.list_sort {
+                Some((by, false)) if by == col.sort() => Some((by, true)),
+                Some((by, true)) if by == col.sort() => None,
+                _ => Some((col.sort(), false)),
+            };
+        } else {
+            return Reaction::default();
         }
+        self.refresh();
         Reaction::default()
     }
 
@@ -3158,6 +3223,19 @@ impl Model {
     }
 }
 
+/// What the library's table shows its tracks for: when it changes, the
+/// table starts at its top; when only the library changes, it stays.
+#[derive(Debug, Clone, PartialEq)]
+struct Showing {
+    view: View,
+    query: String,
+    sort: (Sort, bool),
+    list_sort: Option<(Sort, bool)>,
+    artist: Option<String>,
+    album: Option<String>,
+    tile: Option<(String, String)>,
+}
+
 /// Folders and the names of the folders right inside them, as
 /// `LibraryPane::folders_inside` finds them.
 type FoldersInside = HashMap<PathBuf, BTreeSet<std::ffi::OsString>>;
@@ -3832,6 +3910,41 @@ mod tests {
     }
 
     #[test]
+    fn a_playlist_sorts_from_the_header_and_a_third_click_gives_back_its_own_order() {
+        let mut p = pane();
+        let text = "[[smart]]\nname = \"Alpha\"\nsort = [{ by = \"title\", desc = true }]\nrule = [{ field = \"artist\", op = \"is\", value = \"alpha\" }]\n";
+        p.smart = popamp_core::smart::parse(text).0;
+        p.changed();
+        p.open_view(View::Smart(0));
+        assert_eq!(titles(&p), ["Two", "One"], "its own order");
+        let t = p.parts(AT).table;
+        let title_x = p.columns.lay(t.rows, PX).iter().find(|c| c.0 == Column::Title).unwrap().1;
+        let click = |p: &mut LibraryPane| -> Vec<String> {
+            p.press(AT, title_x + 3, t.header.y + 2, false, false, false);
+            titles(p).iter().map(|s| s.to_string()).collect()
+        };
+        assert_eq!(click(&mut p), ["One", "Two"], "by the column");
+        assert_eq!(click(&mut p), ["Two", "One"], "turned");
+        assert_eq!(p.list_sort, Some((Sort::Title, true)));
+        assert_eq!((click(&mut p), p.list_sort), (vec!["Two".to_string(), "One".into()], None), "its own order again");
+        click(&mut p);
+        p.open_view(View::All);
+        p.open_view(View::Smart(0));
+        assert_eq!(p.list_sort, None, "another visit starts in the list's own order");
+    }
+
+    #[test]
+    fn the_sort_arrow_stands_by_its_own_column_name() {
+        let (x, w, name) = (100, 60, 20);
+        let after = sort_arrow_x(false, (x, w), name);
+        assert!(after >= x + 2 + name && after + 5 <= x + w, "after a name on the left: {after}");
+        let before = sort_arrow_x(true, (x, w), name);
+        let name_x = x + w - 2 - name;
+        assert!(before >= x && before + 5 <= name_x && name_x - before <= 8, "before a name on the right: {before}");
+        assert!(sort_arrow_x(true, (x, 10), name) >= x, "a narrow column keeps it inside");
+    }
+
+    #[test]
     fn the_table_has_a_line_over_its_header_under_the_panes_only() {
         let line_over_header = |p: &LibraryPane| {
             let mut b = Bitmap::new(R.w, R.h, 0);
@@ -4276,6 +4389,21 @@ mod tests {
         assert!(!m.library.has_panes());
         crate::panels::Flag::ListPanes.set(&mut m, true);
         assert!(m.settings().ml_list_panes && m.library.has_panes(), "kept and shown at once");
+    }
+
+    #[test]
+    fn deleting_a_track_keeps_the_place_in_a_long_list_and_another_view_starts_at_the_top() {
+        let mut p = pane();
+        p.lib.tracks = (0..100).map(|i| track(&format!("/music/{i:03}.mp3"), "A", "B", &format!("T{i:03}"))).collect();
+        p.refresh();
+        p.select_only(50);
+        p.scroll[List::Tracks as usize] = 45;
+        p.lib.forget_files(&["/music/050.mp3".to_string()]);
+        p.changed();
+        assert_eq!((p.scroll[List::Tracks as usize], p.cursor), (45, 50), "where it was, the cursor on the track after");
+        assert!(p.selected_paths().is_empty(), "the picked track is gone");
+        p.open_view(View::Folder("/more".into()));
+        assert_eq!((p.scroll[List::Tracks as usize], p.cursor), (0, 0), "another view starts at the top");
     }
 
     #[test]

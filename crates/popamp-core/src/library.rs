@@ -458,6 +458,13 @@ impl Library {
                 && (words.is_empty() || t.has(&words))
         };
         let mut found: Vec<usize> = (0..self.tracks.len()).filter(|&i| passes(&self.tracks[i])).collect();
+        self.sort_tracks(&mut found, sort, reverse);
+        found
+    }
+
+    /// Puts `tracks` (places in `tracks`) in the order of `sort`, turned
+    /// with `reverse`; tracks that tie keep the order of their places.
+    pub fn sort_tracks(&self, found: &mut [usize], sort: Sort, reverse: bool) {
         let order = |a: &Track, b: &Track| match sort {
             Sort::Artist => natural_cmp(a.artist(), b.artist()).then_with(|| by_album(a, b)),
             Sort::Title => natural_cmp(a.title(), b.title()),
@@ -485,7 +492,6 @@ impl Library {
         if reverse {
             found.reverse();
         }
-        found
     }
 
     /// The values the tag `by` has among the tracks `filter` lets through,
