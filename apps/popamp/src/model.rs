@@ -1510,11 +1510,15 @@ impl Model {
                     name = self.library.smart.get(*index).map_or("", |l| crate::library::smart_name(&l.name))
                 ),
             },
-            DialogKind::ConfirmPhysicalRemove { paths } => Request::Question {
-                default_no: false,
-                title: tr!("dialog.deleteFiles").into(),
-                text: trn!(paths.len(), "dialog.deleteFilesAsk", files = paths.iter().take(10).cloned().collect::<Vec<_>>().join("\n")),
-            },
+            DialogKind::ConfirmPhysicalRemove { paths } => {
+                let files = paths.iter().take(10).cloned().collect::<Vec<_>>().join("\n");
+                let text = if self.settings().delete_skip_trash {
+                    trn!(paths.len(), "dialog.deleteFilesAsk", files = files)
+                } else {
+                    trn!(paths.len(), "dialog.trashFilesAsk", files = files)
+                };
+                Request::Question { default_no: false, title: tr!("dialog.deleteFiles").into(), text }
+            }
         };
         self.ui.push(UiReq::Dialog(kind, req));
     }
@@ -1741,12 +1745,21 @@ impl Model {
         }
     }
 
-    /// Deletes the files at `paths` for good, then forgets those deleted:
-    /// they leave the playlist, the library and its plays and ratings.
+    /// Moves the files at `paths` to the system's trash, or deletes them
+    /// for good when the settings say so, then forgets those gone: they
+    /// leave the playlist, the library and its plays and ratings.
     pub(crate) fn delete_files(&mut self, paths: &[String]) {
+        let skip_trash = self.settings().delete_skip_trash;
+        let delete = |p: &String| {
+            if skip_trash {
+                std::fs::remove_file(p).map_err(|e| e.to_string())
+            } else {
+                trash::delete(p).map_err(|e| e.to_string())
+            }
+        };
         let gone: Vec<String> = paths
             .iter()
-            .filter(|p| match std::fs::remove_file(p) {
+            .filter(|p| match delete(p) {
                 Ok(()) => true,
                 Err(e) => {
                     log::warn!("cannot delete {p}: {e}");
@@ -3490,6 +3503,11 @@ mod tests {
         m.on_expanded(items, AddMode::Append);
         assert!(m.playlist_row_menu().iter().any(|i| i.label.starts_with("Physically remove")), "in the row menu");
         m.playlist.select_all(true);
+        m.exec(Command::PhysicallyRemove);
+        let Some(UiReq::Dialog(_, Request::Question { text, .. })) = m.ui.pop() else { panic!("no question") };
+        assert!(text.starts_with("Move 2 files to the trash"), "by default, and a stream is no file: {text}");
+        // For good, past the trash, so that the test leaves nothing in it.
+        m.settings_mut().delete_skip_trash = true;
         m.exec(Command::PhysicallyRemove);
         let Some(UiReq::Dialog(kind, Request::Question { text, .. })) = m.ui.pop() else { panic!("no question") };
         assert!(text.starts_with("Permanently delete 2 files"), "a stream is no file: {text}");

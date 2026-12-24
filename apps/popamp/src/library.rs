@@ -4570,6 +4570,7 @@ mod tests {
         let row = m.library.shown.iter().position(|&i| m.library.lib.tracks[i].path == a).unwrap();
         m.library.select_only(row);
         assert!(labels(&m).iter().any(|l| l.starts_with("Physically remove")), "{:?}", labels(&m));
+        m.settings_mut().delete_skip_trash = true;
         m.exec(Command::LibraryDeleteFiles);
         let Some(UiReq::Dialog(kind, Request::Question { text, .. })) = m.ui.pop() else { panic!("no question") };
         assert!(text.starts_with("Permanently delete 1 file"), "{text}");

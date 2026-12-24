@@ -537,6 +537,8 @@ deleteSmartPlaylistAsk = "删除智能播放列表“{name}”？"
 deleteFiles = "删除文件"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["从磁盘永久删除 {n} 个文件？\n\n{files}"]
+# Move {n} file to the trash?\n\n{files} | Move {n} files to the trash?\n\n{files}
+trashFilesAsk = ["将 {n} 个文件移到回收站？\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "部分文件未能删除，请查看日志"
 # SAVE FAILED: {e}
@@ -1127,6 +1129,8 @@ forgotMissing = ["已清除 {n} 个丢失文件的播放记录和评分。"]
   libraryTopStrip = "在媒体库上方显示正在播放的曲目和可视化效果"
   # Delete a folder emptied by moving into the library
   removeEmptyFolders = "删除移入媒体库后留空的文件夹"
+  # Delete files for good, past the trash
+  deleteSkipTrash = "删除文件时不经过回收站，直接永久删除"
 
   [prefs.field]
   # Playlist font size

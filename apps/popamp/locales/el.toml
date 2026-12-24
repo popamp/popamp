@@ -537,6 +537,8 @@ deleteSmartPlaylistAsk = "Διαγραφή της έξυπνης λίστας «
 deleteFiles = "Διαγραφή αρχείων"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["Οριστική διαγραφή {n} αρχείου από τον δίσκο;\n\n{files}", "Οριστική διαγραφή {n} αρχείων από τον δίσκο;\n\n{files}"]
+# Move {n} file to the trash?\n\n{files} | Move {n} files to the trash?\n\n{files}
+trashFilesAsk = ["Μετακίνηση {n} αρχείου στον κάδο;\n\n{files}", "Μετακίνηση {n} αρχείων στον κάδο;\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "ΚΑΠΟΙΑ ΑΡΧΕΙΑ ΔΕΝ ΔΙΑΓΡΑΦΗΚΑΝ, ΔΕΙΤΕ ΤΟ ΑΡΧΕΙΟ ΚΑΤΑΓΡΑΦΗΣ"
 # SAVE FAILED: {e}
@@ -1127,6 +1129,8 @@ forgotMissing = ["Ξεχάστηκαν οι αναπαραγωγές και οι
   libraryTopStrip = "Εμφάνιση του κομματιού που παίζει και του οπτικοποιητή πάνω από τη βιβλιοθήκη"
   # Delete a folder emptied by moving into the library
   removeEmptyFolders = "Διαγραφή φακέλου που άδειασε με μετακίνηση"
+  # Delete files for good, past the trash
+  deleteSkipTrash = "Οριστική διαγραφή αρχείων, χωρίς τον κάδο"
 
   [prefs.field]
   # Playlist font size

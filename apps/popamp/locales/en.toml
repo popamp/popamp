@@ -284,6 +284,7 @@ deleteSmartPlaylist = "Delete smart playlist"
 deleteSmartPlaylistAsk = "Delete the smart playlist “{name}”?"
 deleteFiles = "Delete files"
 deleteFilesAsk = ["Permanently delete {n} file from disk?\n\n{files}", "Permanently delete {n} files from disk?\n\n{files}"]
+trashFilesAsk = ["Move {n} file to the trash?\n\n{files}", "Move {n} files to the trash?\n\n{files}"]
 cannotDelete = "CANNOT DELETE SOME FILES, SEE THE LOG"
 saveFailed = "SAVE FAILED: {e}"
 emptyEqFile = "EMPTY EQ FILE"
@@ -591,6 +592,7 @@ forgotMissing = ["Forgot the plays and ratings of {n} missing file.", "Forgot th
   artistsAlbumsInPlaylists = "Show artists and albums in playlists"
   libraryTopStrip = "Show the track playing and the visualizer above the library"
   removeEmptyFolders = "Delete a folder emptied by moving into the library"
+  deleteSkipTrash = "Delete files for good, past the trash"
 
   [prefs.field]
   playlistFontSize = "Playlist font size"

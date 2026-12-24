@@ -537,6 +537,8 @@ deleteSmartPlaylistAsk = "스마트 재생목록 “{name}”을(를) 삭제할�
 deleteFiles = "파일 삭제"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["파일 {n}개를 디스크에서 완전히 삭제할까요?\n\n{files}"]
+# Move {n} file to the trash?\n\n{files} | Move {n} files to the trash?\n\n{files}
+trashFilesAsk = ["파일 {n}개를 휴지통으로 옮길까요?\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "일부 파일을 삭제하지 못함, 로그 참조"
 # SAVE FAILED: {e}
@@ -1127,6 +1129,8 @@ forgotMissing = ["없어진 파일 {n}개의 재생 기록과 평점을 지웠�
   libraryTopStrip = "라이브러리 위에 재생 중인 곡과 시각화 표시"
   # Delete a folder emptied by moving into the library
   removeEmptyFolders = "라이브러리로 옮겨 빈 폴더 삭제"
+  # Delete files for good, past the trash
+  deleteSkipTrash = "휴지통을 거치지 않고 파일을 완전히 삭제"
 
   [prefs.field]
   # Playlist font size

@@ -393,6 +393,7 @@ pub enum Flag {
     ListPanes,
     LibraryTopStrip,
     RemoveEmptyFolders,
+    DeleteSkipTrash,
 }
 
 impl Flag {
@@ -420,6 +421,7 @@ impl Flag {
             Flag::ListPanes => tr!("prefs.option.artistsAlbumsInPlaylists"),
             Flag::LibraryTopStrip => tr!("prefs.option.libraryTopStrip"),
             Flag::RemoveEmptyFolders => tr!("prefs.option.removeEmptyFolders"),
+            Flag::DeleteSkipTrash => tr!("prefs.option.deleteSkipTrash"),
         }
     }
 
@@ -460,6 +462,7 @@ impl Flag {
             Flag::ListPanes => &mut s.ml_list_panes,
             Flag::LibraryTopStrip => &mut s.ml_top_strip,
             Flag::RemoveEmptyFolders => &mut s.ml_remove_empty_folders,
+            Flag::DeleteSkipTrash => &mut s.delete_skip_trash,
         }
     }
 
@@ -711,9 +714,14 @@ impl Section {
             }
             Section::Playlist => &[Flag::DimInactive, Flag::ShowNumbers, Flag::ZeroPad],
             Section::Playback => &[Flag::AutoAdvance, Flag::KeepScanOpen],
-            Section::Library => {
-                &[Flag::ScanAtStart, Flag::ScanPeriodically, Flag::ListPanes, Flag::LibraryTopStrip, Flag::RemoveEmptyFolders]
-            }
+            Section::Library => &[
+                Flag::ScanAtStart,
+                Flag::ScanPeriodically,
+                Flag::ListPanes,
+                Flag::LibraryTopStrip,
+                Flag::RemoveEmptyFolders,
+                Flag::DeleteSkipTrash,
+            ],
             Section::Desktop => &[Flag::TrayIcon, Flag::MinimizeToTray, Flag::NotifyTracks, Flag::GlobalHotkeys],
             Section::Internet => &[Flag::CheckUpdates],
             Section::FileTypes | Section::Shortcuts => &[],

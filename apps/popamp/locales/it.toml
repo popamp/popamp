@@ -537,6 +537,8 @@ deleteSmartPlaylistAsk = "Eliminare la playlist intelligente «{name}»?"
 deleteFiles = "Elimina file"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["Eliminare per sempre {n} file dal disco?\n\n{files}", "Eliminare per sempre {n} file dal disco?\n\n{files}"]
+# Move {n} file to the trash?\n\n{files} | Move {n} files to the trash?\n\n{files}
+trashFilesAsk = ["Spostare {n} file nel cestino?\n\n{files}", "Spostare {n} file nel cestino?\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "ALCUNI FILE NON ELIMINATI, VEDI IL LOG"
 # SAVE FAILED: {e}
@@ -1127,6 +1129,8 @@ forgotMissing = ["Dimenticati ascolti e voti di {n} file mancante.", "Dimenticat
   libraryTopStrip = "Mostra il brano in riproduzione e il visualizzatore sopra la libreria"
   # Delete a folder emptied by moving into the library
   removeEmptyFolders = "Elimina la cartella svuotata dallo spostamento"
+  # Delete files for good, past the trash
+  deleteSkipTrash = "Elimina i file per sempre, senza passare dal cestino"
 
   [prefs.field]
   # Playlist font size

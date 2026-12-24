@@ -537,6 +537,8 @@ deleteSmartPlaylistAsk = "Intelligente Wiedergabeliste „{name}“ löschen?"
 deleteFiles = "Dateien löschen"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["{n} Datei endgültig von der Festplatte löschen?\n\n{files}", "{n} Dateien endgültig von der Festplatte löschen?\n\n{files}"]
+# Move {n} file to the trash?\n\n{files} | Move {n} files to the trash?\n\n{files}
+trashFilesAsk = ["{n} Datei in den Papierkorb verschieben?\n\n{files}", "{n} Dateien in den Papierkorb verschieben?\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "EINIGE DATEIEN NICHT GELÖSCHT, SIEHE PROTOKOLL"
 # SAVE FAILED: {e}
@@ -1127,6 +1129,8 @@ forgotMissing = ["Wiedergaben und Bewertungen von {n} fehlenden Datei vergessen.
   libraryTopStrip = "Laufenden Titel und Visualisierung über der Medienbibliothek zeigen"
   # Delete a folder emptied by moving into the library
   removeEmptyFolders = "Durch Verschieben geleerten Ordner löschen"
+  # Delete files for good, past the trash
+  deleteSkipTrash = "Dateien endgültig löschen, am Papierkorb vorbei"
 
   [prefs.field]
   # Playlist font size

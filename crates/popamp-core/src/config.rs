@@ -199,6 +199,9 @@ settings! {
     /// A file moved into the collection takes its folder along when it
     /// leaves that folder empty; the collection's own folders stay.
     ml_remove_empty_folders: bool = true,
+    /// Deleting files from disk deletes them for good, past the system's
+    /// trash; off, they go to the trash, to be had back from there.
+    delete_skip_trash: bool = false,
     // Organize files, as Strawberry keeps them; written by its "Save
     // settings" button only.
     organize_format: String = crate::organize::DEFAULT_FORMAT.to_string(),

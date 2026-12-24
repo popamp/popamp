@@ -537,6 +537,8 @@ deleteSmartPlaylistAsk = "Удалить умный плейлист «{name}»?
 deleteFiles = "Удаление файлов"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["Безвозвратно удалить {n} файл с диска?\n\n{files}", "Безвозвратно удалить {n} файла с диска?\n\n{files}", "Безвозвратно удалить {n} файлов с диска?\n\n{files}"]
+# Move {n} file to the trash?\n\n{files} | Move {n} files to the trash?\n\n{files}
+trashFilesAsk = ["Переместить {n} файл в корзину?\n\n{files}", "Переместить {n} файла в корзину?\n\n{files}", "Переместить {n} файлов в корзину?\n\n{files}"]
 # CANNOT DELETE SOME FILES, SEE THE LOG
 cannotDelete = "НЕ ВСЕ ФАЙЛЫ УДАЛЕНЫ, СМ. ЖУРНАЛ"
 # SAVE FAILED: {e}
@@ -1127,6 +1129,8 @@ forgotMissing = ["Забыты история и оценки {n} пропавш
   libraryTopStrip = "Показывать играющий трек и визуализатор над медиатекой"
   # Delete a folder emptied by moving into the library
   removeEmptyFolders = "Удалять папку, опустевшую после переноса"
+  # Delete files for good, past the trash
+  deleteSkipTrash = "Удалять файлы безвозвратно, минуя корзину"
 
   [prefs.field]
   # Playlist font size
