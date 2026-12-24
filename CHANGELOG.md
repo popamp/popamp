@@ -83,6 +83,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Popamp starts on a Windows without the Visual C++
+  Redistributable.** A fresh Windows has none, and there the player did
+  not start at all (error 0xC0000135, a DLL not found). The C runtime is
+  now linked into `popamp.exe`, and the runtime's DLLs that the Opus and
+  libopenmpt DLLs need come with the installer and the zip.
 - **Remove missing files keeps the tracks of a CUE sheet** that is
   there; it took them for files gone missing.
 - **Ratings and plays of internet streams are kept.** Tidying the

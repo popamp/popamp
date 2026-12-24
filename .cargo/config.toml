@@ -1,0 +1,7 @@
+# The C runtime is linked into popamp.exe, so it starts on a Windows
+# without the Visual C++ Redistributable (a fresh install has none: the
+# exe failed there with 0xC0000135). The DLLs Popamp loads (Opus,
+# libopenmpt) still need it; packaging/windows/fetch-libs.sh puts the
+# runtime's DLLs beside them.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

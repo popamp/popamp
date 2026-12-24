@@ -1,12 +1,14 @@
 #!/bin/sh
 # Puts what Popamp loads at run time on Windows into <dir>, to go beside
 # popamp.exe: opus.dll (from vcpkg), libopenmpt.dll and its helpers (the
-# official build), the GeneralUser GS SoundFont for MIDI, and their
-# licenses under <dir>/licenses. Linux takes these from the system.
+# official build), the Visual C++ runtime DLLs they need, the GeneralUser
+# GS SoundFont for MIDI, and their licenses under <dir>/licenses. Linux
+# takes these from the system.
 # Usage: packaging/windows/fetch-libs.sh <dir>
-# Needs: Git Bash on Windows, curl, sha256sum and vcpkg
-# (VCPKG_INSTALLATION_ROOT, as GitHub's Windows runners set it). Zips open
-# with Windows' own tar: Git Bash on the runners no longer has unzip.
+# Needs: Git Bash on Windows, curl, sha256sum, vcpkg
+# (VCPKG_INSTALLATION_ROOT, as GitHub's Windows runners set it) and Visual
+# Studio with the C++ tools. Zips open with Windows' own tar: Git Bash on
+# the runners no longer has unzip.
 set -eu
 
 dir=${1:?usage: fetch-libs.sh <dir>}
@@ -43,5 +45,17 @@ curl -fsSL --retry 3 -o "$dir/licenses/GeneralUser-GS.txt" "$raw/documentation/L
 "$vcpkg_root/vcpkg" install opus:x64-windows >/dev/null
 cp "$vcpkg_root/installed/x64-windows/bin/opus.dll" "$dir/"
 cp "$vcpkg_root/installed/x64-windows/share/opus/copyright" "$dir/licenses/opus.txt"
+
+# The Visual C++ runtime these DLLs were built against, beside them, so
+# they load on a Windows without the Redistributable. popamp.exe has the
+# runtime linked in (.cargo/config.toml) and needs none of it. Microsoft
+# allows shipping these files with a program (Visual Studio's
+# "Distributable Code"); they come from the newest Visual Studio here.
+vswhere="/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+vs=$(cygpath -u "$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | tr -d '\r')")
+crt=$(ls -d "$vs"/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT | sort -V | tail -1)
+for f in vcruntime140.dll vcruntime140_1.dll msvcp140.dll; do
+    cp "$crt/$f" "$dir/"
+done
 
 ls "$dir"
