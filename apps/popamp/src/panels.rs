@@ -610,6 +610,40 @@ impl Field {
     }
 }
 
+/// The tags the title format's Insert… offers: their names, as the
+/// library's columns call them, and their fields.
+fn title_tags() -> Vec<(&'static str, &'static str)> {
+    vec![
+        (tr!("library.column.artist"), "artist"),
+        (tr!("library.column.title"), "title"),
+        (tr!("library.column.album"), "album"),
+        (tr!("library.column.albumArtist"), "albumartist"),
+        (tr!("library.column.trackNumber"), "tracknumber"),
+        (tr!("library.column.disc"), "discnumber"),
+        (tr!("library.column.year"), "year"),
+        (tr!("library.column.originalDate"), "originaldate"),
+        (tr!("library.column.genre"), "genre"),
+        (tr!("library.column.composer"), "composer"),
+        (tr!("library.column.grouping"), "grouping"),
+        (tr!("library.column.label"), "label"),
+        (tr!("library.column.comment"), "comment"),
+        (tr!("library.column.time"), "length"),
+        (tr!("library.column.bpm"), "bpm"),
+        (tr!("library.column.codec"), "codec"),
+        (tr!("library.column.bitRate"), "bitrate"),
+        (tr!("library.column.sampleRate"), "samplerate"),
+        (tr!("library.column.channels"), "channels"),
+        (tr!("library.column.bitDepth"), "bitspersample"),
+        (tr!("library.column.fileName"), "filename"),
+    ]
+}
+
+/// The tags of [`title_tags`] as the drop-down shows them: the name and
+/// what goes into the format.
+fn title_tags_shown() -> Vec<String> {
+    title_tags().into_iter().map(|(label, field)| format!("{label}  %{field}%")).collect()
+}
+
 /// The folder recordings go to, `~` for the home.
 fn record_folder_shown(setting: &str) -> String {
     let home = std::env::home_dir();
@@ -759,6 +793,8 @@ pub struct Preferences {
     folders: Vec<String>,
     /// The drop-down of languages: the system's, then [`Lang::ALL`].
     language: usize,
+    /// The Insert… drop-down of tags under the title format.
+    pub(crate) title_tags: usize,
     shortcuts: ShortcutEditor,
     /// The list of pages on the left.
     pages: usize,
@@ -901,6 +937,7 @@ impl Preferences {
         let mut missing_note = 0;
         let mut folder_list = 0;
         let mut language = 0;
+        let mut title_tags = 0;
         for (page, section) in Section::ALL.into_iter().enumerate() {
             let flags = section.flags();
             let rows = flags.len() as i32;
@@ -1023,6 +1060,12 @@ impl Preferences {
                     );
                     y = by + BUTTON.1 + 10;
                 }
+                Section::Playlist => {
+                    let options = std::iter::once(tr!("organize.insert").to_string()).chain(title_tags_shown()).collect();
+                    let r = Rect::new(x0 + 4 + LABEL_W, y - 2, 200, 24);
+                    title_tags = form.add_on(page, r, Widget::Choice { options, selected: 0 });
+                    y += 30;
+                }
                 _ => {}
             }
             bottom = bottom.max(y);
@@ -1054,6 +1097,7 @@ impl Preferences {
             folder_list,
             folders: model.library.lib.folders.clone(),
             language,
+            title_tags,
             shortcuts: shortcuts.expect("Preferences has a Shortcuts page"),
             pages,
             plugins,
@@ -1096,6 +1140,7 @@ impl Preferences {
                 true
             }
             Event::Selected => {
+                self.insert_title_tag();
                 self.shortcuts.follow(&mut self.form);
                 true
             }
@@ -1112,6 +1157,17 @@ impl Preferences {
             Event::Clicked(_) | Event::Cancel => false,
             _ => true,
         }
+    }
+
+    /// A tag picked in Insert… goes into the title format where its
+    /// cursor is, as `%tag%`; the drop-down shows Insert… again.
+    fn insert_title_tag(&mut self) {
+        let Some(n) = self.form.choice(self.title_tags).checked_sub(1) else { return };
+        let format = self.fields.iter().find(|&&(f, _)| f == Field::TitleFormat).map(|&(_, i)| i);
+        if let (Some(i), Some((_, tag))) = (format, title_tags().get(n)) {
+            self.form.insert_text(i, &format!("%{tag}%"));
+        }
+        self.form.set_choice(self.title_tags, 0);
     }
 
     /// Stores the typed values when all are valid; otherwise shows the first
@@ -1713,6 +1769,58 @@ pub(crate) mod tests {
         assert_eq!((m.settings().pe_fontsize, m.settings().fade_ms), (14, 500));
         assert_eq!(m.settings().crossfade_ms, 10_000, "kept to ten seconds");
         assert_eq!(m.settings().titlefmt, "%title%!");
+    }
+
+    #[test]
+    fn insert_puts_a_tag_into_the_title_format_where_the_cursor_is() {
+        let mut m = songs(&[]);
+        let mut p = Panel::open(PanelKind::Preferences, &m);
+        retype(&mut p, &mut m, Field::TitleFormat, "%artist% - ");
+        let insert = match &p {
+            Panel::Prefs(pr) => pr.title_tags,
+            _ => unreachable!(),
+        };
+        let title = title_tags().iter().position(|&(_, f)| f == "title").unwrap() + 1;
+        // Where the form puts the long list of options, as the mouse finds it.
+        let r = reach(&mut p, &mut m, insert);
+        click(&mut p, &mut m, r);
+        let o = p.form().option_rect(insert, title);
+        click(&mut p, &mut m, Rect::new(o.x + 2, o.y + 4, 1, 1));
+        assert_eq!(p.form().choice(insert), 0, "back to Insert… for the next tag");
+        assert!(!press(&mut p, &mut m, Key::Enter));
+        assert_eq!(m.settings().titlefmt, "%artist% - %title%");
+    }
+
+    #[test]
+    fn every_tag_offered_for_the_title_format_is_one_it_knows() {
+        let meta = popamp_core::meta::TrackMeta {
+            title: Some("t".into()),
+            artist: Some("a".into()),
+            album: Some("b".into()),
+            album_artist: Some("aa".into()),
+            year: Some("1999".into()),
+            genre: Some("g".into()),
+            track: Some("1".into()),
+            disc: Some("1".into()),
+            comment: Some("c".into()),
+            composer: Some("w".into()),
+            length_ms: Some(1000),
+            bitrate_kbps: Some(320),
+            sample_rate: Some(44_100),
+            channels: Some(2),
+            bits_per_sample: Some(16),
+            codec: Some("MP3".into()),
+            bpm: Some("120".into()),
+            original_date: Some("1998".into()),
+            label: Some("l".into()),
+            grouping: Some("gr".into()),
+            ..Default::default()
+        };
+        let fields = popamp_core::meta::TrackFields { location: "/m/x/y.mp3", meta: Some(&meta) };
+        for (label, field) in title_tags() {
+            use popamp_core::atf::Fields;
+            assert!(fields.field(field).is_some(), "{label}: %{field}% shows nothing");
+        }
     }
 
     #[test]
