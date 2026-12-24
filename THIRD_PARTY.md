@@ -41,6 +41,7 @@ them beside `popamp.exe`, with their licences in `licenses/`
 |---|---|---|
 | `opus.dll` | [Opus](https://opus-codec.org), built by vcpkg | BSD-3-Clause |
 | `libopenmpt.dll`, `openmpt-*.dll` | [libopenmpt](https://lib.openmpt.org), the official build, with mpg123, Ogg, Vorbis and zlib | BSD-3-Clause; LGPL-2.1 (mpg123); BSD (Ogg, Vorbis); zlib |
+| `vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll` | the Microsoft Visual C++ runtime, from Visual Studio, which the Opus and libopenmpt DLLs need | Microsoft's licence terms for Visual Studio's Distributable Code |
 | `GeneralUser-GS.sf2` | [GeneralUser GS](https://www.schristiancollins.com/generaluser.php) by S. Christian Collins, the SoundFont for MIDI | GeneralUser GS License v2.0 (free to use and to ship in software) |
 
 ## Shipped with the AppImage
