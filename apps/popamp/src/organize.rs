@@ -9,6 +9,7 @@ use crate::panels::{button, Act, PanelKind};
 use crate::widgets::{Event, Form, Rect, Widget, BUTTON, ROW_H, SPACE_H};
 use popamp_core::meta::TrackMeta;
 use popamp_core::organize::{self, Format, NewSong, Options, Outcome, Problem, Song, UniqueNames, DEFAULT_FORMAT};
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -457,20 +458,15 @@ impl Model {
         }
     }
 
-    /// Organizing ended: the playlists follow moved tracks, the library
-    /// looks through its folders, and what failed is told, as Strawberry's
-    /// error dialog does.
+    /// Organizing ended: as in Clementine, a playlist keeps the files it
+    /// had, and those moved away show as missing, for Remove missing
+    /// files to take away; the library looks through its folders, and
+    /// what failed is told, as Strawberry's error dialog does.
     pub fn organized(&mut self, out: &Outcome, copy: bool) {
         if !copy {
+            let moved: HashSet<&str> = out.done.iter().map(|(old, _)| old.as_str()).collect();
             for list in [&mut self.playlist, &mut self.lib_queue] {
-                for (old, new) in &out.done {
-                    let ids: Vec<u64> = list.entries().iter().filter(|e| &e.location == old).map(|e| e.id).collect();
-                    for id in ids {
-                        if let Some(e) = list.find_mut_by_id(id) {
-                            e.location = new.clone();
-                        }
-                    }
-                }
+                list.mark_missing(|location| moved.contains(location));
             }
             self.pl_dirty += 1;
         }
@@ -562,8 +558,13 @@ mod tests {
         assert_eq!(p.form().choice(dialog(&p).after_copying), 1, "Delete the original files");
         assert!(!click(&mut p, &mut m, Act::Ok), "OK starts and closes");
         let (old, new) = (d.join("in/song.flac").to_string_lossy().into_owned(), want);
-        m.organized(&Outcome { done: vec![(old, new.clone())], ..Outcome::default() }, false);
-        assert_eq!(m.playlist.entry(0).unwrap().location, new, "the playlist follows");
+        m.organized(&Outcome { done: vec![(old.clone(), new)], ..Outcome::default() }, false);
+        let e = m.playlist.entry(0).unwrap();
+        assert_eq!(
+            (e.location.as_str(), e.missing),
+            (old.as_str(), true),
+            "as in Clementine, the playlist keeps the old file, now missing"
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 

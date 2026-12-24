@@ -2540,6 +2540,7 @@ impl ApplicationHandler<AppEvent> for App {
                 self.render(WinSlot::Library);
             }
             AppEvent::Meta(id, m, stamp) => self.model.on_meta(id, m, stamp),
+            AppEvent::Missing(gone) => self.model.on_missing(gone),
             AppEvent::Expanded { items, mode } => self.model.on_expanded(items, mode),
             AppEvent::Scan(ev) => self.model.on_scan(ev),
             AppEvent::Update(found) => {

@@ -22,6 +22,10 @@ pub struct Entry {
     /// Formatted display title (recomputed when meta or format changes).
     pub display: String,
     pub selected: bool,
+    /// The file is known to be gone (moved by Organize Files, or not
+    /// found by a look at the disk): shown greyed, as in Clementine,
+    /// until Remove missing files takes it away.
+    pub missing: bool,
 }
 
 impl Entry {
@@ -36,6 +40,7 @@ impl Entry {
             meta: None,
             display,
             selected: false,
+            missing: false,
         }
     }
 
@@ -284,6 +289,13 @@ impl Playlist {
     pub fn remove_missing(&mut self) {
         self.retain_by(|e| !missing(&e.location));
     }
+    /// Marks the entries whose location `gone` names as missing files.
+    pub fn mark_missing(&mut self, gone: impl Fn(&str) -> bool) {
+        for e in self.entries.iter_mut().filter(|e| gone(&e.location)) {
+            e.missing = true;
+        }
+    }
+
     /// Strawberry's `RemoveDuplicateSongs`: see [`duplicates`].
     pub fn remove_duplicates(&mut self) {
         let rows = duplicates(self.entries.iter().map(|e| (e.location.as_str(), e.meta.as_deref())));

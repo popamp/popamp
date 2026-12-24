@@ -60,6 +60,8 @@ pub enum AppEvent {
     Engine(EngineEvent),
     /// The tags read for a playlist entry, and the stamp of its file then.
     Meta(u64, Result<TrackMeta, String>, Option<Stamp>),
+    /// The playlist's files that a look at the disk did not find.
+    Missing(Vec<String>),
     Expanded {
         items: Vec<Item>,
         mode: AddMode,
@@ -247,6 +249,12 @@ fn bookmark_label(b: &Item) -> String {
 /// the library has them.
 pub(crate) fn wants_meta(e: &Entry) -> bool {
     e.meta.is_none() && (!e.is_url() || e.file_title.is_none())
+}
+
+/// The files among `locations` that are not on the disk; streams and
+/// catalogs' tracks are none.
+fn gone_files(locations: &[String]) -> Vec<String> {
+    locations.iter().filter(|l| popamp_core::playlist::missing(l)).cloned().collect()
 }
 
 /// A playlist entry whose tags are wanted: its id, its location, and what
@@ -677,6 +685,23 @@ impl Model {
         }
     }
 
+    /// Looks on the disk, away from the window (a sleeping disk takes
+    /// seconds to wake), for which of `locations` are gone; tells with
+    /// `AppEvent::Missing`.
+    fn look_for_missing(&self, locations: Vec<String>) {
+        let events = self.events.clone();
+        let _ = std::thread::Builder::new().name("popamp-missing".into()).spawn(move || {
+            events.send(AppEvent::Missing(gone_files(&locations)));
+        });
+    }
+
+    /// The playlist's files at `gone` are not there: they show as missing.
+    pub fn on_missing(&mut self, gone: Vec<String>) {
+        let gone: std::collections::HashSet<String> = gone.into_iter().collect();
+        self.playlist.mark_missing(|location| gone.contains(location));
+        self.pl_dirty += 1;
+    }
+
     pub fn set_title_format(&mut self, fmt: &str) {
         self.settings_mut().titlefmt = fmt.to_string();
         self.format = Format::cached(fmt);
@@ -694,6 +719,7 @@ impl Model {
         if let Ok(items) = plformats::read_file(&path) {
             let mut entries: Vec<Entry> = items.into_iter().map(Entry::from).collect();
             self.ask_meta(&mut entries);
+            self.look_for_missing(entries.iter().map(|e| e.location.clone()).collect());
             self.playlist.extend(entries);
             let pos = self.settings().plpos.max(0) as usize;
             if pos < self.playlist.len() {
@@ -2793,6 +2819,19 @@ pub fn meta_rows(m: &TrackMeta) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_gone_from_the_disk_shows_as_missing_after_a_look() {
+        let mut m = with_songs(2);
+        let here = std::env::temp_dir().join(format!("popamp-here-{}.mp3", std::process::id()));
+        std::fs::write(&here, b"x").unwrap();
+        m.playlist.extend([Entry::new(here.to_string_lossy()), Entry::new("https://radio.example/stream")]);
+        let locations: Vec<String> = m.playlist.entries().iter().map(|e| e.location.clone()).collect();
+        m.on_missing(gone_files(&locations));
+        let missing: Vec<bool> = m.playlist.entries().iter().map(|e| e.missing).collect();
+        assert_eq!(missing, [true, true, false, false], "files not there; a file there and a stream are not");
+        std::fs::remove_file(&here).unwrap();
+    }
 
     /// A model whose playlist holds `n` local entries titled "Song 1"...
     fn with_songs(n: usize) -> Model {
