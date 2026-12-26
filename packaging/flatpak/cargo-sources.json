@@ -2917,6 +2917,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/jiff/jiff-1.1.1.crate",
+        "sha256": "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec",
+        "dest": "cargo/vendor/jiff-1.1.1"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec\", \"files\": {}}",
+        "dest": "cargo/vendor/jiff-1.1.1",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/jiff-core/jiff-core-0.1.1.crate",
         "sha256": "5e52fe76043ccecc9005d2305ebaadf7d7fc0cc89ca6baa10a94d6bc68c7128c",
         "dest": "cargo/vendor/jiff-core-0.1.1"
@@ -2930,6 +2943,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/jiff-core/jiff-core-1.1.1.crate",
+        "sha256": "b1f918f02a7e79250969f68b51dd20caaf737427f9d48d66067690338cbce62c",
+        "dest": "cargo/vendor/jiff-core-1.1.1"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"b1f918f02a7e79250969f68b51dd20caaf737427f9d48d66067690338cbce62c\", \"files\": {}}",
+        "dest": "cargo/vendor/jiff-core-1.1.1",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/jiff-static/jiff-static-0.2.38.crate",
         "sha256": "2cc9817253cf7c7ee4684451bd327e88d6f3658014e54a29198625590650695c",
         "dest": "cargo/vendor/jiff-static-0.2.38"
@@ -2938,6 +2964,19 @@
         "type": "inline",
         "contents": "{\"package\": \"2cc9817253cf7c7ee4684451bd327e88d6f3658014e54a29198625590650695c\", \"files\": {}}",
         "dest": "cargo/vendor/jiff-static-0.2.38",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/jiff-static/jiff-static-1.1.1.crate",
+        "sha256": "b59343d353d716f83000dd6cb7aad197cdb44001e4ada78d71f93d4e57bb851b",
+        "dest": "cargo/vendor/jiff-static-1.1.1"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"b59343d353d716f83000dd6cb7aad197cdb44001e4ada78d71f93d4e57bb851b\", \"files\": {}}",
+        "dest": "cargo/vendor/jiff-static-1.1.1",
         "dest-filename": ".cargo-checksum.json"
     },
     {
@@ -6312,6 +6351,19 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/trash/trash-5.4.2.crate",
+        "sha256": "9e1720ba5e47e99caccf9c4ffa27fff6721ef3739be724bca9f1cff22e6a4e79",
+        "dest": "cargo/vendor/trash-5.4.2"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"9e1720ba5e47e99caccf9c4ffa27fff6721ef3739be724bca9f1cff22e6a4e79\", \"files\": {}}",
+        "dest": "cargo/vendor/trash-5.4.2",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/ttf-parser/ttf-parser-0.25.1.crate",
         "sha256": "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31",
         "dest": "cargo/vendor/ttf-parser-0.25.1"
@@ -6450,6 +6502,19 @@
         "type": "inline",
         "contents": "{\"package\": \"ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed\", \"files\": {}}",
         "dest": "cargo/vendor/url-2.5.8",
+        "dest-filename": ".cargo-checksum.json"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/urlencoding/urlencoding-2.1.3.crate",
+        "sha256": "daf8dba3b7eb870caf1ddeed7bc9d2a049f3cfdfae7cb521b087cc33ae4c49da",
+        "dest": "cargo/vendor/urlencoding-2.1.3"
+    },
+    {
+        "type": "inline",
+        "contents": "{\"package\": \"daf8dba3b7eb870caf1ddeed7bc9d2a049f3cfdfae7cb521b087cc33ae4c49da\", \"files\": {}}",
+        "dest": "cargo/vendor/urlencoding-2.1.3",
         "dest-filename": ".cargo-checksum.json"
     },
     {
