@@ -523,6 +523,11 @@ impl Paths {
     pub fn library_file(&self) -> PathBuf {
         self.config_dir.join("library.jsonl")
     }
+    /// The tags of the playlist's files the library does not have, in the
+    /// library's format: read again only when a file changed.
+    pub fn tags_file(&self) -> PathBuf {
+        self.config_dir.join("tags.jsonl")
+    }
     /// What the library knows of catalog `id`'s tree.
     pub fn catalog_file(&self, id: &str) -> PathBuf {
         self.config_dir.join("catalogs").join(format!("{id}.jsonl"))

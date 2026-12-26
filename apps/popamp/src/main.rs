@@ -10,6 +10,7 @@ mod i18n;
 mod albums;
 mod app;
 mod arrange;
+mod background;
 mod bar;
 mod bind;
 mod canvas;

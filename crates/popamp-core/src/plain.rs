@@ -74,8 +74,7 @@ impl PlainList {
     /// Takes off the tracks that repeat others, by their tags in `lib`,
     /// as [`crate::playlist::duplicates`] does in the playlist.
     pub fn remove_duplicates(&mut self, lib: &Library) {
-        let tags: std::collections::HashMap<&str, &crate::meta::TrackMeta> =
-            lib.tracks.iter().map(|t| (t.path.as_str(), &t.meta)).collect();
+        let tags = lib.tags_by_path();
         let gone = crate::playlist::duplicates(self.tracks.iter().map(|p| (p.as_str(), tags.get(p.as_str()).copied())));
         let mut row = 0;
         self.tracks.retain(|_| {
