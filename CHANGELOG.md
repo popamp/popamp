@@ -88,6 +88,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Tracks carried from the library into the playlist come at once.**
+  The library had found the files and their CUE sheets already, yet each
+  one was looked for on the disk again (its folder read, an album file
+  opened for a sheet inside): 1600 tracks took seconds on a slow disk.
+  The same goes for Enqueue and Play next.
 - **A big playlist starts at once** (#112). The playlist's tags come
   from the library, and for files outside it from `tags.jsonl`, which
   keeps the tags read before with each file's size and time: a file is

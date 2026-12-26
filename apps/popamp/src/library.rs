@@ -2930,10 +2930,19 @@ impl Model {
     pub fn library_add(&mut self, mode: AddMode) {
         let picked = self.library.picked();
         let n = picked.len();
-        if n > 0 {
-            self.add(picked, mode);
-            self.flash(if mode == AddMode::PlayNext { trn!(n, "library.nTracksPlayNext") } else { trn!(n, "library.nTracksToPlaylist") });
+        if n == 0 {
+            return;
         }
+        let local = self.library.catalog_view().is_none() && !picked.iter().any(|p| popamp_core::playlist::is_url(p));
+        if local {
+            // The library's scan found these files and their CUE sheets
+            // already: a look at the disk for each again took seconds.
+            let items = picked.into_iter().map(|location| popamp_core::plformats::Item { location, ..Default::default() });
+            self.on_expanded(items.collect(), mode);
+        } else {
+            self.add(picked, mode);
+        }
+        self.flash(if mode == AddMode::PlayNext { trn!(n, "library.nTracksPlayNext") } else { trn!(n, "library.nTracksToPlaylist") });
     }
 
     /// Plays in the library itself, apart from the playlist: the picked
@@ -3647,6 +3656,23 @@ mod tests {
         let none = p.lib.tracks[1].clone();
         let empty: Vec<String> = Column::ALL[7..14].iter().map(|&c| p.cell(&none, c)).collect();
         assert_eq!(empty, ["", "2.mp3", "", "", "", "", ""], "nothing known shows nothing");
+    }
+
+    #[test]
+    fn the_library_tracks_go_into_the_playlist_at_once_with_their_tags() {
+        let mut m = Model::for_tests();
+        m.library = pane();
+        m.library_add(AddMode::Append);
+        let got: Vec<(&str, Option<&str>)> =
+            m.playlist.entries().iter().map(|e| (e.location.as_str(), e.meta.as_deref().and_then(|t| t.title.as_deref()))).collect();
+        assert_eq!(
+            got,
+            [("/music/1.mp3", Some("One")), ("/music/2.mp3", Some("Two")), ("/music/3.mp3", Some("Three")), ("/more/4.mp3", Some("Four"))],
+            "no files are looked at again: the library has them"
+        );
+        m.library_add(AddMode::Insert(1));
+        assert_eq!(m.playlist.len(), 8);
+        assert_eq!(m.playlist.entries()[1].location, "/music/1.mp3", "dropped at a row");
     }
 
     #[test]
