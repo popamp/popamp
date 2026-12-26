@@ -37,7 +37,15 @@ pub struct Context {
     pub read_ahead_mb: NonZeroU32,
     /// Seconds of an internet stream gathered before it plays.
     pub stream_buffer_s: NonZeroU32,
+    /// What album files listed when they were last read, for a folder to
+    /// list them again without opening those that did not change.
+    pub listed: Arc<Listed>,
 }
+
+/// Album files (those that may carry a CUE sheet inside) by path: the
+/// file's stamp when it was read and the tracks of its sheet, none for a
+/// file without one.
+pub type Listed = std::collections::HashMap<String, (popamp_core::replaygain::Stamp, Vec<String>)>;
 
 impl Default for Context {
     fn default() -> Context {
@@ -48,6 +56,7 @@ impl Default for Context {
             scanned: Arc::default(),
             read_ahead_mb: popamp_core::config::DEFAULT_READ_AHEAD_MB,
             stream_buffer_s: popamp_core::config::DEFAULT_STREAM_BUFFER_S,
+            listed: Arc::default(),
         }
     }
 }
@@ -311,13 +320,13 @@ impl Source for FileSource {
         !is_url(location)
     }
 
-    fn expand(&self, location: &str, _cx: &Context) -> Result<Option<Vec<Item>>, String> {
+    fn expand(&self, location: &str, cx: &Context) -> Result<Option<Vec<Item>>, String> {
         let path = Path::new(location);
         if path.is_dir() {
             let mut files = Vec::new();
             walk(path, &mut files, 0, &self.0);
             files.sort_by(|a, b| text::natural_cmp(a, b));
-            return Ok(Some(files.into_iter().flat_map(|f| self.listed(f)).collect()));
+            return Ok(Some(files.into_iter().flat_map(|f| self.listed(f, cx)).collect()));
         }
         if is_playlist(location) {
             return plformats::read_file(path).map(Some).map_err(|e| e.to_string());
@@ -326,7 +335,7 @@ impl Source for FileSource {
         let sheet = sheets_over_files(sheets_beside(path), vec![location.to_string()], &self.0).into_iter().find(|f| cue::is_cue(f));
         match sheet {
             Some(sheet) => CueSource(self.0.clone()).items(&sheet, Some(path)).map(Some),
-            None => Ok(self.inside(location)),
+            None => Ok(self.inside(location, cx)),
         }
     }
 
@@ -342,20 +351,28 @@ impl Source for FileSource {
 impl FileSource {
     /// What a folder lists for one of its entries: a sheet's tracks, an
     /// album file's tracks by the sheet inside it, or the file.
-    fn listed(&self, f: String) -> Vec<Item> {
+    fn listed(&self, f: String, cx: &Context) -> Vec<Item> {
         if cue::is_cue(&f) {
             return CueSource(self.0.clone()).items(&f, None).unwrap_or_else(|e| {
                 log::warn!("cannot read {e}");
                 Vec::new()
             });
         }
-        self.inside(&f).unwrap_or_else(|| vec![Item { location: f, ..Item::default() }])
+        self.inside(&f, cx).unwrap_or_else(|| vec![Item { location: f, ..Item::default() }])
     }
 
     /// The tracks of the sheet inside an album file, if it has one.
-    fn inside(&self, file: &str) -> Option<Vec<Item>> {
+    /// An album file `cx` knows and that did not change since is not
+    /// opened again: a scan of a big library would read every one.
+    fn inside(&self, file: &str, cx: &Context) -> Option<Vec<Item>> {
         if !cue::may_carry_sheet(file) {
             return None;
+        }
+        if let Some((stamp, tracks)) = cx.listed.get(file) {
+            if popamp_core::replaygain::Stamp::of(Path::new(file)).as_ref() == Some(stamp) {
+                let items = tracks.iter().map(|t| Item { location: t.clone(), ..Item::default() });
+                return Some(items.collect::<Vec<_>>()).filter(|items| !items.is_empty());
+            }
         }
         CueSource(self.0.clone()).items(file, None).ok().filter(|items| !items.is_empty())
     }

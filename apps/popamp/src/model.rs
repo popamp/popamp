@@ -480,6 +480,7 @@ impl Model {
             scanned: self.scanned.clone(),
             read_ahead_mb: NonZeroU32::new(self.settings().read_ahead_mb).unwrap_or(DEFAULT_READ_AHEAD_MB),
             stream_buffer_s: NonZeroU32::new(self.settings().stream_buffer_s).unwrap_or(DEFAULT_STREAM_BUFFER_S),
+            listed: Arc::default(),
         }
     }
 

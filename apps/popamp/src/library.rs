@@ -2466,6 +2466,25 @@ impl Known {
     }
 }
 
+/// What the library's album files listed when they were read: the
+/// tracks of the sheet inside each, or none, with the file's stamp then.
+fn album_files(tracks: &[Track]) -> popamp_audio::source::Listed {
+    let mut listed = popamp_audio::source::Listed::new();
+    for t in tracks {
+        match popamp_core::cue::split_location(&t.path) {
+            Some((file, _)) if !popamp_core::cue::is_cue(file) => {
+                listed.entry(file.to_string()).or_insert_with(|| (t.stamp, Vec::new())).1.push(t.path.clone());
+            }
+            Some(_) => {}
+            None if popamp_core::cue::may_carry_sheet(&t.path) => {
+                listed.insert(t.path.clone(), (t.stamp, Vec::new()));
+            }
+            None => {}
+        }
+    }
+    listed
+}
+
 /// How many tracks read again a scan reports at a time.
 const FOUND_BATCH: usize = 200;
 
@@ -2482,7 +2501,7 @@ fn scan(
     report: &dyn Fn(LibEvent) -> bool,
 ) {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    let mut done = 0;
+    let (started, mut done, mut read) = (Instant::now(), 0, 0);
     for folder in folders {
         let files = match sources.of(&folder).expand(&folder, cx) {
             Ok(Some(items)) => items,
@@ -2509,6 +2528,7 @@ fn scan(
                     let meta = sources.of(&path).describe(&path).and_then(Result::ok).unwrap_or_default();
                     let added = known.tracks.get(&path).map_or(now, |o| o.added);
                     let track = Track::new(path, stamp, added, &meta);
+                    read += 1;
                     fresh.push(track.clone());
                     if fresh.len() >= FOUND_BATCH && !report(LibEvent::Found(id, std::mem::take(&mut fresh))) {
                         return;
@@ -2526,6 +2546,7 @@ fn scan(
             return;
         }
     }
+    log::info!("library scan: {done} tracks, {read} read again, {:.1} s", started.elapsed().as_secs_f32());
     report(LibEvent::Done(id));
 }
 
@@ -2546,7 +2567,11 @@ impl Model {
         let (id, cancel) = (pane.scans, Arc::new(AtomicBool::new(false)));
         let folders = pane.lib.folders.clone();
         let known = Known { tracks: pane.lib.tracks.iter().map(|t| (t.path.clone(), t.clone())).collect(), reread };
-        let (events, sources, cx, stop) = (self.events.clone(), self.sources.clone(), self.source_context(), cancel.clone());
+        let mut cx = self.source_context();
+        if reread == Reread::Changed {
+            cx.listed = Arc::new(album_files(&self.library.lib.tracks));
+        }
+        let (events, sources, stop) = (self.events.clone(), self.sources.clone(), cancel.clone());
         let spawned = std::thread::Builder::new().name("popamp-library".into()).spawn(move || {
             crate::background::yield_to_playback();
             scan(id, folders, known, &sources, &cx, &stop, &|ev| events.send(AppEvent::Library(ev)))
@@ -3946,6 +3971,30 @@ mod tests {
         m.on_library(LibEvent::Found(1, first.clone()));
         assert_eq!(m.library.lib.tracks.len(), FOUND_BATCH);
         assert_eq!(Library::load(&m.paths.library_file()).tracks.len(), FOUND_BATCH, "a scan cut short keeps them");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_unchanged_album_file_is_listed_as_before_without_being_opened() {
+        let dir = std::env::temp_dir().join(format!("popamp-libalbum-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/popamp-audio/tests/fixtures/silence.flac");
+        let file = dir.join("album.flac");
+        std::fs::copy(fixture, &file).unwrap();
+        let path = file.to_string_lossy().into_owned();
+        let stamp = Stamp::of(&file).unwrap();
+        let m = Model::for_tests();
+        let listed = |stamp: Stamp| {
+            // As if a sheet inside had two tracks when it was last read.
+            let tracks = [1, 2].map(|n| Track { path: popamp_core::cue::track_location(&path, n), stamp, ..Track::default() });
+            let mut cx = m.source_context();
+            cx.listed = Arc::new(album_files(&tracks));
+            let items = m.sources.of(&path).expand(&dir.to_string_lossy(), &cx).unwrap().unwrap();
+            items.into_iter().map(|i| i.location).collect::<Vec<_>>()
+        };
+        let tracks = [1, 2].map(|n| popamp_core::cue::track_location(&path, n));
+        assert_eq!(listed(stamp), tracks, "unchanged: taken as listed before, the file not read");
+        assert_eq!(listed(Stamp { size: 1, modified: 1 }), std::slice::from_ref(&path), "changed: read, and it has no sheet");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

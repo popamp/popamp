@@ -92,6 +92,10 @@ All notable changes to this project are documented here. The format follows
   reaches the library as it goes, 200 tracks at a time, written every
   ten seconds: the lists fill while it runs, and a scan cut short does
   not start over.
+- **A scan no longer opens every FLAC, APE and WavPack file** to look for
+  a CUE sheet inside: one that did not change is listed as it was. The
+  log tells how many tracks a scan went through, read again, and how long
+  it took.
 - **Remove missing files keeps the tracks of a CUE sheet** that is
   there; it took them for files gone missing.
 - **Ratings and plays of internet streams are kept.** Tidying the
