@@ -9,11 +9,11 @@ use std::sync::LazyLock;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::{CodecRegistry, DecoderOptions, CODEC_TYPE_NULL};
 use symphonia::core::errors::Error as SymError;
-use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, Track};
+use symphonia::core::formats::{FormatOptions, FormatReader, Packet, SeekMode, SeekTo, Track};
 use symphonia::core::io::{BufReader, MediaSource, MediaSourceStream};
 use symphonia::core::meta::{MetadataBuilder, MetadataOptions, MetadataRevision, StandardTagKey};
 use symphonia::core::probe::Hint;
-use symphonia::core::units::Time;
+use symphonia::core::units::{Time, TimeBase};
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StreamInfo {
@@ -67,6 +67,11 @@ pub struct Decoder {
     length_known: bool,
     /// Where to name each next song of a chain, for a radio.
     songs: Option<TitleSlot>,
+    /// The first packet, read at opening to learn where time starts.
+    first: Option<Packet>,
+    /// The time of the first packet: 0 but in files stamped with the clock,
+    /// as screen recordings are. Lengths and seeks count from it.
+    origin_ms: u64,
 }
 
 /// Symphonia's codecs plus Opus.
@@ -127,7 +132,15 @@ fn apply_tags(meta: &mut TrackMeta, rev: &MetadataRevision) {
             Some(StandardTagKey::Artist) => set(&mut meta.artist),
             Some(StandardTagKey::Album) => set(&mut meta.album),
             Some(StandardTagKey::AlbumArtist) => set(&mut meta.album_artist),
-            Some(StandardTagKey::Date) | Some(StandardTagKey::OriginalDate) => set(&mut meta.year),
+            Some(StandardTagKey::Date) => set(&mut meta.year),
+            Some(StandardTagKey::OriginalDate) => {
+                set(&mut meta.original_date);
+                set(&mut meta.year);
+            }
+            Some(StandardTagKey::Bpm) => set(&mut meta.bpm),
+            Some(StandardTagKey::Label) => set(&mut meta.label),
+            Some(StandardTagKey::ContentGroup) => set(&mut meta.grouping),
+            Some(StandardTagKey::MusicBrainzRecordingId) => set(&mut meta.musicbrainz_track_id),
             Some(StandardTagKey::Genre) => set(&mut meta.genre),
             Some(StandardTagKey::TrackNumber) => set(&mut meta.track),
             Some(StandardTagKey::DiscNumber) => set(&mut meta.disc),
@@ -181,17 +194,14 @@ impl Decoder {
             apply_tags(&mut meta, rev);
         }
         let (track, codec) = audio_track(reader.as_ref())?;
+        let first = first_packet(reader.as_mut(), track.id);
         let params = &track.codec_params;
         let sample_rate = params.sample_rate.unwrap_or(44_100);
         let channels = params.channels.map(|c| c.count() as u16).unwrap_or(2);
-        // `n_frames` is in time-base units (milliseconds for Matroska), not samples.
-        let length_ms = params.n_frames.map(|n| match params.time_base {
-            Some(tb) => {
-                let t = tb.calc_time(n);
-                t.seconds * 1000 + (t.frac * 1000.0) as u64
-            }
-            None => n * 1000 / sample_rate as u64,
-        });
+        let ms = |ts| millis(params.time_base, ts, sample_rate);
+        let origin_ms = first.as_ref().map_or(0, |p| ms(p.ts()));
+        // `n_frames` is the time the track ends, which a late start makes no length.
+        let length_ms = params.n_frames.map(|n| ms(n).saturating_sub(origin_ms));
         let codec_name = codecs().get_codec(params.codec).map(|d| d.short_name.to_uppercase()).unwrap_or_default();
         let bitrate_kbps = match (params.bits_per_sample, length_ms, byte_len) {
             // Lossless/PCM: average over the file is the honest figure.
@@ -203,6 +213,9 @@ impl Decoder {
         meta.channels = Some(channels);
         meta.codec = Some(codec_name.clone());
         meta.bitrate_kbps = bitrate_kbps;
+        // A lossy codec's bit depth is what it decodes to, not what was recorded.
+        let lossless = codec_name.starts_with("PCM") || ["FLAC", "ALAC", "WAVPACK"].contains(&codec_name.as_str());
+        meta.bits_per_sample = params.bits_per_sample.filter(|_| lossless);
         let info = StreamInfo { sample_rate, channels, length_ms, bitrate_kbps, codec: codec_name, seekable };
         Ok((
             Decoder {
@@ -218,6 +231,8 @@ impl Decoder {
                 packets_seen: 0,
                 length_known: length_ms.is_some(),
                 songs: None,
+                first,
+                origin_ms,
             },
             meta,
         ))
@@ -243,7 +258,7 @@ impl Decoder {
     /// Appends the next chunk of interleaved stereo samples to `out`.
     pub fn next(&mut self, out: &mut Vec<f32>) -> Result<Status, String> {
         loop {
-            let packet = match self.reader.next_packet() {
+            let packet = match self.first.take().map_or_else(|| self.reader.next_packet(), Ok) {
                 Ok(p) => p,
                 Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(Status::Eof),
                 // A new stream of a chain (the next song of an Ogg radio):
@@ -316,7 +331,9 @@ impl Decoder {
 
     /// Seeks to `ms`, returns the position actually reached.
     pub fn seek(&mut self, ms: u64) -> Result<u64, String> {
-        let time = Time::new(ms / 1000, (ms % 1000) as f64 / 1000.0);
+        self.first = None;
+        let at = ms + self.origin_ms;
+        let time = Time::new(at / 1000, (at % 1000) as f64 / 1000.0);
         let seeked = self
             .reader
             .seek(SeekMode::Accurate, SeekTo::Time { time, track_id: Some(self.track_id) })
@@ -324,14 +341,32 @@ impl Decoder {
         self.codec.reset();
         self.skip_frames = seeked.required_ts.saturating_sub(seeked.actual_ts);
         let tb = self.reader.tracks().iter().find(|t| t.id == self.track_id).and_then(|t| t.codec_params.time_base);
-        let reached = match tb {
-            Some(tb) => {
-                let t = tb.calc_time(seeked.required_ts);
-                t.seconds * 1000 + (t.frac * 1000.0) as u64
-            }
-            None => ms,
-        };
-        Ok(reached)
+        let reached = if tb.is_some() { millis(tb, seeked.required_ts, self.info.sample_rate) } else { at };
+        Ok(reached.saturating_sub(self.origin_ms))
+    }
+}
+
+/// A time stamp of a track in milliseconds: in its time base, or in
+/// frames at `rate` when it has none.
+fn millis(tb: Option<TimeBase>, ts: u64, rate: u32) -> u64 {
+    match tb {
+        Some(tb) => {
+            let t = tb.calc_time(ts);
+            t.seconds * 1000 + (t.frac * 1000.0) as u64
+        }
+        None => ts * 1000 / rate.max(1) as u64,
+    }
+}
+
+/// The first packet of `track`, the ones of other tracks before it
+/// skipped; none when the stream has none to read yet.
+fn first_packet(reader: &mut dyn FormatReader, track: u32) -> Option<Packet> {
+    loop {
+        match reader.next_packet() {
+            Ok(p) if p.track_id() == track => return Some(p),
+            Ok(_) => {}
+            Err(_) => return None,
+        }
     }
 }
 
@@ -425,6 +460,27 @@ mod tests {
             let level = rms(&out[4_800..out.len() - 4_800]);
             assert!((0.32..0.39).contains(&level), "{name}: RMS {level}");
         }
+    }
+
+    #[test]
+    fn only_a_lossless_file_has_a_bit_depth() {
+        let depth = |name| read_meta(&fixture(name)).unwrap().bits_per_sample;
+        assert_eq!((depth("silence.flac"), depth("silence.wav")), (Some(16), Some(16)));
+        assert_eq!((depth("tone.webm"), depth("silence.mp3")), (None, None), "a lossy codec's depth is what it decodes to");
+    }
+
+    #[test]
+    fn a_file_whose_time_starts_late_is_as_long_as_its_sound_and_seeks_within_it() {
+        // Screen recordings stamp their packets with the clock: this tone's time starts at 100000 s.
+        let path = fixture("tone-late.mka");
+        assert_eq!(read_meta(&path).unwrap().length_ms, Some(1000));
+        let (mut dec, _) = Decoder::open_file(&path).unwrap();
+        assert_eq!(dec.info.length_ms, Some(1000));
+        assert_eq!(dec.seek(500).unwrap(), 500, "half way in, not at the clock's time");
+        let mut out = Vec::new();
+        while let Status::Data = dec.next(&mut out).unwrap() {}
+        let frames = out.len() / 2;
+        assert!((3_800..=4_200).contains(&frames), "the second half of a second at 8 kHz: {frames} frames");
     }
 
     /// `first`, then `second`, as an Ogg radio sends one song after another:

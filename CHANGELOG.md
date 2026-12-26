@@ -6,6 +6,130 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-23
+
+### Changed
+
+- **The library is kept in `library.jsonl`**, one JSON object per track,
+  its tags under their standard names (`albumartist`, `tracknumber`,
+  `date`...). Each track keeps only the values it has, and keys Popamp
+  does not know are kept, so the file can grow without changing its
+  form. The first start reads `library.txt` once into the new file and
+  leaves the old one where it was.
+- The library now also keeps the album artist, disc, composer, BPM,
+  original date, label, grouping, MusicBrainz track ID, ReplayGain,
+  sample rate, channels, bit depth and codec of each track.
+
+- **Plug-in API 2.0.** A track's tags are one record for the library and
+  plug-ins, the same as a line of `library.jsonl`; plug-ins built for
+  API 1.x stay off with a message until they are rebuilt. A plug-in's
+  stream may be opened with headers (a token a server wants).
+
+### Added
+
+- **The library's columns move and show where they meet.** A column's
+  name carried along the header puts the column where it is let go,
+  with its width; a bar shows where it will go. A thin line marks where
+  two columns meet, the place to take to make one wider. A click on a
+  name sorts when the button is let go, so carrying one does not sort.
+- **Edit metadata for selection** (Shift+E in the playlist, and in the
+  library's menu of tracks): one window changes the tags of all the
+  picked files at once, as in Winamp (#91). It holds the fields files
+  share (artist, album, album artist, year, genre, disc, composer,
+  comment) and the cover; titles and track numbers stay each file's
+  own. A value all the files have is filled in, a field where they
+  differ is marked with a star, and only the fields ticked (typing
+  ticks one) are written, an empty ticked one clearing it in all.
+- **Copy to library…, Move to library… and Organize files…**, ported
+  from Strawberry: the playlist's menu offers Copy and Move for files
+  outside the library and Organize files… for its own tracks, as does the
+  library's. Its Organize Files window picks the library folder (by its
+  full path, with the disk's free space bar under it: used, new songs,
+  available), keeps or deletes the originals, names the files from a format of tags
+  (`%albumartist/%album{ (Disc %disc)}/{%track - }…%title.%extension` by
+  default, with Insert… for the tags) with Strawberry's options (remove
+  problematic characters, FAT or ASCII only, spaces to underscores,
+  overwrite, copy the album cover), and previews every new path; a track
+  without a title or number, or more than the disk has room for, gets
+  no OK. Moved tracks keep their place in
+  the playlists and their plays and ratings, and what failed is listed
+  after.
+- **Remove duplicates from playlist**, from Strawberry, in the
+  playlist's menu and in the menu of the library's own playlists (not
+  smart playlists or plug-ins' lists), beside Remove missing files,
+  which those menus now offer too: tracks with the same title, artist
+  and album are one song, and the one with the highest bitrate stays;
+  untagged files repeat only themselves.
+- **The library's folders in Preferences**, as Strawberry's Collection
+  page: the list with Add new folder… and Remove folder, and a tick to
+  delete a folder outside the library that moving its files left empty
+  (the library's own folders always stay).
+- **HLS streams** (`.m3u8`), as many stations now send, the BBC's among
+  them: Popamp reads the station's list of short pieces again for the
+  new ones and plays them as one stream, the best bitrate up to
+  320 kbps when the list offers several. Pieces of AAC or MP3, bare or
+  in MPEG-TS, are played; encrypted and fMP4 ones are not, nor is
+  seeking in a recorded HLS broadcast.
+- **Recording a station.** *Record the stream* in the Playback menu
+  (and the Stop button's) copies the station playing into a file, as it
+  was sent, without converting it, until it is picked again or the
+  station stops. Files are named after the station and the time, as
+  `BBC Radio 6 Music 2026-12-22 18-05-09.aac`, in the folder set in
+  Preferences, Internet (`Popamp` in the music folder at first). MP3
+  and AAC streams, HLS ones too, can be recorded; Ogg, Opus and FLAC
+  streams cannot yet.
+- **22 more library columns**, hidden until picked in the menu of
+  columns, in three submenus: more tags (album artist, disc, composer,
+  original date, BPM, label, grouping, MusicBrainz ID), file and sound
+  (format, sample rate, channels, bit depth, track and album gain, size,
+  modified) and internet (published, popularity, description, country,
+  language, website) for tracks from plug-ins. Each shows one key of
+  the track's record and sorts by it: numbers by value, text naturally.
+
+### Fixed
+
+- **Tracks carried from the library into the playlist come at once.**
+  The library had found the files and their CUE sheets already, yet each
+  one was looked for on the disk again (its folder read, an album file
+  opened for a sheet inside): 1600 tracks took seconds on a slow disk.
+  The same goes for Enqueue and Play next.
+- **A big playlist starts at once** (#112). The playlist's tags come
+  from the library, and for files outside it from `tags.jsonl`, which
+  keeps the tags read before with each file's size and time: a file is
+  read again only when it changed. The library's scan at start waits
+  five seconds, so the track opened with the player plays first, and
+  tags it finds changed reach the playlist.
+- **The library's scan gives way to playback.** Its thread runs at the
+  lowest processor and disk priority (Linux, Windows), and what it reads
+  reaches the library as it goes, 200 tracks at a time, written every
+  ten seconds: the lists fill while it runs, and a scan cut short does
+  not start over.
+- **A scan no longer opens every FLAC, APE and WavPack file** to look for
+  a CUE sheet inside: one that did not change is listed as it was. The
+  log tells how many tracks a scan went through, read again, and how long
+  it took.
+- **Popamp starts on a Windows without the Visual C++
+  Redistributable.** A fresh Windows has none, and there the player did
+  not start at all (error 0xC0000135, a DLL not found). The C runtime is
+  now linked into `popamp.exe`, and the runtime's DLLs that the Opus and
+  libopenmpt DLLs need come with the installer and the zip.
+- **Remove missing files keeps the tracks of a CUE sheet** that is
+  there; it took them for files gone missing.
+- **Ratings and plays of internet streams are kept.** Tidying the
+  statistics after a scan took a stream for a file gone missing and
+  forgot its stars and plays after thirty days.
+- **Screen recordings and other files whose time starts late have their
+  real length.** A Matroska file stamped with the clock (as screen
+  recorders write them) showed a length of decades and could not seek;
+  lengths and seeks now count from the first sound.
+- **A shutdown or a crash keeps the playlist and the plug-ins you
+  allowed.** Both were written only when Popamp quit: logging out with
+  it open lost the playlist's changes, and a plug-in just switched on
+  was off again. The playlist is now written a moment after it changes,
+  and a plug-in's permissions and settings at once.
+- **File info shows its keys in your language**, and no longer lists the
+  fields again below the boxes in languages other than English.
+
 ## [1.5.1] - 2026-12-22
 
 ### Fixed
@@ -1036,7 +1160,8 @@ First release.
 - **Packaging:** desktop entry, `.wsz` MIME type, icons and a per-user
   install script.
 
-[Unreleased]: https://github.com/popamp/popamp/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/popamp/popamp/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/popamp/popamp/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/popamp/popamp/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/popamp/popamp/compare/v1.4.2...v1.5.0
 [1.4.2]: https://github.com/popamp/popamp/compare/v1.4.1...v1.4.2

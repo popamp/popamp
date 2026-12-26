@@ -6,7 +6,8 @@
 
 use crate::fileinfo::{AlbumArt, FileInfo};
 #[cfg(linux_like)]
-use crate::filetypes::Group;
+#[cfg(linux_like)]
+use crate::filetypes::{Group, FORMATS};
 use crate::i18n::Lang;
 use crate::model::{Model, UiReq};
 use crate::museum::{self, Fetched, Job};
@@ -34,6 +35,7 @@ pub enum PanelKind {
     History,
     ReplayGainScan,
     SmartPlaylist,
+    Organize,
 }
 
 /// What a button or check box in a panel stands for.
@@ -44,12 +46,14 @@ pub enum Act {
     /// Picks a picture for the cover in File info.
     ChangeCover,
     RemoveCover,
+    /// The tick that says File info writes a field into all the files.
+    WriteField,
     Flag(Flag),
     /// A section of Preferences was picked.
     Section,
-    /// A file type check box, read on OK.
+    /// Ticks these file types and clears the others.
     #[cfg(linux_like)]
-    FileType,
+    TickTypes(Ticks),
     /// Opens the system's default apps.
     #[cfg(windows)]
     DefaultApps,
@@ -65,6 +69,14 @@ pub enum Act {
     RemoveShortcut,
     /// Forgets the plays and ratings of the files that are gone.
     ForgetMissing,
+    /// Organize Files: a naming option was ticked; its defaults back; its
+    /// settings kept.
+    OrganizeOption,
+    RestoreDefaults,
+    SaveSettings,
+    /// Adds a folder to the collection, or takes the one picked out.
+    AddFolder,
+    RemoveFolder,
     /// Adds a rule to the smart playlist, in the group at this row or at
     /// the end.
     SmartAdd(Option<usize>),
@@ -98,6 +110,7 @@ pub enum Panel {
     Skins(SkinBrowser),
     History(crate::history::HistoryPanel),
     Scan(crate::scan::ScanPanel),
+    Organize(crate::organize::OrganizeDialog),
     Smart(crate::smart_edit::SmartEditor),
 }
 
@@ -118,6 +131,7 @@ impl Panel {
             PanelKind::SkinBrowser => Panel::Skins(SkinBrowser::new(model)),
             PanelKind::History => Panel::History(crate::history::HistoryPanel::new(model)),
             PanelKind::ReplayGainScan => Panel::Scan(crate::scan::ScanPanel::new(model)),
+            PanelKind::Organize => Panel::Organize(crate::organize::OrganizeDialog::new(model)),
             PanelKind::SmartPlaylist => Panel::Smart(crate::smart_edit::SmartEditor::new(model)),
         }
     }
@@ -133,6 +147,7 @@ impl Panel {
             Panel::Skins(_) => PanelKind::SkinBrowser,
             Panel::History(_) => PanelKind::History,
             Panel::Scan(_) => PanelKind::ReplayGainScan,
+            Panel::Organize(_) => PanelKind::Organize,
             Panel::Smart(_) => PanelKind::SmartPlaylist,
         }
     }
@@ -148,6 +163,7 @@ impl Panel {
             Panel::Skins(_) => tr!("window.skinBrowser"),
             Panel::History(_) => tr!("window.history"),
             Panel::Scan(_) => tr!("window.replayGainScan"),
+            Panel::Organize(_) => tr!("organize.title"),
             Panel::Smart(_) => tr!("window.smartPlaylist"),
         }
     }
@@ -163,6 +179,7 @@ impl Panel {
             Panel::Skins(p) => &p.form,
             Panel::History(p) => &p.form,
             Panel::Scan(p) => &p.form,
+            Panel::Organize(p) => &p.form,
             Panel::Smart(p) => &p.form,
         }
     }
@@ -178,6 +195,7 @@ impl Panel {
             Panel::Skins(p) => &mut p.form,
             Panel::History(p) => &mut p.form,
             Panel::Scan(p) => &mut p.form,
+            Panel::Organize(p) => &mut p.form,
             Panel::Smart(p) => &mut p.form,
         }
     }
@@ -195,6 +213,7 @@ impl Panel {
             Panel::Skins(p) => p.handle(ev, model),
             Panel::History(p) => p.handle(ev, model),
             Panel::Scan(p) => p.handle(ev, model),
+            Panel::Organize(p) => p.handle(ev, model),
             Panel::Smart(p) => p.handle(ev, model),
         }
     }
@@ -244,7 +263,7 @@ impl Panel {
             Panel::Skins(p) => p.refresh(model),
             Panel::History(p) => p.refresh(model),
             Panel::Scan(p) => p.refresh(model),
-            Panel::Prefs(p) => p.plugins.refresh(&mut p.form, p.pages, model),
+            Panel::Prefs(p) => p.show_folders(model) | p.plugins.refresh(&mut p.form, p.pages, model),
             _ => false,
         }
     }
@@ -270,8 +289,9 @@ impl Panel {
     }
 }
 
-pub(crate) fn button(form: &mut Form<Act>, x: i32, y: i32, label: &str, action: Act, default: bool) {
-    form.add(Rect::new(x, y, BUTTON.0, BUTTON.1), Widget::Button { label: label.into(), action, default });
+/// Adds a button; returns its index.
+pub(crate) fn button(form: &mut Form<Act>, x: i32, y: i32, label: &str, action: Act, default: bool) -> usize {
+    form.add(Rect::new(x, y, BUTTON.0, BUTTON.1), Widget::Button { label: label.into(), action, default })
 }
 
 // --- Jump to file ---------------------------------------------------------------
@@ -305,7 +325,7 @@ impl JumpToFile {
         let mut form = Form::new(w, 10 + 24 + 8 + list_h + 10 + BUTTON.1 + 10);
         form.add(Rect::new(10, 10, 70, 24), Widget::Label { text: tr!("jumpToFile.searchFor").into(), dim: false });
         let search = form.add(Rect::new(80, 10, w - 90, 24), Widget::Input { text: String::new(), cursor: 0 });
-        let list = form.add(Rect::new(10, 42, w - 20, list_h), Widget::List { rows: vec![], selected: None, scroll: 0 });
+        let list = form.add(Rect::new(10, 42, w - 20, list_h), Widget::list());
         let by = 42 + list_h + 10;
         button(&mut form, w - 2 * BUTTON.0 - 16, by, tr!("jumpToFile.jump"), Act::Ok, true);
         button(&mut form, w - BUTTON.0 - 10, by, tr!("common.close"), Act::Close, false);
@@ -372,6 +392,8 @@ pub enum Flag {
     ScanPeriodically,
     ListPanes,
     LibraryTopStrip,
+    RemoveEmptyFolders,
+    DeleteSkipTrash,
 }
 
 impl Flag {
@@ -398,6 +420,8 @@ impl Flag {
             Flag::ScanPeriodically => tr!("prefs.option.scanFoldersPeriodically"),
             Flag::ListPanes => tr!("prefs.option.artistsAlbumsInPlaylists"),
             Flag::LibraryTopStrip => tr!("prefs.option.libraryTopStrip"),
+            Flag::RemoveEmptyFolders => tr!("prefs.option.removeEmptyFolders"),
+            Flag::DeleteSkipTrash => tr!("prefs.option.deleteSkipTrash"),
         }
     }
 
@@ -437,6 +461,8 @@ impl Flag {
             Flag::ScanPeriodically => &mut s.ml_rescan,
             Flag::ListPanes => &mut s.ml_list_panes,
             Flag::LibraryTopStrip => &mut s.ml_top_strip,
+            Flag::RemoveEmptyFolders => &mut s.ml_remove_empty_folders,
+            Flag::DeleteSkipTrash => &mut s.delete_skip_trash,
         }
     }
 
@@ -480,6 +506,7 @@ pub enum Field {
     ReadAheadMb,
     Proxy,
     StreamBufferS,
+    RecordFolder,
     SoundFont,
     ListenPercent,
     RescanMinutes,
@@ -496,6 +523,7 @@ impl Field {
             Field::ReadAheadMb => tr!("prefs.field.readAheadMb"),
             Field::Proxy => tr!("prefs.field.httpProxy"),
             Field::StreamBufferS => tr!("prefs.field.streamBufferS"),
+            Field::RecordFolder => tr!("prefs.field.recordFolder"),
             Field::SoundFont => tr!("prefs.field.midiSoundFont"),
             Field::ListenPercent => tr!("prefs.field.countPlayAfterHearing"),
             Field::RescanMinutes => tr!("prefs.field.scanEveryMinutes"),
@@ -512,6 +540,7 @@ impl Field {
             Field::ReadAheadMb => s.read_ahead_mb.to_string(),
             Field::Proxy => s.proxy.clone(),
             Field::StreamBufferS => s.stream_buffer_s.to_string(),
+            Field::RecordFolder => record_folder_shown(&s.record_folder),
             Field::SoundFont => s.soundfont.clone(),
             Field::ListenPercent => s.listen_percent.to_string(),
             Field::RescanMinutes => s.ml_rescan_minutes.to_string(),
@@ -546,7 +575,12 @@ impl Field {
             Field::SoundFont if !text.trim().is_empty() && !std::path::Path::new(text.trim()).is_file() => {
                 Err(tr!("prefs.field.soundFontMissing").into())
             }
-            Field::TitleFormat | Field::Proxy | Field::SoundFont => Ok(()),
+            Field::RecordFolder
+                if popamp_core::home::expanded(text.trim(), std::env::home_dir().as_deref()).is_none_or(|p| !p.is_absolute()) =>
+            {
+                Err(tr!("prefs.field.recordFolderWhole").into())
+            }
+            Field::TitleFormat | Field::Proxy | Field::SoundFont | Field::RecordFolder => Ok(()),
         }
     }
 
@@ -563,6 +597,9 @@ impl Field {
             Field::ListenPercent => model.settings_mut().listen_percent = n(),
             Field::RescanMinutes => model.settings_mut().ml_rescan_minutes = n(),
             Field::Proxy => model.settings_mut().proxy = text.trim().to_string(),
+            // The folder shown when none is set stays unset: it follows the music folder.
+            Field::RecordFolder if text.trim() == record_folder_shown("") => model.settings_mut().record_folder.clear(),
+            Field::RecordFolder => model.settings_mut().record_folder = text.trim().to_string(),
             Field::SoundFont => model.settings_mut().soundfont = text.trim().to_string(),
             Field::TitleFormat => {
                 if text != model.settings().titlefmt {
@@ -571,6 +608,46 @@ impl Field {
             }
         }
     }
+}
+
+/// The tags the title format's Insert… offers: their names, as the
+/// library's columns call them, and their fields.
+fn title_tags() -> Vec<(&'static str, &'static str)> {
+    vec![
+        (tr!("library.column.artist"), "artist"),
+        (tr!("library.column.title"), "title"),
+        (tr!("library.column.album"), "album"),
+        (tr!("library.column.albumArtist"), "albumartist"),
+        (tr!("library.column.trackNumber"), "tracknumber"),
+        (tr!("library.column.disc"), "discnumber"),
+        (tr!("library.column.year"), "year"),
+        (tr!("library.column.originalDate"), "originaldate"),
+        (tr!("library.column.genre"), "genre"),
+        (tr!("library.column.composer"), "composer"),
+        (tr!("library.column.grouping"), "grouping"),
+        (tr!("library.column.label"), "label"),
+        (tr!("library.column.comment"), "comment"),
+        (tr!("library.column.time"), "length"),
+        (tr!("library.column.bpm"), "bpm"),
+        (tr!("library.column.codec"), "codec"),
+        (tr!("library.column.bitRate"), "bitrate"),
+        (tr!("library.column.sampleRate"), "samplerate"),
+        (tr!("library.column.channels"), "channels"),
+        (tr!("library.column.bitDepth"), "bitspersample"),
+        (tr!("library.column.fileName"), "filename"),
+    ]
+}
+
+/// The tags of [`title_tags`] as the drop-down shows them: the name and
+/// what goes into the format.
+fn title_tags_shown() -> Vec<String> {
+    title_tags().into_iter().map(|(label, field)| format!("{label}  %{field}%")).collect()
+}
+
+/// The folder recordings go to, `~` for the home.
+fn record_folder_shown(setting: &str) -> String {
+    let home = std::env::home_dir();
+    popamp_core::home::shown(&crate::recording::folder(setting, home.as_deref()), home.as_deref())
 }
 
 /// The label and drop-down of the language in `r`, with `code` picked
@@ -590,6 +667,26 @@ fn missing_text(model: &Model) -> String {
     match model.library.lib.stats.missing() {
         0 => trn!(days, "prefs.field.missingKeptDays"),
         n => trn!(n, "prefs.field.nMissingKeptDays", days),
+    }
+}
+
+/// Which file types a button of the File types page ticks.
+#[cfg(linux_like)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ticks {
+    All,
+    Audio,
+    None,
+}
+
+#[cfg(linux_like)]
+impl Ticks {
+    fn takes(self, group: Group) -> bool {
+        match self {
+            Ticks::All => true,
+            Ticks::Audio => group == Group::Audio,
+            Ticks::None => false,
+        }
     }
 }
 
@@ -614,13 +711,22 @@ enum Section {
     Playback,
     Library,
     Desktop,
+    FileTypes,
     Internet,
     Shortcuts,
 }
 
 impl Section {
-    const ALL: [Section; 7] =
-        [Section::Windows, Section::Playlist, Section::Playback, Section::Library, Section::Desktop, Section::Internet, Section::Shortcuts];
+    const ALL: [Section; 8] = [
+        Section::Windows,
+        Section::Playlist,
+        Section::Playback,
+        Section::Library,
+        Section::Desktop,
+        Section::FileTypes,
+        Section::Internet,
+        Section::Shortcuts,
+    ];
 
     fn label(self) -> &'static str {
         match self {
@@ -629,6 +735,7 @@ impl Section {
             Section::Playback => tr!("prefs.page.playback"),
             Section::Library => tr!("prefs.page.mediaLibrary"),
             Section::Desktop => tr!("prefs.page.desktop"),
+            Section::FileTypes => tr!("prefs.page.fileTypes"),
             Section::Internet => tr!("prefs.page.internet"),
             Section::Shortcuts => tr!("prefs.page.shortcuts"),
         }
@@ -641,10 +748,17 @@ impl Section {
             }
             Section::Playlist => &[Flag::DimInactive, Flag::ShowNumbers, Flag::ZeroPad],
             Section::Playback => &[Flag::AutoAdvance, Flag::KeepScanOpen],
-            Section::Library => &[Flag::ScanAtStart, Flag::ScanPeriodically, Flag::ListPanes, Flag::LibraryTopStrip],
+            Section::Library => &[
+                Flag::ScanAtStart,
+                Flag::ScanPeriodically,
+                Flag::ListPanes,
+                Flag::LibraryTopStrip,
+                Flag::RemoveEmptyFolders,
+                Flag::DeleteSkipTrash,
+            ],
             Section::Desktop => &[Flag::TrayIcon, Flag::MinimizeToTray, Flag::NotifyTracks, Flag::GlobalHotkeys],
             Section::Internet => &[Flag::CheckUpdates],
-            Section::Shortcuts => &[],
+            Section::FileTypes | Section::Shortcuts => &[],
         }
     }
 
@@ -652,21 +766,21 @@ impl Section {
         match self {
             Section::Playlist => &[Field::FontSize, Field::TitleFormat],
             Section::Playback => &[Field::FadeMs, Field::CrossfadeMs, Field::BufferMs, Field::ReadAheadMb, Field::SoundFont],
-            Section::Internet => &[Field::Proxy, Field::StreamBufferS],
+            Section::Internet => &[Field::Proxy, Field::StreamBufferS, Field::RecordFolder],
             Section::Library => &[Field::RescanMinutes, Field::ListenPercent],
-            Section::Windows | Section::Desktop | Section::Shortcuts => &[],
+            Section::Windows | Section::Desktop | Section::FileTypes | Section::Shortcuts => &[],
         }
     }
 }
 
 pub struct Preferences {
     form: Form<Act>,
-    /// Where the default players are chosen, and the check box of each
-    /// group in [`Group::ALL`] order.
+    /// Where the default players are chosen, and the list with a check
+    /// box for each format, in [`FORMATS`] order.
     #[cfg_attr(not(linux_like), allow(dead_code))]
     file_types: FileTypes,
     #[cfg(linux_like)]
-    type_checks: [usize; 3],
+    type_list: usize,
     fields: Vec<(Field, usize)>,
     /// The devices to play on, and the list that shows them.
     devices: Vec<Device>,
@@ -674,8 +788,13 @@ pub struct Preferences {
     status: usize,
     /// Tells how many tracks' plays and ratings wait for their file.
     missing_note: usize,
+    /// The collection's folders, as Strawberry's Collection page lists them.
+    folder_list: usize,
+    folders: Vec<String>,
     /// The drop-down of languages: the system's, then [`Lang::ALL`].
     language: usize,
+    /// The Insert… drop-down of tags under the title format.
+    pub(crate) title_tags: usize,
     shortcuts: ShortcutEditor,
     /// The list of pages on the left.
     pages: usize,
@@ -713,7 +832,7 @@ impl ShortcutEditor {
         }
         let y = y + 20;
         let list_h = SHORTCUT_ROWS * ROW_H + 4;
-        let list = form.add_on(page, Rect::new(x, y, w, list_h), Widget::List { rows: vec![], selected: None, scroll: 0 });
+        let list = form.add_on(page, Rect::new(x, y, w, list_h), Widget::list());
         let y = y + list_h + 8;
         let names = |v: &[&'static str]| v.iter().map(|s| crate::i18n::tr(s).to_string()).collect::<Vec<_>>();
         let mut choice = |n: i32, options: Vec<String>| {
@@ -781,6 +900,11 @@ impl ShortcutEditor {
     }
 }
 
+/// Rows the list of file types shows at once.
+#[cfg(linux_like)]
+const TYPE_ROWS: i32 = 12;
+/// Rows the list of the collection's folders shows at once.
+const FOLDER_ROWS: i32 = 4;
 /// Rows the device list shows at once.
 const DEVICE_ROWS: i32 = 4;
 /// The labels of the typed values in Preferences: "Count a play after
@@ -788,20 +912,32 @@ const DEVICE_ROWS: i32 = 4;
 const LABEL_W: i32 = 172;
 
 impl Preferences {
+    /// Lists the collection's folders again; true when they changed.
+    fn show_folders(&mut self, model: &Model) -> bool {
+        if self.folders == model.library.lib.folders {
+            return false;
+        }
+        self.folders = model.library.lib.folders.clone();
+        self.form.set_rows(self.folder_list, self.folders.clone(), None);
+        true
+    }
+
     fn new(model: &Model, mut devices: Vec<Device>, file_types: FileTypes) -> Preferences {
         let s = model.settings();
-        let w = 560;
+        let w = 680;
         let mut form = Form::new(w, 0);
         let mut entries: Vec<PageEntry> = Section::ALL.iter().map(|p| PageEntry::top(p.label())).collect();
         let (x0, cw) = (160, w - 170);
         let mut bottom = 14 + entries.len() as i32 * PAGE_H;
         let mut fields = Vec::new();
         #[cfg(linux_like)]
-        let mut type_checks = [0; 3];
+        let mut type_list = 0;
         let mut device_list = 0;
         let mut shortcuts = None;
         let mut missing_note = 0;
+        let mut folder_list = 0;
         let mut language = 0;
+        let mut title_tags = 0;
         for (page, section) in Section::ALL.into_iter().enumerate() {
             let flags = section.flags();
             let rows = flags.len() as i32;
@@ -836,7 +972,7 @@ impl Preferences {
                         Rect::new(x0 + 4, y, LABEL_W, 24),
                         Widget::Label { text: tr!("prefs.outputDevice").into(), dim: false },
                     );
-                    let list = Widget::List { rows: vec![], selected: None, scroll: 0 };
+                    let list = Widget::list();
                     let r = Rect::new(x0 + 4 + LABEL_W, y, cw - 4 - LABEL_W, DEVICE_ROWS * ROW_H + 4);
                     device_list = form.add_on(page, r, list);
                     form.set_rows(device_list, devices.iter().map(|d| d.label.clone()).collect(), current);
@@ -852,33 +988,47 @@ impl Preferences {
                 Section::Desktop => {
                     language = language_choice(&mut form, page, Rect::new(x0 + 4, y, cw - 4, 24), &s.language);
                     y += 34;
-                    form.add_on(page, Rect::new(x0, y, cw, 22 + 3 * 22), Widget::Group { label: tr!("prefs.openWithPopamp").into() });
+                }
+                Section::FileTypes => {
                     #[cfg(linux_like)]
                     {
-                        let on = file_types.defaults();
-                        type_checks = std::array::from_fn(|n| {
-                            let label = Group::ALL[n].label().into();
-                            let r = Rect::new(x0 + 12, y + 20 + n as i32 * 22, cw - 24, 20);
-                            form.add_on(page, r, Widget::Check { label, checked: on[n], action: Act::FileType })
-                        });
+                        let help = tr!("prefs.fileTypesHelp").into();
+                        form.add_on(page, Rect::new(x0 + 4, y - 10, cw - 8, 20), Widget::Label { text: help, dim: true });
+                        y += 14;
+                        let r = Rect::new(x0 + 4, y, cw - 8, TYPE_ROWS * ROW_H + 4);
+                        type_list = form.add_on(page, r, Widget::list());
+                        form.set_rows(type_list, FORMATS.iter().map(|f| format!("{}\t{}", f.ext, f.about)).collect(), None);
+                        form.set_ticks(type_list, file_types.defaults());
+                        y += r.h + 8;
+                        let buttons = [
+                            (tr!("prefs.ticksAudio"), Ticks::Audio),
+                            (tr!("prefs.ticksAll"), Ticks::All),
+                            (tr!("prefs.ticksNone"), Ticks::None),
+                        ];
+                        for (n, (label, ticks)) in buttons.into_iter().enumerate() {
+                            let r = Rect::new(x0 + 4 + n as i32 * (BUTTON.0 + 26), y, BUTTON.0 + 20, BUTTON.1);
+                            form.add_on(page, r, Widget::Button { label: label.into(), action: Act::TickTypes(ticks), default: false });
+                        }
+                        y += BUTTON.1 + 10;
                     }
                     #[cfg(windows)]
                     {
                         let note = tr!("prefs.windowsDefaultApps").into();
-                        form.add_on(page, Rect::new(x0 + 12, y + 20, cw - 24, 24), Widget::Label { text: note, dim: false });
-                        let r = Rect::new(x0 + 12, y + 48, BUTTON.0 + 20, BUTTON.1);
+                        form.add_on(page, Rect::new(x0 + 12, y, cw - 24, 24), Widget::Label { text: note, dim: false });
+                        let r = Rect::new(x0 + 12, y + 28, BUTTON.0 + 20, BUTTON.1);
                         form.add_on(
                             page,
                             r,
                             Widget::Button { label: tr!("prefs.defaultApps").into(), action: Act::DefaultApps, default: false },
                         );
+                        y += 28 + BUTTON.1 + 10;
                     }
                     #[cfg(target_os = "macos")]
                     {
                         let note = tr!("prefs.macDefaultApps").into();
-                        form.add_on(page, Rect::new(x0 + 12, y + 20, cw - 24, 24), Widget::Label { text: note, dim: false });
+                        form.add_on(page, Rect::new(x0 + 12, y, cw - 24, 24), Widget::Label { text: note, dim: false });
+                        y += 34;
                     }
-                    y += 30 + 3 * 22;
                 }
                 Section::Library => {
                     let r = Rect::new(x0 + 4, y, cw - 8, 24);
@@ -890,6 +1040,31 @@ impl Preferences {
                         Widget::Button { label: tr!("prefs.forgetThemNow").into(), action: Act::ForgetMissing, default: false },
                     );
                     y += 28 + BUTTON.1 + 10;
+                    let note = tr!("prefs.foldersScanned").into();
+                    form.add_on(page, Rect::new(x0 + 4, y, cw - 8, 24), Widget::Label { text: note, dim: false });
+                    let r = Rect::new(x0 + 4, y + 26, cw - 8, FOLDER_ROWS * ROW_H + 4);
+                    folder_list = form.add_on(page, r, Widget::list());
+                    form.set_rows(folder_list, model.library.lib.folders.clone(), None);
+                    let by = y + 26 + FOLDER_ROWS * ROW_H + 10;
+                    let r = Rect::new(x0 + 4, by, BUTTON.0 + 40, BUTTON.1);
+                    form.add_on(
+                        page,
+                        r,
+                        Widget::Button { label: tr!("prefs.addNewFolder").into(), action: Act::AddFolder, default: false },
+                    );
+                    let r = Rect::new(x0 + 12 + BUTTON.0 + 40, by, BUTTON.0 + 40, BUTTON.1);
+                    form.add_on(
+                        page,
+                        r,
+                        Widget::Button { label: tr!("prefs.removeFolder").into(), action: Act::RemoveFolder, default: false },
+                    );
+                    y = by + BUTTON.1 + 10;
+                }
+                Section::Playlist => {
+                    let options = std::iter::once(tr!("organize.insert").to_string()).chain(title_tags_shown()).collect();
+                    let r = Rect::new(x0 + 4 + LABEL_W, y - 2, 200, 24);
+                    title_tags = form.add_on(page, r, Widget::Choice { options, selected: 0 });
+                    y += 30;
                 }
                 _ => {}
             }
@@ -913,13 +1088,16 @@ impl Preferences {
             form,
             file_types,
             #[cfg(linux_like)]
-            type_checks,
+            type_list,
             fields,
             devices,
             device_list,
             status,
             missing_note,
+            folder_list,
+            folders: model.library.lib.folders.clone(),
             language,
+            title_tags,
             shortcuts: shortcuts.expect("Preferences has a Shortcuts page"),
             pages,
             plugins,
@@ -944,13 +1122,31 @@ impl Preferences {
                 self.shortcuts.remove(&mut self.form);
                 true
             }
+            Event::Clicked(Act::AddFolder) => {
+                model.exec(Command::LibraryAddFolder);
+                true
+            }
+            Event::Clicked(Act::RemoveFolder) => {
+                let picked = self.form.selected(self.folder_list).and_then(|n| model.library.lib.folders.get(n).cloned());
+                if let Some(folder) = picked {
+                    model.library_remove_folder_at(&folder);
+                    self.show_folders(model);
+                }
+                true
+            }
             Event::Clicked(Act::ForgetMissing) => {
                 let n = model.forget_missing_stats();
                 self.form.set_label(self.missing_note, trn!(n, "prefs.forgotMissing"));
                 true
             }
             Event::Selected => {
+                self.insert_title_tag();
                 self.shortcuts.follow(&mut self.form);
+                true
+            }
+            #[cfg(linux_like)]
+            Event::Clicked(Act::TickTypes(ticks)) => {
+                self.form.set_ticks(self.type_list, FORMATS.iter().map(|f| ticks.takes(f.group)).collect());
                 true
             }
             #[cfg(windows)]
@@ -961,6 +1157,17 @@ impl Preferences {
             Event::Clicked(_) | Event::Cancel => false,
             _ => true,
         }
+    }
+
+    /// A tag picked in Insert… goes into the title format where its
+    /// cursor is, as `%tag%`; the drop-down shows Insert… again.
+    fn insert_title_tag(&mut self) {
+        let Some(n) = self.form.choice(self.title_tags).checked_sub(1) else { return };
+        let format = self.fields.iter().find(|&&(f, _)| f == Field::TitleFormat).map(|&(_, i)| i);
+        if let (Some(i), Some((_, tag))) = (format, title_tags().get(n)) {
+            self.form.insert_text(i, &format!("%{tag}%"));
+        }
+        self.form.set_choice(self.title_tags, 0);
     }
 
     /// Stores the typed values when all are valid; otherwise shows the first
@@ -993,7 +1200,7 @@ impl Preferences {
         model.pl_dirty += 1;
         // The rest is kept either way; a file that cannot be written says so.
         #[cfg(linux_like)]
-        if let Err(e) = self.file_types.set(self.type_checks.map(|i| self.form.checked(i))) {
+        if let Err(e) = self.file_types.set(self.form.ticks(self.type_list)) {
             self.form.set_label(self.status, e);
             return true;
         }
@@ -1017,7 +1224,7 @@ impl SkinBrowser {
     fn new(model: &Model) -> SkinBrowser {
         let (w, list_h) = (380, 4 + 16 * ROW_H);
         let mut form = Form::new(w, 10 + list_h + 10 + BUTTON.1 + 10);
-        let list = form.add(Rect::new(10, 10, w - 20, list_h), Widget::List { rows: vec![], selected: None, scroll: 0 });
+        let list = form.add(Rect::new(10, 10, w - 20, list_h), Widget::list());
         let by = 10 + list_h + 10;
         form.add(
             Rect::new(10, by, 120, BUTTON.1),
@@ -1109,7 +1316,7 @@ impl SkinMuseum {
         let search = form.add(Rect::new(10, 10, list_w - 80, 24), Widget::Input { text: String::new(), cursor: 0 });
         button(&mut form, 10 + list_w - 74, 10, tr!("common.search"), Act::Search, true);
         let list_h = 4 + 16 * ROW_H;
-        let list = form.add(Rect::new(10, 42, list_w, list_h), Widget::List { rows: vec![], selected: None, scroll: 0 });
+        let list = form.add(Rect::new(10, 42, list_w, list_h), Widget::list());
         button(&mut form, 10, 42 + list_h + 8, tr!("skinMuseum.more"), Act::More, false);
         let shot = form.add(Rect::new(10 + list_w + 10, 10, shot_w, shot_h), Widget::Image { image: None, note: String::new() });
         let y = 10 + shot_h + 14;
@@ -1251,14 +1458,14 @@ impl SkinMuseum {
 pub(crate) mod tests {
     use super::*;
     use crate::widgets::Key;
+    use popamp_core::meta::TrackMeta;
     use popamp_core::plformats::Item;
 
     pub(crate) fn songs(titles: &[&str]) -> Model {
         let mut m = Model::for_tests();
         let items = titles.iter().enumerate().map(|(i, t)| Item {
             location: format!("/music/{i}.mp3"),
-            title: Some(t.to_string()),
-            length_ms: None,
+            meta: TrackMeta { title: Some(t.to_string()), ..TrackMeta::default() },
         });
         m.on_expanded(items.collect(), crate::model::AddMode::Append);
         m
@@ -1373,7 +1580,7 @@ pub(crate) mod tests {
         let mut p = Panel::open(PanelKind::JumpToFile, &m);
         type_text(&mut p, &mut m, "a");
         m.on_expanded(
-            vec![Item { location: "/x.mp3".into(), title: Some("Delta".into()), length_ms: None }],
+            vec![Item { location: "/x.mp3".into(), meta: TrackMeta { title: Some("Delta".into()), ..TrackMeta::default() } }],
             crate::model::AddMode::Append,
         );
         p.playlist_changed(&m);
@@ -1565,6 +1772,58 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn insert_puts_a_tag_into_the_title_format_where_the_cursor_is() {
+        let mut m = songs(&[]);
+        let mut p = Panel::open(PanelKind::Preferences, &m);
+        retype(&mut p, &mut m, Field::TitleFormat, "%artist% - ");
+        let insert = match &p {
+            Panel::Prefs(pr) => pr.title_tags,
+            _ => unreachable!(),
+        };
+        let title = title_tags().iter().position(|&(_, f)| f == "title").unwrap() + 1;
+        // Where the form puts the long list of options, as the mouse finds it.
+        let r = reach(&mut p, &mut m, insert);
+        click(&mut p, &mut m, r);
+        let o = p.form().option_rect(insert, title);
+        click(&mut p, &mut m, Rect::new(o.x + 2, o.y + 4, 1, 1));
+        assert_eq!(p.form().choice(insert), 0, "back to Insert… for the next tag");
+        assert!(!press(&mut p, &mut m, Key::Enter));
+        assert_eq!(m.settings().titlefmt, "%artist% - %title%");
+    }
+
+    #[test]
+    fn every_tag_offered_for_the_title_format_is_one_it_knows() {
+        let meta = popamp_core::meta::TrackMeta {
+            title: Some("t".into()),
+            artist: Some("a".into()),
+            album: Some("b".into()),
+            album_artist: Some("aa".into()),
+            year: Some("1999".into()),
+            genre: Some("g".into()),
+            track: Some("1".into()),
+            disc: Some("1".into()),
+            comment: Some("c".into()),
+            composer: Some("w".into()),
+            length_ms: Some(1000),
+            bitrate_kbps: Some(320),
+            sample_rate: Some(44_100),
+            channels: Some(2),
+            bits_per_sample: Some(16),
+            codec: Some("MP3".into()),
+            bpm: Some("120".into()),
+            original_date: Some("1998".into()),
+            label: Some("l".into()),
+            grouping: Some("gr".into()),
+            ..Default::default()
+        };
+        let fields = popamp_core::meta::TrackFields { location: "/m/x/y.mp3", meta: Some(&meta) };
+        for (label, field) in title_tags() {
+            use popamp_core::atf::Fields;
+            assert!(fields.field(field).is_some(), "{label}: %{field}% shows nothing");
+        }
+    }
+
+    #[test]
     fn cancel_forgets_typed_preferences() {
         let mut m = songs(&[]);
         let mut p = Panel::open(PanelKind::Preferences, &m);
@@ -1607,10 +1866,21 @@ pub(crate) mod tests {
     }
 
     #[cfg(linux_like)]
-    fn type_check(p: &mut Panel, m: &mut Model, g: Group) -> Rect {
+    fn type_check(p: &mut Panel, m: &mut Model, ext: &str) -> Rect {
         let Panel::Prefs(pr) = &*p else { panic!("not preferences") };
-        let i = pr.type_checks[Group::ALL.iter().position(|&x| x == g).unwrap()];
-        reach(p, m, i)
+        let (list, row) = (pr.type_list, FORMATS.iter().position(|f| f.ext == ext).unwrap() as i32);
+        let r = reach(p, m, list);
+        if row >= TYPE_ROWS {
+            p.form_mut().wheel(r.x + 4, r.y + 4, -3);
+        }
+        let Widget::List { scroll, .. } = p.form().widget(list) else { unreachable!() };
+        Rect::new(r.x + 4, r.y + 2 + (row - *scroll as i32) * ROW_H, 10, ROW_H - 4)
+    }
+
+    #[cfg(linux_like)]
+    fn ticked(p: &Panel) -> Vec<&'static str> {
+        let Panel::Prefs(pr) = p else { panic!("not preferences") };
+        FORMATS.iter().zip(pr.form.ticks(pr.type_list)).filter(|(_, &on)| on).map(|(f, _)| f.ext).collect()
     }
 
     #[cfg(linux_like)]
@@ -1620,16 +1890,45 @@ pub(crate) mod tests {
         let types = test_types("ok");
         let root = types.config.parent().unwrap().to_path_buf();
         let mut p = Panel::Prefs(Preferences::new(&m, vec![], types));
-        let r = type_check(&mut p, &mut m, Group::Playlists);
-        click(&mut p, &mut m, r);
+        for name in ["FLAC", "PLS"] {
+            let r = type_check(&mut p, &mut m, name);
+            click(&mut p, &mut m, r);
+        }
         assert!(!root.exists(), "nothing written before OK");
         assert!(!press(&mut p, &mut m, Key::Enter));
         let Panel::Prefs(pr) = &p else { unreachable!() };
-        assert_eq!(pr.file_types.defaults(), [false, true, false]);
+        let on: Vec<&str> = FORMATS.iter().zip(pr.file_types.defaults()).filter(|(_, on)| *on).map(|(f, _)| f.ext).collect();
+        assert_eq!(on, ["FLAC", "PLS"]);
         let reopened = Panel::Prefs(Preferences::new(&m, vec![], test_types_at(&root)));
-        let Panel::Prefs(pr) = &reopened else { unreachable!() };
-        assert!(pr.form.checked(pr.type_checks[1]) && !pr.form.checked(pr.type_checks[0]), "shown ticked next time");
+        assert_eq!(ticked(&reopened), ["FLAC", "PLS"], "shown ticked next time");
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[cfg(linux_like)]
+    #[test]
+    fn the_buttons_tick_the_audio_all_or_none() {
+        let mut m = songs(&[]);
+        let mut p = Panel::Prefs(Preferences::new(&m, vec![], test_types("buttons")));
+        let button = |p: &Panel, t: Ticks| {
+            let Panel::Prefs(pr) = p else { panic!("not preferences") };
+            (0..).find(|&i| matches!(pr.form.widget(i), Widget::Button { action: Act::TickTypes(x), .. } if *x == t)).unwrap()
+        };
+        let press = |p: &mut Panel, m: &mut Model, r: Rect| {
+            p.form_mut().mouse_down(r.x + 2, r.y + 2, false);
+            let ev = p.form_mut().mouse_up(r.x + 2, r.y + 2);
+            p.handle(ev, m)
+        };
+        let audio = FORMATS.iter().filter(|f| f.group == Group::Audio).count();
+        for (t, want) in [(Ticks::All, FORMATS.len()), (Ticks::Audio, audio), (Ticks::None, 0)] {
+            let b = button(&p, t);
+            let r = reach(&mut p, &mut m, b);
+            press(&mut p, &mut m, r);
+            assert_eq!(ticked(&p).len(), want, "{t:?}");
+        }
+        let b = button(&p, Ticks::Audio);
+        let r = reach(&mut p, &mut m, b);
+        press(&mut p, &mut m, r);
+        assert!(ticked(&p).contains(&"MP3") && !ticked(&p).contains(&"CUE"));
     }
 
     #[cfg(linux_like)]
@@ -1644,7 +1943,7 @@ pub(crate) mod tests {
         let types = test_types("cancel");
         let root = types.config.parent().unwrap().to_path_buf();
         let mut p = Panel::Prefs(Preferences::new(&m, vec![], types));
-        let r = type_check(&mut p, &mut m, Group::Audio);
+        let r = type_check(&mut p, &mut m, "MP3");
         click(&mut p, &mut m, r);
         assert!(!press(&mut p, &mut m, Key::Escape));
         assert!(!root.exists());

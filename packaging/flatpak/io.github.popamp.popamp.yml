@@ -31,6 +31,8 @@ finish-args:
   # Track-change notifications and keeping the screen awake for visualizers.
   - --talk-name=org.freedesktop.Notifications
   - --talk-name=org.freedesktop.ScreenSaver
+  # Plug-in passwords in the desktop's keyring (Secret Service).
+  - --talk-name=org.freedesktop.secrets
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
 modules:

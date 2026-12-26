@@ -196,6 +196,24 @@ settings! {
     ml_max: bool = false,
     /// Look for new and changed files in the library's folders at start.
     ml_scan_at_start: bool = true,
+    /// A file moved into the collection takes its folder along when it
+    /// leaves that folder empty; the collection's own folders stay.
+    ml_remove_empty_folders: bool = true,
+    /// Deleting files from disk deletes them for good, past the system's
+    /// trash; off, they go to the trash, to be had back from there.
+    delete_skip_trash: bool = false,
+    // Organize files, as Strawberry keeps them; written by its "Save
+    // settings" button only.
+    organize_format: String = crate::organize::DEFAULT_FORMAT.to_string(),
+    organize_remove_problematic: bool = true,
+    organize_remove_non_fat: bool = false,
+    organize_remove_non_ascii: bool = false,
+    organize_allow_ascii_ext: bool = false,
+    organize_replace_spaces: bool = true,
+    organize_overwrite: bool = false,
+    organize_albumcover: bool = true,
+    /// The destination last saved, as its list shows it.
+    organize_destination: String = String::new(),
     /// Look through them again from time to time while Popamp runs: each
     /// `ml_rescan_minutes`. Off by default, as a scan of a large library
     /// keeps the disk busy.
@@ -346,6 +364,9 @@ settings! {
     language: String = String::new(),
     // Network.
     proxy: String = String::new(),
+    /// Where recorded streams go, `~` for the home; empty for a
+    /// `Popamp` folder in the music folder.
+    record_folder: String = String::new(),
     /// Ask popamp.app at start, at most once a day, whether a newer
     /// Popamp is out.
     update_check: bool = true,
@@ -503,7 +524,20 @@ impl Paths {
         self.config_dir.join("replaygain.txt")
     }
     pub fn library_file(&self) -> PathBuf {
-        self.config_dir.join("library.txt")
+        self.config_dir.join("library.jsonl")
+    }
+    /// The tags of the playlist's files the library does not have, in the
+    /// library's format: read again only when a file changed.
+    pub fn tags_file(&self) -> PathBuf {
+        self.config_dir.join("tags.jsonl")
+    }
+    /// What the library knows of catalog `id`'s tree.
+    pub fn catalog_file(&self, id: &str) -> PathBuf {
+        self.config_dir.join("catalogs").join(format!("{id}.jsonl"))
+    }
+    /// The covers catalogs' tracks name, fetched once.
+    pub fn catalog_covers(&self) -> PathBuf {
+        self.config_dir.join("catalogs").join("covers")
     }
     pub fn eq_library(&self) -> PathBuf {
         self.config_dir.join("popamp.q1")
@@ -636,9 +670,16 @@ impl Config {
         self.plugins.set_player_value(id, key, value);
     }
 
-    /// Stores a setting of type password apart from the others.
-    pub fn set_plugin_secret(&mut self, id: &str, key: &str, value: &str) {
-        self.plugins.set_secret(id, key, value);
+    /// Keeps the plug-ins' passwords in `keyring`; see
+    /// [`PluginStore::use_keyring`].
+    pub fn use_keyring(&mut self, keyring: crate::keyring::Keyring) {
+        self.plugins.use_keyring(keyring);
+    }
+
+    /// Keeps a setting of type password in the keyring, apart from the
+    /// others; the error says why it could not.
+    pub fn set_plugin_secret(&mut self, id: &str, key: &str, value: &str) -> Result<(), String> {
+        self.plugins.set_secret(id, key, value)
     }
 
     /// Stores how far the user narrowed what plug-in `id` may do.
@@ -677,8 +718,14 @@ impl Config {
     /// only sliders and window places have moved: those once they have
     /// kept still for [`SLIDER_REST`], so that a dragged volume is written
     /// once, not at each step. A shutdown or a crash, which never reach the
-    /// save at quitting, keeps them.
+    /// save at quitting, keeps them. Plug-ins' settings and grants are
+    /// written at once.
     pub fn save_when_due(&mut self, now: Instant) -> io::Result<()> {
+        let plugins = self.plugins.save();
+        self.save_settings_when_due(now).and(plugins)
+    }
+
+    fn save_settings_when_due(&mut self, now: Instant) -> io::Result<()> {
         if self.settings == self.saved {
             return Ok(());
         }
@@ -724,6 +771,7 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keyring::Keyring;
 
     #[test]
     fn a_mac_keeps_settings_in_application_support() {
@@ -864,6 +912,16 @@ mod tests {
     }
 
     #[test]
+    fn a_plugin_allowed_is_written_at_once_like_a_setting() {
+        let (dir, path) = temp_ini("due-plugin", "[Popamp]\nvolume=50\n");
+        let mut cfg = Config::load(path.clone());
+        cfg.set_plugin_grant("youtube", "exec=yt-dlp;net=");
+        cfg.save_when_due(Instant::now()).unwrap();
+        assert_eq!(Config::load(path).plugins().grant("youtube"), "exec=yt-dlp;net=", "a crash next keeps it");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_config_with_no_file_is_new() {
         let (dir, path) = temp_ini("new", "[Popamp]\nvolume=50\n");
         assert!(!Config::load(path.clone()).is_new());
@@ -892,27 +950,65 @@ mod tests {
     }
 
     #[test]
-    fn a_password_is_kept_apart_where_only_the_user_reads_it() {
+    fn a_password_is_kept_in_the_keyring_and_never_in_a_file() {
         let (dir, path) = temp_ini("secret", "");
+        let keyring = Keyring::in_memory();
         let mut cfg = Config::load(path.clone());
+        cfg.use_keyring(keyring.clone());
         cfg.set_plugin_value("radio", "server", "radio.example:8000");
-        cfg.set_plugin_secret("radio", "password", "hackme");
+        cfg.set_plugin_secret("radio", "password", "hackme").unwrap();
         cfg.save().unwrap();
         let folder = dir.join("plugin-settings/radio");
-        let settings = std::fs::read_to_string(folder.join("settings.ini")).unwrap();
-        assert!(!settings.contains("hackme") && settings.contains("radio.example"), "{settings}");
-        assert!(std::fs::read_to_string(folder.join("secrets.ini")).unwrap().contains("password=hackme"));
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(folder.join("secrets.ini")).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o600);
-        }
-        let p = Config::load(path.clone()).plugins();
-        assert_eq!((p.secret("radio", "password"), p.value("radio", "password")), (Some("hackme"), None));
-        cfg.set_plugin_secret("radio", "password", "");
+        let files: Vec<String> = std::fs::read_dir(&folder).unwrap().map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap()).collect();
+        assert!(files.iter().all(|f| !f.contains("hackme")), "{files:?}");
+        let mut again = Config::load(path.clone());
+        again.use_keyring(keyring.clone());
+        let p = again.plugins();
+        assert_eq!((p.secret("radio", "password").as_deref(), p.value("radio", "password")), (Some("hackme"), None));
+        cfg.set_plugin_secret("radio", "password", "").unwrap();
+        assert_eq!((cfg.plugins().secret("radio", "password"), keyring.get("radio", "password")), (None, Ok(None)));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn without_a_keyring_a_password_is_not_kept_and_it_says_so() {
+        let (dir, path) = temp_ini("nokeyring", "");
+        let mut cfg = Config::load(path);
+        assert!(cfg.set_plugin_secret("radio", "password", "hackme").is_err());
+        assert_eq!(cfg.plugins().secret("radio", "password"), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn passwords_of_the_old_file_move_into_the_keyring_once_it_takes_them() {
+        let (dir, path) = temp_ini("oldsecret", "");
+        let folder = dir.join("plugin-settings/radio");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("secrets.ini"), "[secrets]\npassword=hackme\n").unwrap();
+        let mut cfg = Config::load(path.clone());
+        cfg.use_keyring(Keyring::default());
+        assert_eq!(cfg.plugins().secret("radio", "password").as_deref(), Some("hackme"), "read from it meanwhile");
+        assert!(folder.join("secrets.ini").exists());
+        let keyring = Keyring::in_memory();
+        let mut cfg = Config::load(path);
+        cfg.use_keyring(keyring.clone());
+        assert!(!folder.join("secrets.ini").exists());
+        assert_eq!(keyring.get("radio", "password"), Ok(Some("hackme".into())));
+        assert_eq!(cfg.plugins().secret("radio", "password").as_deref(), Some("hackme"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn forgetting_a_plugin_deletes_its_passwords() {
+        let (dir, path) = temp_ini("forgetsecret", "");
+        let keyring = Keyring::in_memory();
+        let mut cfg = Config::load(path);
+        cfg.use_keyring(keyring.clone());
+        cfg.set_plugin_secret("radio", "password", "hackme").unwrap();
         cfg.save().unwrap();
-        assert!(!folder.join("secrets.ini").exists(), "no password, no file");
+        cfg.forget_plugin("radio").unwrap();
+        assert_eq!(keyring.get("radio", "password"), Ok(None));
+        assert!(!dir.join("plugin-settings/radio").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

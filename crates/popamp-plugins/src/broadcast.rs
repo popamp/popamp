@@ -4,7 +4,7 @@
 //! The engine and the UI never wait for it.
 
 use popamp_audio::tap::Tap;
-use popamp_plugin_api::{Feed, Tags};
+use popamp_plugin_api::{Feed, TrackMeta};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 pub trait OnAir: Send {
     fn start(&mut self) -> Result<(), String>;
     fn feed(&mut self, feed: &Feed) -> Result<(), String>;
-    fn track(&mut self, tags: &Tags) -> Result<(), String>;
+    fn track(&mut self, tags: &TrackMeta) -> Result<(), String>;
     fn stop(&mut self);
     /// Why its station ends: the plug-in ended it, or was switched off
     /// after failing.
@@ -34,7 +34,7 @@ pub struct Station {
 #[derive(Default)]
 struct Control {
     stop: AtomicBool,
-    track: Mutex<Option<Tags>>,
+    track: Mutex<Option<TrackMeta>>,
 }
 
 impl Station {
@@ -53,7 +53,7 @@ impl Station {
     }
 
     /// Tells the station the track that plays now.
-    pub fn track(&self, tags: Tags) {
+    pub fn track(&self, tags: TrackMeta) {
         *self.control.track.lock().unwrap_or_else(|e| e.into_inner()) = Some(tags);
     }
 
@@ -200,7 +200,7 @@ mod tests {
             self.log.0.lock().unwrap().push(format!("{what} {} {}", feed.rate, feed.music.len() / 2));
             Ok(())
         }
-        fn track(&mut self, tags: &Tags) -> Result<(), String> {
+        fn track(&mut self, tags: &TrackMeta) -> Result<(), String> {
             self.log.0.lock().unwrap().push(format!("track {}", tags.title.as_deref().unwrap_or("")));
             Ok(())
         }
@@ -235,8 +235,17 @@ mod tests {
         let (station, tap, log, ended) = on_air(Ok(()));
         tap.push(44_100, &[0.5; 200]);
         tap.push(44_100, &[0.5; 100]);
-        assert!(wait_for(&log, "music").contains(&"music 44100 150".to_string()), "{:?}", log.0.lock().unwrap());
-        station.track(Tags { title: Some("Song".into()), ..Tags::default() });
+        // The station takes what is there each time it looks: both
+        // pushes at once, or one by one.
+        let frames = |seen: &[String]| -> usize {
+            seen.iter().filter_map(|s| s.strip_prefix("music 44100 ")).map(|n| n.parse::<usize>().unwrap()).sum()
+        };
+        let until = Instant::now() + Duration::from_secs(5);
+        while frames(&log.0.lock().unwrap()) < 150 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(frames(&log.0.lock().unwrap()), 150, "{:?}", log.0.lock().unwrap());
+        station.track(TrackMeta { title: Some("Song".into()), ..TrackMeta::default() });
         wait_for(&log, "track");
         station.stop();
         assert_eq!(ended.recv_timeout(Duration::from_secs(5)), Ok(None));

@@ -9,7 +9,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.5.1"
+version = "1.6.0"
 edition = "2021"
 rust-version = "1.96"
 authors = ["Gunyakov <web@gunyakov.pro>", "Sayooj K Karun <sayoojkkarun@gmail.com>"]
@@ -47,6 +47,9 @@ crossbeam-channel = "0.5"
 parking_lot = "0.12"
 fastrand = "2"
 ureq = "2"
+url = "2"
+# Plug-in passwords in the system's keyring; each system's store is the app's.
+keyring-core = "1"
 serde_json = "1"
 sha2 = "0.10"
 lofty = "0.25"
@@ -54,11 +57,17 @@ extism = "1.41"
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 log = "0.4"
+# Organize files: Strawberry's "Any-Latin; Latin-ASCII" transliteration and
+# its NFC/NFD forms of names.
+deunicode = "1"
+icu_normalizer = "2"
 # Legacy 8-bit text: Windows-1251 CUE sheets and playlists.
 encoding_rs = "0.8"
 chardetng = "0.1"
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
 jiff = "0.2"
+# Deleting files to the system's trash (freedesktop, Windows, macOS).
+trash = "5.4"
 
 [profile.dev.package."*"]
 opt-level = 2

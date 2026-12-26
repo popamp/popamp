@@ -122,7 +122,7 @@ impl Stats {
 
     /// Writes every record; a crash midway leaves the old file.
     pub fn save(&mut self, file: &Path) -> std::io::Result<()> {
-        crate::files::replace(file, &self.to_text())?;
+        crate::files::replace(file, self.to_text())?;
         self.appended = 0;
         Ok(())
     }
@@ -161,7 +161,9 @@ impl Stats {
     /// Brings the records up to date after a scan: each of `moves`
     /// (old path, new path) takes its record along, a file that is there
     /// again is no longer missing, one gone is marked missing from `now`,
-    /// and one missing for longer than `keep` seconds is forgotten.
+    /// and one missing for longer than `keep` seconds is forgotten. A
+    /// location that is no file, a stream or a plug-in's track, is never
+    /// missing: it has no disk to be unplugged from.
     pub fn tidy(&mut self, moves: &[(String, String)], exists: impl Fn(&str) -> bool, now: u64, keep: u64) {
         for (old, new) in moves {
             if let Some(from) = self.tracks.remove(old) {
@@ -174,13 +176,18 @@ impl Stats {
             }
         }
         self.tracks.retain(|path, t| {
-            if exists(path) {
+            if !crate::playlist::is_file(path) || exists(path) {
                 t.missing_since = None;
                 return true;
             }
             let since = *t.missing_since.get_or_insert(now);
             now.saturating_sub(since) < keep
         });
+    }
+
+    /// Forgets the records of `paths`; written with the next save.
+    pub fn forget(&mut self, paths: &[String]) {
+        self.tracks.retain(|path, _| !paths.contains(path));
     }
 
     /// How many tracks have plays or a rating.
@@ -281,6 +288,14 @@ mod tests {
         s.tidy(&[], |p| there.contains(&p), 1000 + 60 * day, KEEP_MISSING);
         assert_eq!(s.get("/unplugged.mp3"), TrackStats::default(), "forgotten after thirty days");
         assert_eq!(s.get("/here.mp3").plays, 1);
+    }
+
+    #[test]
+    fn a_stream_or_a_plugins_track_keeps_its_rating_however_long_the_files_are_tidied() {
+        let mut s = Stats::parse("R\t5\thttps://radio.example/jazz\nR\t4\tradio:/Jazz/Smooth\nR\t3\tC:\\gone.mp3\n");
+        s.tidy(&[], |_| false, 50, 0);
+        assert_eq!((s.get("https://radio.example/jazz").rating, s.get("radio:/Jazz/Smooth").rating), (stars(5), stars(4)));
+        assert_eq!(s.get("C:\\gone.mp3"), TrackStats::default(), "a drive letter is a file");
     }
 
     #[test]

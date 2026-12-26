@@ -31,7 +31,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
-use winit::event::{DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, MouseScrollDelta, StartCause, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::window::{CursorIcon, CustomCursor, Window, WindowId, WindowLevel};
@@ -148,6 +148,8 @@ pub struct App {
     capture: Option<WinSlot>,
     mods: ModifiersState,
     last_click: Option<(WinSlot, Instant, (i32, i32))>,
+    /// The wheel's parts of a notch, of every window.
+    notches: crate::notches::Notches,
     drops: Vec<(WinSlot, String)>,
     drop_time: Instant,
     seen_pl_dirty: u64,
@@ -212,6 +214,7 @@ impl App {
             capture: None,
             mods: ModifiersState::empty(),
             last_click: None,
+            notches: Default::default(),
             drops: Vec::new(),
             drop_time: Instant::now(),
             seen_pl_dirty: u64::MAX,
@@ -1240,18 +1243,15 @@ impl App {
                 let now = Instant::now();
                 let double = p.last_click.is_some_and(|(t, at)| now - t < Duration::from_millis(400) && at == (x, y));
                 p.last_click = Some((now, (x, y)));
-                form.mouse_down(x, y, double)
+                let ev = form.mouse_down(x, y, double);
+                let fonts = &mut self.fonts.list;
+                form.place_caret(x, |s| crate::pen::text_width(fonts, s, p.pct));
+                ev
             }
             WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => form.mouse_up(x, y),
             WindowEvent::MouseWheel { delta, .. } => {
-                form.wheel(
-                    x,
-                    y,
-                    match delta {
-                        MouseScrollDelta::LineDelta(_, y) => y.round() as i32,
-                        MouseScrollDelta::PixelDelta(p) => (p.y / 20.0).round() as i32,
-                    },
-                );
+                let steps = self.notches.turned(delta);
+                form.wheel(x, y, steps);
                 Event::None
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
@@ -2400,12 +2400,16 @@ impl App {
     /// True when it was drawn.
     fn tick_library(&mut self, state: PlayState) -> bool {
         let k = WinSlot::Library;
+        self.model.library_ask();
+        self.model.want_catalog_covers();
         let scrolled = self.skins[k.index()].tick(&self.model, &mut self.fonts);
         let vis = self.skins[k.index()].shows_vis(&self.model) && (state == PlayState::Playing || !self.model.vis.at_rest());
-        if scrolled || vis {
+        // A catalog's spinner turns while it is asked.
+        let busy = self.model.library.busy();
+        if scrolled || vis || busy {
             self.render(k);
         }
-        scrolled || vis
+        scrolled || vis || busy
     }
 }
 
@@ -2535,7 +2539,8 @@ impl ApplicationHandler<AppEvent> for App {
                 self.render(WinSlot::Playlist);
                 self.render(WinSlot::Library);
             }
-            AppEvent::Meta(id, m) => self.model.on_meta(id, m),
+            AppEvent::Meta(id, m, stamp) => self.model.on_meta(id, m, stamp),
+            AppEvent::Missing(gone) => self.model.on_missing(gone),
             AppEvent::Expanded { items, mode } => self.model.on_expanded(items, mode),
             AppEvent::Scan(ev) => self.model.on_scan(ev),
             AppEvent::Update(found) => {
@@ -2757,14 +2762,10 @@ impl ApplicationHandler<AppEvent> for App {
                     _ => {}
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } => self.wheel(
-                el,
-                k,
-                match delta {
-                    MouseScrollDelta::LineDelta(_, y) => y.round() as i32,
-                    MouseScrollDelta::PixelDelta(p) => (p.y / 20.0).round() as i32,
-                },
-            ),
+            WindowEvent::MouseWheel { delta, .. } => {
+                let steps = self.notches.turned(delta);
+                self.wheel(el, k, steps)
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 let k = if self.platform.on_wayland() { self.key_focus } else { k };
                 self.key(el, k, &event)

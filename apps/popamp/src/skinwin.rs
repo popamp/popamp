@@ -522,6 +522,9 @@ impl SkinWin {
                 b.fill(list.x, ry, list.w, row_h, colors.selected_bg);
             }
             let color = if Some(i) == current { colors.current } else { colors.normal };
+            // A missing file is greyed, as in Clementine: halfway to the
+            // background, so that it reads on any skin.
+            let color = if e.missing { popamp_skin::bitmap::mix(color, colors.normal_bg, 0.5) } else { color };
             let time = model.queue_mark(i) + &e.length_ms.map(format_duration_ms).unwrap_or_default();
             let tw = b.text_width(font, &time, px);
             let label = match (s.shownumsinpl, s.zeropadplnum) {

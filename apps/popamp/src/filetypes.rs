@@ -15,58 +15,14 @@ pub enum Group {
     Skins,
 }
 
-#[cfg(any(linux_like, test))]
+#[cfg(test)]
 impl Group {
     pub const ALL: [Group; 3] = [Group::Audio, Group::Playlists, Group::Skins];
 
-    #[cfg(linux_like)]
-    pub fn label(self) -> &'static str {
-        match self {
-            Group::Audio => tr!("fileTypes.audioFiles"),
-            Group::Playlists => tr!("fileTypes.playlists"),
-            Group::Skins => tr!("fileTypes.skins"),
-        }
-    }
-
     /// Its MIME types, as `popamp.desktop` lists them.
-    #[cfg(linux_like)]
-    pub fn mimes(self) -> &'static [&'static str] {
-        match self {
-            Group::Audio => &[
-                "audio/mpeg",
-                "audio/mp3",
-                "audio/flac",
-                "audio/x-flac",
-                "audio/ogg",
-                "audio/x-vorbis+ogg",
-                "audio/vorbis",
-                "audio/x-opus+ogg",
-                "audio/opus",
-                "audio/mp4",
-                "audio/x-m4a",
-                "audio/aac",
-                "audio/wav",
-                "audio/x-wav",
-                "audio/x-aiff",
-                "audio/x-matroska",
-                "audio/midi",
-                "audio/x-midi",
-                "audio/x-mod",
-                "audio/x-xm",
-                "audio/x-s3m",
-                "audio/x-it",
-                "audio/x-stm",
-            ],
-            Group::Playlists => &[
-                "audio/x-mpegurl",
-                "audio/mpegurl",
-                "application/vnd.apple.mpegurl",
-                "audio/x-scpls",
-                "application/xspf+xml",
-                "application/x-cue",
-            ],
-            Group::Skins => &["application/x-popamp-skin", "application/x-popamp-vector-skin"],
-        }
+    #[cfg(all(linux_like, test))]
+    pub fn mimes(self) -> Vec<&'static str> {
+        FORMATS.iter().filter(|f| f.group == self).flat_map(|f| f.mimes.iter().copied()).collect()
     }
 
     /// Its file name extensions, as the Windows installer registers them:
@@ -81,12 +37,61 @@ impl Group {
     }
 }
 
+/// A format the user may have Popamp open, as Preferences lists them:
+/// its file name extensions, its name and the MIME types the desktop
+/// knows it by.
+#[cfg(linux_like)]
+#[derive(Debug)]
+pub struct Format {
+    pub ext: &'static str,
+    pub about: &'static str,
+    pub group: Group,
+    pub mimes: &'static [&'static str],
+}
+
+/// Every format, in the order `popamp.desktop` lists their types.
+#[cfg(linux_like)]
+pub const FORMATS: &[Format] = &[
+    Format { ext: "MP3", about: "MPEG-1 Audio Layer III", group: Group::Audio, mimes: &["audio/mpeg", "audio/mp3"] },
+    Format { ext: "FLAC", about: "Free Lossless Audio Codec", group: Group::Audio, mimes: &["audio/flac", "audio/x-flac"] },
+    Format { ext: "OGG", about: "Ogg Vorbis", group: Group::Audio, mimes: &["audio/ogg", "audio/x-vorbis+ogg", "audio/vorbis"] },
+    Format { ext: "OPUS", about: "Opus", group: Group::Audio, mimes: &["audio/x-opus+ogg", "audio/opus"] },
+    Format {
+        ext: "M4A, AAC",
+        about: "Advanced Audio Coding (MPEG-4)",
+        group: Group::Audio,
+        mimes: &["audio/mp4", "audio/x-m4a", "audio/aac"],
+    },
+    Format { ext: "WAV", about: "Waveform Audio", group: Group::Audio, mimes: &["audio/wav", "audio/x-wav"] },
+    Format { ext: "AIFF, AIF", about: "Audio Interchange File Format", group: Group::Audio, mimes: &["audio/x-aiff"] },
+    Format { ext: "MKA", about: "Matroska Audio", group: Group::Audio, mimes: &["audio/x-matroska"] },
+    Format { ext: "MID, MIDI", about: "Musical Instrument Digital Interface", group: Group::Audio, mimes: &["audio/midi", "audio/x-midi"] },
+    Format { ext: "MOD", about: "ProTracker module", group: Group::Audio, mimes: &["audio/x-mod"] },
+    Format { ext: "XM", about: "FastTracker 2 module", group: Group::Audio, mimes: &["audio/x-xm"] },
+    Format { ext: "S3M", about: "Scream Tracker 3 module", group: Group::Audio, mimes: &["audio/x-s3m"] },
+    Format { ext: "IT", about: "Impulse Tracker module", group: Group::Audio, mimes: &["audio/x-it"] },
+    Format { ext: "STM", about: "Scream Tracker 2 module", group: Group::Audio, mimes: &["audio/x-stm"] },
+    Format {
+        ext: "M3U, M3U8",
+        about: "M3U playlist",
+        group: Group::Playlists,
+        mimes: &["audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl"],
+    },
+    Format { ext: "PLS", about: "PLS playlist", group: Group::Playlists, mimes: &["audio/x-scpls"] },
+    Format { ext: "XSPF", about: "XML Shareable Playlist Format", group: Group::Playlists, mimes: &["application/xspf+xml"] },
+    Format { ext: "CUE", about: "Cue sheet", group: Group::Playlists, mimes: &["application/x-cue"] },
+    Format { ext: "WSZ", about: "Winamp skin", group: Group::Skins, mimes: &["application/x-popamp-skin"] },
+    Format { ext: "PSZ", about: "Popamp skin", group: Group::Skins, mimes: &["application/x-popamp-vector-skin"] },
+];
+
 #[cfg(linux_like)]
 pub use linux::Desktop;
 
 #[cfg(linux_like)]
 mod linux {
+    #[cfg(test)]
     use super::Group;
+    use super::FORMATS;
     use std::path::PathBuf;
 
     /// The desktop entry packages install, and the one written when none is.
@@ -132,15 +137,16 @@ mod linux {
             std::fs::read_to_string(self.list_file()).unwrap_or_default()
         }
 
-        /// Whether Popamp opens each group, in [`Group::ALL`] order.
-        pub fn defaults(&self) -> [bool; 3] {
+        /// Whether Popamp opens each format, in [`FORMATS`] order.
+        pub fn defaults(&self) -> Vec<bool> {
             let list = self.list();
-            Group::ALL.map(|g| g.mimes().iter().all(|m| apps(&list, m).first() == Some(&ID)))
+            FORMATS.iter().map(|f| f.mimes.iter().all(|m| apps(&list, m).first() == Some(&ID))).collect()
         }
 
-        /// Makes Popamp the default for the groups chosen, and no longer
-        /// for the others it was. Groups already as chosen are left alone.
-        pub fn set(&self, chosen: [bool; 3]) -> Result<(), String> {
+        /// Makes Popamp the default for the formats chosen, in [`FORMATS`]
+        /// order, and no longer for the others it was. Formats already as
+        /// chosen are left alone.
+        pub fn set(&self, chosen: &[bool]) -> Result<(), String> {
             let now = self.defaults();
             if chosen == now {
                 return Ok(());
@@ -149,8 +155,8 @@ mod linux {
                 self.ensure_entry().map_err(|e| tr!("fileTypes.cannotAddToMenu", e))?;
             }
             let mut list = self.list();
-            for (n, g) in Group::ALL.into_iter().enumerate().filter(|&(n, _)| chosen[n] != now[n]) {
-                list = with_default(&list, g.mimes(), chosen[n]);
+            for (n, f) in FORMATS.iter().enumerate().filter(|&(n, _)| chosen.get(n).is_some_and(|&c| c != now[n])) {
+                list = with_default(&list, f.mimes, chosen[n]);
             }
             let file = self.list_file();
             let tmp = file.with_extension("list.popamp-new");
@@ -288,21 +294,36 @@ mod linux {
             }
         }
 
+        fn only(names: &[&str]) -> Vec<bool> {
+            FORMATS.iter().map(|f| names.contains(&f.ext)).collect()
+        }
+
         #[test]
-        fn chosen_groups_become_defaults_and_an_entry_is_written_when_none_is_installed() {
+        fn chosen_formats_become_defaults_and_an_entry_is_written_when_none_is_installed() {
             let root = temp("entry");
             let d = desktop(&root);
-            assert_eq!(d.defaults(), [false, false, false]);
-            d.set([true, false, true]).unwrap();
-            assert_eq!(d.defaults(), [true, false, true]);
+            assert_eq!(d.defaults(), only(&[]));
+            d.set(&only(&["MP3", "WSZ"])).unwrap();
+            assert_eq!(d.defaults(), only(&["MP3", "WSZ"]));
             let entry = std::fs::read_to_string(root.join("data/applications/popamp.desktop")).unwrap();
             assert!(
                 entry.contains("\nExec=\"/opt/My Apps/popamp\" %U\n") && entry.contains("Exec=\"/opt/My Apps/popamp\" /NEXT"),
                 "{entry}"
             );
             assert!(root.join("data/mime/packages/popamp-skin.xml").is_file());
-            d.set([false, false, true]).unwrap();
-            assert_eq!(d.defaults(), [false, false, true]);
+            d.set(&only(&["WSZ"])).unwrap();
+            assert_eq!(d.defaults(), only(&["WSZ"]));
+            let _ = std::fs::remove_dir_all(root);
+        }
+
+        #[test]
+        fn a_format_is_popamps_only_when_all_its_types_are() {
+            let root = temp("partly");
+            std::fs::create_dir_all(root.join("config")).unwrap();
+            let list =
+                "[Default Applications]\naudio/mpeg=popamp.desktop;\naudio/mp3=vlc.desktop;popamp.desktop;\naudio/x-mod=popamp.desktop;\n";
+            std::fs::write(root.join("config/mimeapps.list"), list).unwrap();
+            assert_eq!(desktop(&root).defaults(), only(&["MOD"]), "MP3 is VLC's for audio/mp3");
             let _ = std::fs::remove_dir_all(root);
         }
 
@@ -312,8 +333,8 @@ mod linux {
             std::fs::create_dir_all(root.join("usr/applications")).unwrap();
             std::fs::write(root.join("usr/applications/popamp.desktop"), ENTRY).unwrap();
             let d = desktop(&root);
-            d.set([true, true, true]).unwrap();
-            assert_eq!(d.defaults(), [true, true, true]);
+            d.set(&vec![true; FORMATS.len()]).unwrap();
+            assert_eq!(d.defaults(), vec![true; FORMATS.len()]);
             assert!(!root.join("data/applications").exists());
             let _ = std::fs::remove_dir_all(root);
         }
@@ -322,7 +343,7 @@ mod linux {
         fn the_desktop_entry_lists_every_type() {
             let line = ENTRY.lines().find_map(|l| l.strip_prefix("MimeType=")).unwrap();
             let listed: Vec<&str> = line.split(';').filter(|m| !m.is_empty()).collect();
-            let ours: Vec<&str> = Group::ALL.iter().flat_map(|g| g.mimes().iter().copied()).collect();
+            let ours: Vec<&str> = Group::ALL.iter().flat_map(|g| g.mimes()).collect();
             assert_eq!(listed, ours);
         }
     }

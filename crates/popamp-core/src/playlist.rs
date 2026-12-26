@@ -22,6 +22,10 @@ pub struct Entry {
     /// Formatted display title (recomputed when meta or format changes).
     pub display: String,
     pub selected: bool,
+    /// The file is known to be gone (moved by Organize Files, or not
+    /// found by a look at the disk): shown greyed, as in Clementine,
+    /// until Remove missing files takes it away.
+    pub missing: bool,
 }
 
 impl Entry {
@@ -36,11 +40,17 @@ impl Entry {
             meta: None,
             display,
             selected: false,
+            missing: false,
         }
     }
 
     pub fn is_url(&self) -> bool {
         is_url(&self.location)
+    }
+
+    /// Whether it is a file on this computer (see [`is_file`]).
+    pub fn is_file(&self) -> bool {
+        is_file(&self.location)
     }
 
     pub fn refresh_display(&mut self, fmt: &Format) {
@@ -64,8 +74,74 @@ pub fn is_url(s: &str) -> bool {
     lower.starts_with("http://") || lower.starts_with("https://")
 }
 
+/// Whether `location` is a file on this computer, not a stream or a
+/// plug-in's track: nothing like `https:` or `radio:` in front of it. A
+/// drive letter (`C:`) is no such name.
+/// Whether `location` is a file that is not there; a CUE sheet's track
+/// is there when its sheet is.
+pub fn missing(location: &str) -> bool {
+    let path = crate::cue::split_location(location).map_or(location, |(sheet, _)| sheet);
+    is_file(location) && !std::path::Path::new(path).exists()
+}
+
+/// The places of the tracks that repeat others, Strawberry's
+/// `RemoveDuplicateSongs` and `Song::IsSimilar`: tracks with the same
+/// title, artist and album, case aside, are one song, and the one with
+/// the highest bitrate stays, else the first. A track without such tags,
+/// one with no title or only its file's name for a title, is the same
+/// only as the same file (a CUE sheet's track as the same track).
+pub fn duplicates<'a>(tracks: impl Iterator<Item = (&'a str, Option<&'a TrackMeta>)>) -> std::collections::HashSet<usize> {
+    #[derive(PartialEq, Eq, Hash)]
+    enum Song {
+        Tags(String, String, String),
+        File(String),
+    }
+    // Upper case folds as Qt's case-insensitive compare does: σ and ς alike.
+    let fold = |v: &Option<String>| v.as_deref().unwrap_or("").to_uppercase();
+    let mut kept: std::collections::HashMap<Song, (usize, u32)> = std::collections::HashMap::new();
+    let mut gone = std::collections::HashSet::new();
+    for (row, (location, meta)) in tracks.enumerate() {
+        let bitrate = meta.and_then(|m| m.bitrate_kbps).unwrap_or(0);
+        let song = match meta {
+            Some(m) if has_similar_metadata(location, m) => Song::Tags(fold(&m.title), fold(&m.artist), fold(&m.album)),
+            _ => Song::File(location.to_string()),
+        };
+        match kept.get_mut(&song) {
+            Some(first) if bitrate > first.1 => {
+                gone.insert(first.0);
+                *first = (row, bitrate);
+            }
+            Some(_) => {
+                gone.insert(row);
+            }
+            None => {
+                kept.insert(song, (row, bitrate));
+            }
+        }
+    }
+    gone
+}
+
+/// Strawberry's `HasSimilarMetadata`, without fingerprints: a title, and
+/// not just the file's name unless there is an artist or album too.
+fn has_similar_metadata(location: &str, m: &TrackMeta) -> bool {
+    let title = m.title.as_deref().unwrap_or("");
+    let base = std::path::Path::new(location).file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    let set = |v: &Option<String>| v.as_deref().is_some_and(|v| !v.is_empty());
+    !title.is_empty() && (title != base || set(&m.artist) || set(&m.album))
+}
+
+pub fn is_file(location: &str) -> bool {
+    let named = |name: &str| {
+        name.len() > 1
+            && name.starts_with(|c: char| c.is_ascii_alphabetic())
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+    };
+    !location.split_once(':').is_some_and(|(name, _)| named(name))
+}
+
 fn default_display(location: &str) -> String {
-    if is_url(location) {
+    if !is_file(location) {
         return location.to_string();
     }
     let file = location.rsplit('/').next().unwrap_or(location);
@@ -87,6 +163,10 @@ pub struct Playlist {
     entries: Vec<Entry>,
     /// Index of the "current" (playing or to-be-played) entry.
     current: Option<usize>,
+    /// The current entry was taken off the list: the place it left, where
+    /// the entry after it now is, for next and previous to go on from
+    /// there rather than the top. Only while `current` is `None`.
+    resume: Option<usize>,
     /// Keyboard cursor / focus row.
     pub cursor: usize,
     shuffle: ShuffleState,
@@ -134,12 +214,17 @@ impl Playlist {
     pub fn index_of_id(&self, id: u64) -> Option<usize> {
         self.entries.iter().position(|e| e.id == id)
     }
+    /// The entries, to change what they show; their order stays.
+    pub fn entries_mut(&mut self) -> impl Iterator<Item = &mut Entry> {
+        self.entries.iter_mut()
+    }
     pub fn find_mut_by_id(&mut self, id: u64) -> Option<&mut Entry> {
         self.entries.iter_mut().find(|e| e.id == id)
     }
 
     pub fn set_current(&mut self, idx: Option<usize>) {
         self.current = idx.filter(|&i| i < self.entries.len());
+        self.resume = None;
         if let Some(i) = self.current {
             let id = self.entries[i].id;
             if self.shuffle.history.last() != Some(&id) {
@@ -182,6 +267,7 @@ impl Playlist {
     pub fn clear(&mut self) {
         self.entries.clear();
         self.current = None;
+        self.resume = None;
         self.cursor = 0;
         self.shuffle = ShuffleState::default();
         self.touch();
@@ -189,8 +275,12 @@ impl Playlist {
 
     fn retain_by(&mut self, keep: impl Fn(&Entry) -> bool) {
         let current_id = self.current_entry().map(|e| e.id);
+        // Where the current entry, or the place it left, is once the
+        // entries before it that go are gone.
+        let place = self.current.or(self.resume).map(|at| self.entries[..at.min(self.entries.len())].iter().filter(|e| keep(e)).count());
         self.entries.retain(|e| keep(e));
         self.current = current_id.and_then(|id| self.index_of_id(id));
+        self.resume = if self.current.is_none() { place } else { None };
         self.touch();
     }
 
@@ -200,8 +290,27 @@ impl Playlist {
     pub fn crop_selected(&mut self) {
         self.retain_by(|e| e.selected);
     }
+    /// Takes off the entries of `locations`.
+    pub fn remove_locations(&mut self, locations: &[String]) {
+        self.retain_by(|e| !locations.contains(&e.location));
+    }
+    /// Strawberry's `RemoveUnavailableSongs`: takes off the files that
+    /// are not there; streams and catalogs' tracks stay.
     pub fn remove_missing(&mut self) {
-        self.retain_by(|e| e.is_url() || std::path::Path::new(&e.location).exists());
+        self.retain_by(|e| !missing(&e.location));
+    }
+    /// Marks the entries whose location `gone` names as missing files.
+    pub fn mark_missing(&mut self, gone: impl Fn(&str) -> bool) {
+        for e in self.entries.iter_mut().filter(|e| gone(&e.location)) {
+            e.missing = true;
+        }
+    }
+
+    /// Strawberry's `RemoveDuplicateSongs`: see [`duplicates`].
+    pub fn remove_duplicates(&mut self) {
+        let rows = duplicates(self.entries.iter().map(|e| (e.location.as_str(), e.meta.as_deref())));
+        let gone: std::collections::HashSet<u64> = rows.into_iter().map(|i| self.entries[i].id).collect();
+        self.retain_by(|e| !gone.contains(&e.id));
     }
     pub fn remove_at(&mut self, idx: usize) {
         if idx < self.entries.len() {
@@ -321,7 +430,11 @@ impl Playlist {
         }
         if !shuffle {
             return match self.current {
-                None => Some(0),
+                None => match self.resume {
+                    Some(r) if r < n => Some(r),
+                    Some(_) if !repeat => None,
+                    _ => Some(0),
+                },
                 Some(c) if c + 1 < n => Some(c + 1),
                 Some(_) if repeat => Some(0),
                 Some(_) => None,
@@ -365,7 +478,7 @@ impl Playlist {
                 }
             }
         }
-        match self.current {
+        match self.current.or(self.resume) {
             None => Some(0),
             Some(0) if repeat => Some(n - 1),
             Some(0) => Some(0),
@@ -396,6 +509,87 @@ impl Playlist {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn taking_off_the_playing_track_goes_on_from_its_place_not_the_top() {
+        let mut pl = Playlist::new();
+        pl.extend(["/m/0.mp3", "/m/1.mp3", "/m/2.mp3", "/m/3.mp3", "/m/4.mp3"].map(Entry::new));
+        pl.set_current(Some(2));
+        pl.remove_locations(&["/m/2.mp3".to_string()]);
+        assert_eq!(pl.current(), None, "what plays is no longer in the list");
+        let next = pl.next_index(false, false).map(|i| pl.entry(i).unwrap().location.clone());
+        assert_eq!(next.as_deref(), Some("/m/3.mp3"), "the one after it");
+        let prev = pl.prev_index(false, false).map(|i| pl.entry(i).unwrap().location.clone());
+        assert_eq!(prev.as_deref(), Some("/m/1.mp3"), "the one before it");
+        pl.set_current(Some(0));
+        pl.set_current(None);
+        assert_eq!(pl.next_index(false, false), Some(0), "nothing taken off: from the top, as before");
+    }
+
+    #[test]
+    fn taking_off_the_playing_last_track_ends_or_repeats() {
+        let mut pl = Playlist::new();
+        pl.extend(["/m/0.mp3", "/m/1.mp3"].map(Entry::new));
+        pl.set_current(Some(1));
+        pl.remove_locations(&["/m/1.mp3".to_string()]);
+        assert_eq!(pl.next_index(false, false), None);
+        assert_eq!(pl.next_index(false, true), Some(0));
+    }
+
+    #[test]
+    fn a_cue_sheets_track_is_there_when_its_sheet_is() {
+        let d = std::env::temp_dir().join(format!("popamp-missing-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let sheet = d.join("album.cue");
+        std::fs::write(&sheet, "").unwrap();
+        let sheet = sheet.to_string_lossy().into_owned();
+        assert!(!missing(&crate::cue::track_location(&sheet, 3)));
+        assert!(missing(&crate::cue::track_location(&d.join("gone.cue").to_string_lossy(), 3)));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn duplicates_are_the_same_title_artist_and_album_and_the_best_bitrate_stays() {
+        let meta = |title: &str, artist: &str, album: &str, kbps: u32| TrackMeta {
+            title: Some(title.into()),
+            artist: Some(artist.into()),
+            album: Some(album.into()),
+            bitrate_kbps: Some(kbps),
+            ..TrackMeta::default()
+        };
+        let mut pl = Playlist::new();
+        pl.extend(["/a/1.mp3", "/b/1.flac", "/c/1.mp3", "/d/2.mp3", "/e/x.mp3", "/f/x.mp3", "/g/song.mp3", "/h/song.mp3"].map(Entry::new));
+        let metas = [
+            Some(meta("Love", "Queen", "Opera", 128)),
+            Some(meta("LOVE", "queen", "opera", 900)),
+            Some(meta("Love", "Queen", "Opera", 320)),
+            Some(meta("Love", "Queen", "Live", 128)),
+            None,
+            None,
+            Some(TrackMeta { title: Some("song".into()), ..TrackMeta::default() }),
+            Some(TrackMeta { title: Some("song".into()), ..TrackMeta::default() }),
+        ];
+        for (i, m) in metas.into_iter().enumerate() {
+            pl.entries[i].meta = m.map(Arc::new);
+        }
+        pl.remove_duplicates();
+        let left: Vec<&str> = pl.entries().iter().map(|e| e.location.as_str()).collect();
+        assert_eq!(left, ["/b/1.flac", "/d/2.mp3", "/e/x.mp3", "/f/x.mp3", "/g/song.mp3", "/h/song.mp3"], "untagged files differ");
+        let mut twice = Playlist::new();
+        twice.extend(["/e/x.mp3", "/e/x.mp3"].map(Entry::new));
+        twice.remove_duplicates();
+        assert_eq!(twice.len(), 1, "the same file twice");
+    }
+
+    #[test]
+    fn removing_missing_files_keeps_streams_and_catalogs_tracks() {
+        let mut pl = Playlist::new();
+        pl.extend(["/nowhere/a.mp3", "https://radio.example/s", "radio:jazz/96064"].map(Entry::new));
+        pl.remove_missing();
+        let left: Vec<&str> = pl.entries().iter().map(|e| e.location.as_str()).collect();
+        assert_eq!(left, ["https://radio.example/s", "radio:jazz/96064"]);
+        assert_eq!(pl.entries()[1].display, "radio:jazz/96064", "shown as it is, not as a file's name");
+    }
 
     fn list(n: usize) -> Playlist {
         let mut pl = Playlist::new();

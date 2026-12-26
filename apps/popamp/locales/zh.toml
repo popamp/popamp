@@ -81,6 +81,14 @@ skinHotkeyTaken = "皮肤：{key} 已被播放器占用；{window} 无快捷键"
 stopAfterCurrentOn = "播完当前后停止：开"
 # STOP AFTER CURRENT: OFF
 stopAfterCurrentOff = "播完当前后停止：关"
+# RECORDING: {name}
+recordingTo = "正在录制：{name}"
+# RECORDING SAVED: {name}
+recordingSaved = "录音已保存：{name}"
+# RECORDING STOPPED: {message}
+recordingFailed = "录制已停止：{message}"
+# ONLY AN MP3 OR AAC STREAM CAN BE RECORDED
+cannotRecord = "只能录制 MP3 或 AAC 流"
 # MANUAL ADVANCE: OFF
 manualAdvanceOff = "手动切换：关"
 # MANUAL ADVANCE: ON
@@ -159,6 +167,8 @@ aboutName = "关于 {name}"
   stopWithFadeout = "淡出后停止"
   # Stop after current
   stopAfterCurrent = "播完当前曲目后停止"
+  # Record the stream
+  recordStream = "录制流"
   # Back 5 seconds
   back5Seconds = "后退 5 秒"
   # Fwd 5 seconds
@@ -317,6 +327,16 @@ aboutName = "关于 {name}"
   viewFileInfo = "文件信息…"
   # Playlist entry…
   playlistEntry = "播放列表项…"
+  # Edit metadata for selection…
+  editTags = "编辑所选项的元数据…"
+  # Move to library…
+  moveToLibrary = "移至媒体库…"
+  # Copy to library…
+  copyToLibrary = "复制到媒体库…"
+  # Organize files…
+  organizeFiles = "整理文件…"
+  # Remove duplicates from playlist
+  removeDuplicates = "从播放列表中移除重复项"
   # Bookmark item(s)
   bookmarkItems = "加入书签"
   # Scan ReplayGain
@@ -497,6 +517,10 @@ newPlaylist = "新建播放列表"
 playlistName = "播放列表名称："
 # Rename playlist
 renamePlaylist = "重命名播放列表"
+# Rename track
+renameTrack = "重命名曲目"
+# Title (empty for the catalog's own):
+trackTitle = "标题（留空则用目录中的）："
 # Delete playlist
 deletePlaylist = "删除播放列表"
 # Delete the playlist “{name}”?\n\nIts tracks stay in the library.
@@ -513,6 +537,10 @@ deleteSmartPlaylistAsk = "删除智能播放列表“{name}”？"
 deleteFiles = "删除文件"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["从磁盘永久删除 {n} 个文件？\n\n{files}"]
+# Move {n} file to the trash?\n\n{files} | Move {n} files to the trash?\n\n{files}
+trashFilesAsk = ["将 {n} 个文件移到回收站？\n\n{files}"]
+# CANNOT DELETE SOME FILES, SEE THE LOG
+cannotDelete = "部分文件未能删除，请查看日志"
 # SAVE FAILED: {e}
 saveFailed = "保存失败：{e}"
 # EMPTY EQ FILE
@@ -535,6 +563,16 @@ noCover = "无封面"
 change = "更改…"
 # Not saved: {e}
 notSaved = "未保存：{e}"
+# Not saved into {n} file: {e} | Not saved into {n} files: {e}
+notSavedInto = ["{n} 个文件未保存：{e}"]
+# {n} file | {n} files
+files = ["{n} 个文件"]
+# * Differs among the files; ticked, it goes into all
+differ = "* 各文件不同；勾选后写入全部"
+# Covers stay as they are
+coverKept = "封面保持不变"
+# SELECT FILES TO EDIT THEIR TAGS
+selectFiles = "请选择要编辑标签的文件"
 # {file} is not a JPEG, PNG, GIF or BMP picture.
 notAPicture = "{file} 不是 JPEG、PNG、GIF 或 BMP 图片。"
 # A stream's tags cannot be changed.
@@ -591,6 +629,116 @@ sampleRateChannels = ["{r} Hz，{n} 声道{bitrate}"]
 replayGain = "ReplayGain"
 # {gain} dB (track)
 gainTrack = "{gain} dB（曲目）"
+
+[organize]
+# Organize Files
+title = "整理文件"
+# Destination
+destination = "目标"
+# After copying…
+afterCopying = "复制后…"
+# Keep the original files
+keepOriginals = "保留原始文件"
+# Delete the original files
+deleteOriginals = "删除原始文件"
+# Naming options
+namingOptions = "命名选项"
+# Tokens start with %, for example: %artist %album %title
+tokensHint = "变量标记以%开头，例如：%artist %album %title"
+# If you surround sections of text that contain a token with curly-braces, that section will be hidden if the token is empty.
+blocksHint = "如果您用花括号将含有标记的部分文本括起来，此部分在标记内容为空时将自动隐藏。"
+# Insert…
+insert = "插入…"
+# Remove problematic characters from filenames
+removeProblematic = "从文件名中移除有问题的字符"
+# Restrict to characters allowed on FAT filesystems
+removeNonFat = "限制为 FAT 文件系统允许的字符"
+# Restrict characters to ASCII
+removeNonAscii = "限制字符为 ASCII"
+# Allow extended ASCII characters
+allowAsciiExt = "允许扩展 ASCII 字符"
+# Replace spaces with underscores
+replaceSpaces = "用下划线替换空格"
+# Overwrite existing files
+overwrite = "覆盖已存在的文件"
+# Copy album cover artwork
+albumCover = "复制专辑封面图稿"
+# Preview
+preview = "预览"
+# Restore Defaults
+restoreDefaults = "恢复默认值"
+# Save settings
+saveSettings = "保存设置"
+# Used
+used = "已使用"
+# New songs
+newSongs = "新曲目"
+# Available
+available = "可用"
+# Exceeded by
+exceededBy = "超出"
+# Title
+tag.title = "标题"
+# Album
+tag.album = "专辑"
+# Artist
+tag.artist = "艺术家"
+# Artist's initial
+tag.artistInitial = "艺术家名字的首字母"
+# Album artist
+tag.albumArtist = "专辑艺术家"
+# Composer
+tag.composer = "作曲家"
+# Performer
+tag.performer = "表演者"
+# Grouping
+tag.grouping = "分组"
+# Track
+tag.track = "音轨"
+# Disc
+tag.disc = "盘片"
+# Year
+tag.year = "年份"
+# Original year
+tag.originalYear = "原始年代"
+# Genre
+tag.genre = "流派"
+# Comment
+tag.comment = "备注"
+# Length
+tag.length = "长度"
+# Bitrate
+tag.bitrate = "比特率"
+# Sample rate
+tag.sampleRate = "采样率"
+# Bit depth
+tag.bitDepth = "位深"
+# File extension
+tag.fileExtension = "文件扩展名"
+# None of the selected songs were suitable for organizing
+noSongs = "所选歌曲均不适合整理"
+# Error
+error = "错误"
+# Error copying songs
+errorCopying = "复制曲目出错"
+# There were problems copying the songs.
+problemsAll = "复制歌曲时出现问题。"
+# There were problems copying some songs.  The following files could not be copied:
+problemsSome = "复制歌曲出错。以下歌曲无法复制："
+# The tracks of the CUE sheet {a} were not organized, the tracks of a CUE sheet can't be organized.
+problem.cue = "CUE 表 {a} 的音轨未整理，CUE 表的音轨无法整理。"
+# File {a} does not exist.
+problem.notThere = "文件 {a} 不存在。"
+# Destination {a} is outside of {b}.
+problem.outside = "目标 {a} 不在 {b} 中。"
+# Failed to create directory {a}.
+problem.noFolder = "创建目录 {a} 失败。"
+# Destination file {a} exists, but not allowed to overwrite.
+problem.exists = "目标文件 {a} 存在，但不允许覆盖。"
+# Could not move file {a} to {b}.
+problem.cannotMove = "无法将文件 {a} 移动到 {b}。"
+# Could not copy file {a} to {b}.
+problem.cannotCopy = "无法将文件 {a} 复制到 {b}。"
 
 [library]
 # Playlists
@@ -693,6 +841,56 @@ cannotOpenFolder = "媒体库：无法打开文件夹"
   lastPlayed = "上次播放"
   # Added
   added = "添加日期"
+  # Album artist
+  albumArtist = "专辑艺术家"
+  # Disc
+  disc = "碟片"
+  # Composer
+  composer = "作曲"
+  # Original date
+  originalDate = "原始日期"
+  # BPM
+  bpm = "BPM"
+  # Label
+  label = "厂牌"
+  # Grouping
+  grouping = "分组"
+  # MusicBrainz ID
+  musicBrainz = "MusicBrainz ID"
+  # Format
+  codec = "格式"
+  # Sample rate
+  sampleRate = "采样率"
+  # Channels
+  channels = "声道"
+  # Bit depth
+  bitDepth = "位深度"
+  # Track gain
+  trackGain = "音轨增益"
+  # Album gain
+  albumGain = "专辑增益"
+  # Size
+  size = "大小"
+  # Modified
+  modified = "修改日期"
+  # Published
+  published = "发布日期"
+  # Popularity
+  popularity = "热度"
+  # Description
+  description = "描述"
+  # Country
+  country = "国家"
+  # Language
+  language = "语言"
+  # Website
+  homepage = "网站"
+  # More tags
+  moreTags = "更多标签"
+  # File and sound
+  fileAndSound = "文件与音频"
+  # Internet
+  internet = "互联网"
   # {kind}, {b} kbps
   kindBitrate = "{kind}，{b} kbps"
   # Albums
@@ -721,6 +919,8 @@ cannotOpenFolder = "媒体库：无法打开文件夹"
   newPlaylist = "新建播放列表…"
   # Rename “{name}”…
   renameName = "重命名“{name}”…"
+  # Rename…
+  rename = "重命名…"
   # Delete “{name}”
   deleteName = "删除“{name}”"
   # New smart playlist…
@@ -733,6 +933,8 @@ cannotOpenFolder = "媒体库：无法打开文件夹"
   addFolder = "添加文件夹…"
   # Rescan folders
   rescanFolders = "重新扫描文件夹"
+  # Refresh “{name}”
+  refreshName = "刷新“{name}”"
   # Remove “{name}” from the library
   removeNameFromLibrary = "从媒体库中移除“{name}”"
   # Maximized
@@ -839,8 +1041,14 @@ yesterdayTime = "昨天 {time}"
 deviceNotFound = "{device}（未找到）"
 # Output device
 outputDevice = "输出设备"
-# Open with Popamp
-openWithPopamp = "用 Popamp 打开"
+# Popamp opens the ticked types.
+fileTypesHelp = "勾选的类型由 Popamp 打开。"
+# Audio only
+ticksAudio = "仅音频"
+# All
+ticksAll = "全部"
+# None
+ticksNone = "无"
 # Windows lets you choose the default player in its Settings.
 windowsDefaultApps = "可以在 Windows 设置中选择默认播放器。"
 # Default apps
@@ -849,6 +1057,12 @@ defaultApps = "默认应用"
 macDefaultApps = "在访达中选中 Popamp，打开“显示简介”，在“打开方式”中设置。"
 # Forget them now
 forgetThemNow = "立即清除"
+# These folders will be scanned for music to make up your library
+foldersScanned = "这些文件夹将被扫描以获取音乐文件，用于构建您的媒体库"
+# Add new folder…
+addNewFolder = "添加新文件夹…"
+# Remove folder
+removeFolder = "移除文件夹"
 # Forgot the plays and ratings of {n} missing file. | Forgot the plays and ratings of {n} missing files.
 forgotMissing = ["已清除 {n} 个丢失文件的播放记录和评分。"]
 
@@ -863,6 +1077,8 @@ forgotMissing = ["已清除 {n} 个丢失文件的播放记录和评分。"]
   mediaLibrary = "媒体库"
   # Desktop
   desktop = "桌面"
+  # File types
+  fileTypes = "文件类型"
   # Internet
   internet = "网络"
   # Shortcuts
@@ -911,6 +1127,10 @@ forgotMissing = ["已清除 {n} 个丢失文件的播放记录和评分。"]
   artistsAlbumsInPlaylists = "在播放列表中显示艺术家和专辑"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "在媒体库上方显示正在播放的曲目和可视化效果"
+  # Delete a folder emptied by moving into the library
+  removeEmptyFolders = "删除移入媒体库后留空的文件夹"
+  # Delete files for good, past the trash
+  deleteSkipTrash = "删除文件时不经过回收站，直接永久删除"
 
   [prefs.field]
   # Playlist font size
@@ -929,6 +1149,10 @@ forgotMissing = ["已清除 {n} 个丢失文件的播放记录和评分。"]
   streamBufferS = "流缓冲 (秒)"
   # HTTP proxy
   httpProxy = "HTTP 代理"
+  # Folder for recordings
+  recordFolder = "录音文件夹"
+  # The folder for recordings must be a whole path, such as ~/Music/Radio.
+  recordFolderWhole = "录音文件夹必须是完整路径，例如 ~/音乐/电台。"
   # MIDI SoundFont
   midiSoundFont = "MIDI 音色库"
   # Count a play after hearing (%)
@@ -1009,12 +1233,6 @@ forgotMissing = ["已清除 {n} 个丢失文件的播放记录和评分。"]
   volDown = "音量减小"
 
 [fileTypes]
-# Audio files
-audioFiles = "音频文件"
-# Playlists
-playlists = "播放列表"
-# Skins
-skins = "皮肤"
 # File types: cannot add Popamp to the menu: {e}
 cannotAddToMenu = "文件类型：无法将 Popamp 添加到菜单：{e}"
 # File types: cannot write {file}: {e}
@@ -1163,6 +1381,8 @@ ratedNDownloads = ["{rated}，下载 {n} 次"]
 [plugins]
 # CANNOT REMOVE PLUG-IN: {e}
 cannotRemove = "无法删除插件：{e}"
+# PASSWORD NOT KEPT, NO KEYRING: {e}
+noKeyring = "密码未保存，没有密钥环：{e}"
 # PLUG-IN {name} STOPPED: {why}
 stopped = "插件 {name} 已停止：{why}"
 # Plug-ins add sources, file types, sound effects and visualizations to Popamp. They are off until you turn them on.
@@ -1195,6 +1415,8 @@ permissions = "权限"
 access = "访问"
 # Servers it may send to: host:port, separated by ;
 streamServersHelp = "可以广播到的服务器：主机:端口，用 ; 分隔"
+# In the library, load the whole tree at once
+wholeTree = "在媒体库中一次载入整个目录树"
 # Start broadcasting
 startBroadcasting = "开始广播"
 # Stop broadcasting

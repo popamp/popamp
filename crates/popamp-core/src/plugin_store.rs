@@ -3,11 +3,13 @@
 //!
 //! ```text
 //! <config>/plugin-settings/<id>/
-//!     settings.ini   the settings form's values, under [settings]
+//!     settings.ini   the settings form's values, under [settings]; the
+//!                    keys of the passwords kept in the keyring, under
+//!                    [keyring] (the passwords never are in a file)
 //!     access.ini     the grant under [access] and the limits under [limits];
 //!                    no manifest or setting can name or read these
-//!     secrets.ini    settings of type password, under [secrets]; only the
-//!                    user may read it, and it is there only while one is set
+//!     secrets.ini    passwords of 1.4 and 1.5, until the keyring takes
+//!                    them (see `old_secrets`)
 //!     state.json     what the plug-in keeps between runs, written by it
 //! ```
 //!
@@ -17,52 +19,42 @@
 
 use crate::config::write_atomic;
 use crate::ini::Ini;
+use crate::keyring::Keyring;
+use crate::old_secrets;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
 const SETTINGS: &str = "settings.ini";
 const ACCESS: &str = "access.ini";
-const SECRETS: &str = "secrets.ini";
+/// The section of `settings.ini` naming the passwords in the keyring.
+const KEYRING: &str = "keyring";
 
 /// What one plug-in's folder holds.
 #[derive(Clone, Debug, Default)]
 struct Files {
     settings: Ini,
     access: Ini,
-    secrets: Ini,
+    /// Passwords not yet in the keyring.
+    left: Ini,
 }
 
 impl Files {
     fn read(folder: &Path) -> Files {
         let read = |name| std::fs::read(folder.join(name)).map(|b| Ini::parse_bytes(&b)).unwrap_or_default();
-        Files { settings: read(SETTINGS), access: read(ACCESS), secrets: read(SECRETS) }
+        Files { settings: read(SETTINGS), access: read(ACCESS), left: old_secrets::read(folder) }
     }
 
     fn write(&self, folder: &Path) -> io::Result<()> {
         write_atomic(&folder.join(SETTINGS), self.settings.to_string_pretty().as_bytes())?;
         write_atomic(&folder.join(ACCESS), self.access.to_string_pretty().as_bytes())?;
-        let secrets = folder.join(SECRETS);
-        match self.secrets.entries("secrets").next() {
-            Some(_) => write_private(&secrets, self.secrets.to_string_pretty().as_bytes()),
-            None => match std::fs::remove_file(&secrets) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-                _ => Ok(()),
-            },
-        }
+        old_secrets::write(folder, &self.left)
     }
-}
 
-/// Like [`write_atomic`], readable and writable by the user alone from
-/// the start: the temp file is made so, and the rename keeps it.
-fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
-    let tmp = path.with_extension("tmp~");
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    io::Write::write_all(&mut options.open(&tmp)?, data)?;
-    std::fs::rename(&tmp, path)
+    /// The keys of the passwords in the keyring.
+    fn kept(&self) -> Vec<String> {
+        self.settings.entries(KEYRING).map(|(k, _)| k.to_string()).collect()
+    }
 }
 
 /// A plug-in id that is safe as a folder name: what a manifest allows.
@@ -77,6 +69,7 @@ pub struct PluginConfig {
     /// The folder of the plug-ins' folders; empty in a config made for tests.
     dir: PathBuf,
     files: BTreeMap<String, Files>,
+    keyring: Keyring,
 }
 
 impl PluginConfig {
@@ -97,9 +90,17 @@ impl PluginConfig {
         self.files.get(id)?.settings.get("player", key)
     }
 
-    /// The user's value for setting `key` of type password.
-    pub fn secret(&self, id: &str, key: &str) -> Option<&str> {
-        self.files.get(id)?.secrets.get("secrets", key)
+    /// The user's value for setting `key` of type password, from the
+    /// keyring; one the keyring cannot give is missing.
+    pub fn secret(&self, id: &str, key: &str) -> Option<String> {
+        let files = self.files.get(id)?;
+        if files.settings.get(KEYRING, key).is_none() {
+            return old_secrets::get(&files.left, key).map(str::to_string);
+        }
+        self.keyring.get(id, key).unwrap_or_else(|e| {
+            log::warn!("plug-in {id}: password {key}: {e}");
+            None
+        })
     }
 
     /// How far the user narrowed what plug-in `id` may do. Apart from its
@@ -133,7 +134,35 @@ impl PluginStore {
                 plugins.insert(id, Files::read(&entry.path()));
             }
         }
-        PluginStore { plugins: PluginConfig { dir: dir.clone(), files: plugins }, dir, changed: BTreeSet::new() }
+        PluginStore {
+            plugins: PluginConfig { dir: dir.clone(), files: plugins, keyring: Keyring::default() },
+            dir,
+            changed: BTreeSet::new(),
+        }
+    }
+
+    /// Keeps the passwords in `keyring`, and moves there those of 1.4 and
+    /// 1.5. A folder is written once the keyring took its passwords, so a
+    /// crash between the two moves them again.
+    pub fn use_keyring(&mut self, keyring: Keyring) {
+        self.plugins.keyring = keyring;
+        let left = self.plugins.files.iter().filter(|(_, f)| !old_secrets::entries(&f.left).is_empty());
+        let ids: Vec<String> = left.map(|(id, _)| id.clone()).collect();
+        for id in ids {
+            let files = self.plugins.files.get_mut(&id).expect("listed above");
+            for (key, value) in old_secrets::entries(&files.left) {
+                if let Err(e) = self.plugins.keyring.set(&id, &key, &value) {
+                    log::warn!("plug-in {id}: password {key} stays in its old file: {e}");
+                    continue;
+                }
+                files.settings.set(KEYRING, &key, "kept");
+                old_secrets::remove(&mut files.left, &key);
+            }
+            if let Err(e) = files.write(&self.dir.join(&id)) {
+                log::warn!("plug-in {id}: cannot write its settings folder: {e}");
+                self.changed.insert(id);
+            }
+        }
     }
 
     /// Moves the plug-in sections of an old `popamp.ini` (`[plugin.<id>]`,
@@ -183,13 +212,17 @@ impl PluginStore {
         self.files(id).settings.set("player", key, value);
     }
 
-    /// An empty value removes the password.
-    pub fn set_secret(&mut self, id: &str, key: &str, value: &str) {
-        let secrets = &mut self.files(id).secrets;
+    /// Keeps a password in the keyring; an empty one removes it. Without
+    /// a keyring it is not kept, and the error says why.
+    pub fn set_secret(&mut self, id: &str, key: &str, value: &str) -> Result<(), String> {
+        self.plugins.keyring.set(id, key, value)?;
+        let files = self.files(id);
+        old_secrets::remove(&mut files.left, key);
         match value.is_empty() {
-            true => drop(secrets.remove("secrets", key)),
-            false => secrets.set("secrets", key, value),
+            true => drop(files.settings.remove(KEYRING, key)),
+            false => files.settings.set(KEYRING, key, "kept"),
         }
+        Ok(())
     }
 
     pub fn set_limit(&mut self, id: &str, key: &str, value: &str) {
@@ -200,8 +233,12 @@ impl PluginStore {
         self.files(id).access.set("access", "grant", grant);
     }
 
-    /// Deletes plug-in `id`'s folder and all it held.
+    /// Deletes plug-in `id`'s folder and all it held, its passwords in the
+    /// keyring first: one the keyring keeps leaves the folder as it is.
     pub fn forget(&mut self, id: &str) -> io::Result<()> {
+        for key in self.plugins.files.get(id).map(Files::kept).unwrap_or_default() {
+            self.set_secret(id, &key, "").map_err(io::Error::other)?;
+        }
         self.plugins.files.remove(id);
         self.changed.remove(id);
         let folder = self.dir.join(id);

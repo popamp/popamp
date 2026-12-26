@@ -23,7 +23,7 @@ use crate::dialogs::DialogKind;
 use crate::font::Font;
 use crate::model::{AddMode, AppEvent, Model, Source, UiReq};
 use crate::panels::PanelKind;
-use crate::widgets::Key;
+use crate::widgets::{bytes, Key};
 use popamp_audio::source::{Context, Sources};
 use popamp_audio::PlayState;
 use popamp_core::library::{is_under, Filter, Group, GroupRow, Library, Sort, Track};
@@ -41,7 +41,17 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+pub(crate) mod catalog_covers;
+mod catalogs;
+#[cfg(feature = "plugins")]
+pub use catalogs::WHOLE;
+
+/// The spinner's clock.
+static SPINNER_START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+pub use catalogs::Browsed;
+use catalogs::Catalog;
 
 /// What a row of the views tree shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +69,9 @@ enum View {
     Plain(usize),
     /// A folder of the library, or a folder somewhere in one.
     Folder(String),
+    /// A folder of a catalog: its id, and the folder's node, empty for
+    /// its top, the catalog's root row.
+    Catalog(String, String),
 }
 
 /// The branches of the views tree.
@@ -104,6 +117,7 @@ struct Row {
 enum Node {
     Branch(Branch),
     Folder(String),
+    Catalog(String, String),
 }
 
 impl Node {
@@ -111,6 +125,7 @@ impl Node {
         match view {
             View::Branch(b) => Some(Node::Branch(*b)),
             View::Folder(f) => Some(Node::Folder(f.clone())),
+            View::Catalog(id, node) => Some(Node::Catalog(id.clone(), node.clone())),
             _ => None,
         }
     }
@@ -160,6 +175,61 @@ enum Column {
     Plays,
     LastPlayed,
     Added,
+    AlbumArtist,
+    Disc,
+    Composer,
+    OriginalDate,
+    Bpm,
+    Label,
+    Grouping,
+    MusicBrainz,
+    Codec,
+    SampleRate,
+    Channels,
+    BitDepth,
+    TrackGain,
+    AlbumGain,
+    Size,
+    Modified,
+    Published,
+    Popularity,
+    Description,
+    Country,
+    Language,
+    Homepage,
+}
+
+/// How a column shows its value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Show {
+    Text,
+    /// A number of bytes, as `4.2 MB`.
+    Bytes,
+    /// Seconds since 1970, as a date.
+    Date,
+}
+
+/// Where the menu of columns lists a column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shelf {
+    /// In the menu itself.
+    Main,
+    Tags,
+    File,
+    Internet,
+}
+
+impl Shelf {
+    const SUBMENUS: [Shelf; 3] = [Shelf::Tags, Shelf::File, Shelf::Internet];
+
+    fn label(self) -> &'static str {
+        match self {
+            Shelf::Main => "",
+            Shelf::Tags => tr!("library.column.moreTags"),
+            Shelf::File => tr!("library.column.fileAndSound"),
+            Shelf::Internet => tr!("library.column.internet"),
+        }
+    }
 }
 
 /// What sets a column apart.
@@ -179,14 +249,37 @@ struct About {
     keep: u8,
     /// The menu command that shows or hides it.
     toggle: Command,
+    /// The key of the track's record it shows, see `Track::field`; none
+    /// for a column with its own way.
+    tag: Option<&'static str>,
+    show: Show,
+    shelf: Shelf,
 }
 
 const fn about(key: &'static str, header: &'static str, menu: &'static str, sort: Sort, right: bool) -> About {
-    About { key, header, menu, sort, right, width: 60, keep: 0, toggle: Command::LibraryColumnsReset }
+    About {
+        key,
+        header,
+        menu,
+        sort,
+        right,
+        width: 60,
+        keep: 0,
+        toggle: Command::LibraryColumnsReset,
+        tag: None,
+        show: Show::Text,
+        shelf: Shelf::Main,
+    }
+}
+
+/// A column showing the value of `key`, sorted by it; its name in the
+/// settings is the key too.
+const fn tag(key: &'static str, name: &'static str, right: bool, width: u16, toggle: Command, show: Show, shelf: Shelf) -> About {
+    About { width, toggle, tag: Some(key), show, shelf, ..about(key, name, name, Sort::Tag(key), right) }
 }
 
 /// By `Column`, in its order.
-const ABOUT: [About; 14] = [
+const ABOUT: [About; 36] = [
     About {
         width: 70,
         keep: 8,
@@ -215,13 +308,15 @@ const ABOUT: [About; 14] = [
         width: 60,
         keep: 1,
         toggle: Command::LibraryColumnGenre,
-        ..about("genre", tr_const!("library.column.genre"), tr_const!("library.column.genre"), Sort::Genre, false)
+        tag: Some("genre"),
+        ..about("genre", tr_const!("library.column.genre"), tr_const!("library.column.genre"), Sort::Tag("genre"), false)
     },
     About {
         width: 40,
         keep: 3,
         toggle: Command::LibraryColumnYear,
-        ..about("year", tr_const!("library.column.year"), tr_const!("library.column.year"), Sort::Year, true)
+        tag: Some("date"),
+        ..about("year", tr_const!("library.column.year"), tr_const!("library.column.year"), Sort::Tag("date"), true)
     },
     About {
         width: 60,
@@ -244,7 +339,8 @@ const ABOUT: [About; 14] = [
     About {
         width: 90,
         toggle: Command::LibraryColumnComment,
-        ..about("comment", tr_const!("library.column.comment"), tr_const!("library.column.comment"), Sort::Comment, false)
+        tag: Some("comment"),
+        ..about("comment", tr_const!("library.column.comment"), tr_const!("library.column.comment"), Sort::Tag("comment"), false)
     },
     About {
         width: 50,
@@ -266,10 +362,40 @@ const ABOUT: [About; 14] = [
         toggle: Command::LibraryColumnAdded,
         ..about("added", tr_const!("library.column.added"), tr_const!("library.column.added"), Sort::Added, false)
     },
+    tag("albumartist", tr_const!("library.column.albumArtist"), false, 70, Command::LibraryColumnAlbumArtist, Show::Text, Shelf::Tags),
+    tag("discnumber", tr_const!("library.column.disc"), true, 30, Command::LibraryColumnDisc, Show::Text, Shelf::Tags),
+    tag("composer", tr_const!("library.column.composer"), false, 70, Command::LibraryColumnComposer, Show::Text, Shelf::Tags),
+    tag("originaldate", tr_const!("library.column.originalDate"), true, 50, Command::LibraryColumnOriginalDate, Show::Text, Shelf::Tags),
+    tag("bpm", tr_const!("library.column.bpm"), true, 30, Command::LibraryColumnBpm, Show::Text, Shelf::Tags),
+    tag("label", tr_const!("library.column.label"), false, 70, Command::LibraryColumnLabel, Show::Text, Shelf::Tags),
+    tag("grouping", tr_const!("library.column.grouping"), false, 70, Command::LibraryColumnGrouping, Show::Text, Shelf::Tags),
+    tag(
+        "musicbrainz_trackid",
+        tr_const!("library.column.musicBrainz"),
+        false,
+        100,
+        Command::LibraryColumnMusicBrainz,
+        Show::Text,
+        Shelf::Tags,
+    ),
+    tag("codec", tr_const!("library.column.codec"), false, 50, Command::LibraryColumnCodec, Show::Text, Shelf::File),
+    tag("samplerate", tr_const!("library.column.sampleRate"), true, 50, Command::LibraryColumnSampleRate, Show::Text, Shelf::File),
+    tag("channels", tr_const!("library.column.channels"), true, 40, Command::LibraryColumnChannels, Show::Text, Shelf::File),
+    tag("bitspersample", tr_const!("library.column.bitDepth"), true, 40, Command::LibraryColumnBitDepth, Show::Text, Shelf::File),
+    tag("replaygain_track_gain", tr_const!("library.column.trackGain"), true, 50, Command::LibraryColumnTrackGain, Show::Text, Shelf::File),
+    tag("replaygain_album_gain", tr_const!("library.column.albumGain"), true, 50, Command::LibraryColumnAlbumGain, Show::Text, Shelf::File),
+    tag("filesize", tr_const!("library.column.size"), true, 50, Command::LibraryColumnSize, Show::Bytes, Shelf::File),
+    tag("modified", tr_const!("library.column.modified"), false, 80, Command::LibraryColumnModified, Show::Date, Shelf::File),
+    tag("published", tr_const!("library.column.published"), false, 80, Command::LibraryColumnPublished, Show::Text, Shelf::Internet),
+    tag("popularity", tr_const!("library.column.popularity"), true, 50, Command::LibraryColumnPopularity, Show::Text, Shelf::Internet),
+    tag("description", tr_const!("library.column.description"), false, 100, Command::LibraryColumnDescription, Show::Text, Shelf::Internet),
+    tag("country", tr_const!("library.column.country"), false, 50, Command::LibraryColumnCountry, Show::Text, Shelf::Internet),
+    tag("language", tr_const!("library.column.language"), false, 50, Command::LibraryColumnLanguage, Show::Text, Shelf::Internet),
+    tag("homepage", tr_const!("library.column.homepage"), false, 100, Command::LibraryColumnHomepage, Show::Text, Shelf::Internet),
 ];
 
 impl Column {
-    const ALL: [Column; 14] = [
+    const ALL: [Column; 36] = [
         Column::Artist,
         Column::Title,
         Column::Album,
@@ -284,6 +410,28 @@ impl Column {
         Column::Plays,
         Column::LastPlayed,
         Column::Added,
+        Column::AlbumArtist,
+        Column::Disc,
+        Column::Composer,
+        Column::OriginalDate,
+        Column::Bpm,
+        Column::Label,
+        Column::Grouping,
+        Column::MusicBrainz,
+        Column::Codec,
+        Column::SampleRate,
+        Column::Channels,
+        Column::BitDepth,
+        Column::TrackGain,
+        Column::AlbumGain,
+        Column::Size,
+        Column::Modified,
+        Column::Published,
+        Column::Popularity,
+        Column::Description,
+        Column::Country,
+        Column::Language,
+        Column::Homepage,
     ];
 
     fn about(self) -> &'static About {
@@ -351,6 +499,18 @@ impl Columns {
         }
     }
 
+    /// The columns named by `keys` (see [`popamp_core::catalog::COLUMNS`]),
+    /// at their usual widths; none names the title and the time.
+    #[cfg(feature = "plugins")]
+    pub fn of_keys(keys: &[String]) -> Columns {
+        let named = keys.iter().filter_map(|k| Column::ALL.into_iter().find(|c| c.about().key == k));
+        let cols: Vec<(Column, u16)> = named.map(|c| (c, c.about().width)).collect();
+        match cols.is_empty() {
+            true => Columns([Column::Title, Column::Time].map(|c| (c, c.about().width)).to_vec()),
+            false => Columns(cols),
+        }
+    }
+
     pub fn to_setting(&self) -> String {
         self.0.iter().map(|(c, w)| format!("{}:{w}", c.about().key)).collect::<Vec<_>>().join(",")
     }
@@ -397,6 +557,38 @@ impl Columns {
     }
 }
 
+impl Columns {
+    /// Puts the column `col` before the one at `i` of `shown` (as `lay`
+    /// put them), or after the last when `i` is their number; the hidden
+    /// ones keep their places, the widths go with the columns.
+    fn move_to(&mut self, col: Column, shown: &[(Column, i32, i32)], i: usize) {
+        let Some(from) = self.0.iter().position(|c| c.0 == col) else { return };
+        let carried = self.0.remove(from);
+        let place = |c: Column| self.0.iter().position(|k| k.0 == c);
+        let at = match shown.get(i) {
+            Some(&(before, ..)) => place(before),
+            None => shown.last().and_then(|&(last, ..)| place(last)).map(|p| p + 1),
+        };
+        self.0.insert(at.unwrap_or(from), carried);
+    }
+}
+
+/// Where a column carried to `x` goes among `shown`: before the first one
+/// whose middle is right of `x`.
+fn drop_place(shown: &[(Column, i32, i32)], x: i32) -> usize {
+    shown.iter().filter(|&&(_, cx, cw)| cx + cw / 2 < x).count()
+}
+
+/// Where the 5 pixels wide sort arrow of a column at `x`, `w` wide, starts:
+/// after its name `name` wide, or before it when the name is on the right.
+fn sort_arrow_x(right: bool, (x, w): (i32, i32), name: i32) -> i32 {
+    if right {
+        (x + w - 2 - name - 7).max(x + 1)
+    } else {
+        (x + 4 + name).min(x + w - 6)
+    }
+}
+
 /// Places `cols` across `area`, left to right.
 fn lay<T: Copy>(cols: &[(T, Width)], area: Rect, px: i32) -> Vec<(T, i32, i32)> {
     let fixed: i32 = cols.iter().map(|c| if let Width::Px(n) = c.1 { n * px } else { 0 }).sum();
@@ -430,6 +622,15 @@ pub struct Place {
 
 /// How wide a list's scroll bar is when the skin gives no thumb.
 const OWN_BAR: i32 = 6;
+
+/// A column name held by the mouse: where it was pressed, and where it
+/// is carried once it moved far enough.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Holding {
+    col: Column,
+    from: i32,
+    to: Option<i32>,
+}
 
 /// A list with a header row above its rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -633,11 +834,20 @@ pub enum LibEvent {
     /// What one folder holds now.
     Folder(u64, String, Vec<Track>),
     Done(u64),
+    /// Tracks a scan read, new or changed, before their folder is done:
+    /// the library fills as the scan goes, and keeps them if it stops.
+    Found(u64, Vec<Track>),
     /// A cover was written into these files; into so many more it could
     /// not be.
     Covers(Vec<String>, usize),
     /// An album's cover was read for its tile; none when it has none.
     Cover(crate::albums::Ask, Option<Bitmap>),
+    /// Organize Files ended; whether it copied.
+    Organized(popamp_core::organize::Outcome, bool),
+    /// What a catalog gave for a folder.
+    Browsed(Browsed),
+    /// The cover of a catalog's track came, or could not.
+    CatalogCover(String, bool),
 }
 
 /// A plain press on a table row: it carries the picked tracks once the
@@ -711,6 +921,11 @@ pub struct LibraryPane {
     pub covers: Covers,
     /// The table's tracks, as places in `lib.tracks`.
     shown: Vec<usize>,
+    /// What the table showed them for, at the last refresh.
+    showing: Option<Showing>,
+    /// A playlist's table sorted from its header instead of the list's
+    /// own order, until the view changes.
+    list_sort: Option<(Sort, bool)>,
     selected: Vec<bool>,
     /// The table row the keys move from, and where a Shift range starts.
     cursor: usize,
@@ -725,6 +940,9 @@ pub struct LibraryPane {
     /// The border of the header the mouse holds: the column left of it,
     /// by its place among the shown ones.
     resizing: Option<usize>,
+    /// The column whose name the mouse holds in the header: let go, it
+    /// sorts by it; carried, it moves.
+    holding: Option<Holding>,
     /// The left panel's width as the user dragged it, 0 for one that
     /// follows the window's; kept in `ml_left`.
     pub left: i32,
@@ -739,18 +957,38 @@ pub struct LibraryPane {
     /// The time zone the dates show in.
     tz: jiff::tz::TimeZone,
     /// Read when first drawn, kept while the same track is at the cursor.
-    shown_cover: crate::fileinfo::OneCover,
+    pub(crate) shown_cover: crate::fileinfo::OneCover,
+    pub(crate) catalog_covers: catalog_covers::CatalogCovers,
     /// The list whose thumb the mouse holds, and how far below the
     /// thumb's top it does.
     dragging: Option<(List, i32)>,
     /// The picked tracks held by the mouse, to be let go over the playlist.
     carry: Option<Carry>,
     pub scan: Option<Scan>,
+    /// The catalogs of the plug-ins, roots of the tree after the folders.
+    pub catalogs: Vec<Catalog>,
+    /// The folders of catalogs to ask for: id and node.
+    wanted: Vec<(String, String)>,
+    /// The catalog's folder the settings had on screen, shown once the
+    /// plug-ins have loaded.
+    awaited: Option<View>,
     scans: u64,
     /// When the last scan ended, or the library was opened: the timer of
     /// `ml_rescan_minutes` runs from it.
     scanned_at: Instant,
+    /// When the scan `ml_scan_at_start` asks for is due: a little after
+    /// the start, so the track opened with the player plays first (#112).
+    pub start_scan_at: Option<Instant>,
+    /// When the library was last written; a long scan writes what it
+    /// found from time to time.
+    saved_at: Instant,
 }
+
+/// How often a scan's finds are written while it goes on.
+const SAVE_WHILE_SCANNING: Duration = Duration::from_secs(10);
+
+/// How long after the start its scan waits.
+pub const START_SCAN_DELAY: Duration = Duration::from_secs(5);
 
 /// The last part of a folder's path, which names it in the views.
 fn folder_label(folder: &str) -> String {
@@ -784,21 +1022,30 @@ impl LibraryPane {
             cursor: 0,
             anchor: 0,
             scroll: [0; 4],
+            showing: None,
+            list_sort: None,
             focus: List::Tracks,
             menu_for: Menu::Tracks,
             columns: Columns::default(),
             resizing: None,
+            holding: None,
             left: 0,
             panes_h: 0,
             list_panes: false,
             splitting: None,
             tz: jiff::tz::TimeZone::system(),
             shown_cover: crate::fileinfo::OneCover::default(),
+            catalog_covers: catalog_covers::CatalogCovers::default(),
             dragging: None,
             carry: None,
             scan: None,
+            catalogs: Vec::new(),
+            wanted: Vec::new(),
+            awaited: None,
             scans: 0,
             scanned_at: Instant::now(),
+            start_scan_at: None,
+            saved_at: Instant::now(),
         };
         p.changed();
         p
@@ -816,9 +1063,13 @@ impl LibraryPane {
             rows.extend((0..self.smart.len()).map(|n| Row { view: View::Smart(n), depth: 1, fold: None }));
         }
         if self.grow_branch(&mut rows, Branch::Folders, true) {
+            let inside = self.folders_inside();
             for f in &self.lib.folders {
-                self.grow_folder(&mut rows, f, 1);
+                self.grow_folder(&mut rows, &inside, f, 1);
             }
+        }
+        for c in &self.catalogs {
+            self.grow_catalog(&mut rows, c, "", 0);
         }
         self.tree = rows;
     }
@@ -835,33 +1086,38 @@ impl LibraryPane {
 
     /// Adds the row of `folder` at `depth`, and when it is open, the rows
     /// of the folders in it.
-    fn grow_folder(&self, rows: &mut Vec<Row>, folder: &str, depth: u8) {
-        let inside = self.folders_in(folder);
+    fn grow_folder(&self, rows: &mut Vec<Row>, inside: &FoldersInside, folder: &str, depth: u8) {
+        let within = folders_in(inside, folder);
         let open = self.open.contains(&Node::Folder(folder.to_string()));
-        let fold = (!inside.is_empty()).then_some(open);
+        let fold = (!within.is_empty()).then_some(open);
         rows.push(Row { view: View::Folder(folder.to_string()), depth, fold });
         if fold == Some(true) {
-            for f in inside {
-                self.grow_folder(rows, &f, depth + 1);
+            for f in within {
+                self.grow_folder(rows, inside, &f, depth + 1);
             }
         }
     }
 
     /// The folders right inside `folder` that hold tracks, at any depth,
     /// in natural order.
-    fn folders_in(&self, folder: &str) -> Vec<String> {
-        let base = Path::new(folder);
-        let mut names = BTreeSet::new();
+    /// Every folder that holds tracks of the library, at any depth, with
+    /// the names of the folders right inside it that do: one pass over
+    /// the tracks for the whole tree (a CUE sheet's track is in its
+    /// sheet's folder).
+    fn folders_inside(&self) -> FoldersInside {
+        let mut inside = FoldersInside::new();
         for t in &self.lib.tracks {
             let file = popamp_core::cue::split_location(&t.path).map_or(t.path.as_str(), |(sheet, _)| sheet);
-            let Some(rest) = Path::new(file).parent().and_then(|d| d.strip_prefix(base).ok()) else { continue };
-            if let Some(first) = rest.components().next() {
-                names.insert(base.join(first).to_string_lossy().into_owned());
+            let Some(dir) = Path::new(file).parent() else { continue };
+            let mut above = PathBuf::new();
+            for part in dir.components() {
+                if !above.as_os_str().is_empty() {
+                    inside.entry(above.clone()).or_default().insert(part.as_os_str().to_os_string());
+                }
+                above.push(part);
             }
         }
-        let mut out: Vec<String> = names.into_iter().collect();
-        out.sort_by(|a, b| popamp_core::text::natural_cmp(a, b));
-        out
+        inside
     }
 
     /// Whether `v` is still there to show: a playlist, or a folder that
@@ -876,6 +1132,7 @@ impl LibraryPane {
                 self.lib.folders.contains(f)
                     || self.lib.folders.iter().any(|r| is_under(f, r)) && self.lib.tracks.iter().any(|t| is_under(&t.path, f))
             }
+            View::Catalog(id, node) => self.catalog_has(id, node),
         }
     }
 
@@ -890,15 +1147,17 @@ impl LibraryPane {
             .map(|n| match n {
                 Node::Branch(b) => format!("b:{}", b.key()),
                 Node::Folder(f) => format!("f:{}", escape_field(f)),
+                Node::Catalog(id, node) => format!("c:{id}:{}", escape_field(node)),
             })
             .collect();
         open.sort();
-        let view = match &self.view {
+        let view = match self.awaited.as_ref().unwrap_or(&self.view) {
             View::All | View::Branch(_) => "all".to_string(),
             View::Albums => "albums".to_string(),
             View::Smart(n) => format!("smart:{}", escape_field(&self.smart[*n].name)),
             View::Plain(n) => format!("plain:{}", escape_field(&self.plain[*n].name)),
             View::Folder(f) => format!("folder:{}", escape_field(f)),
+            View::Catalog(id, node) => format!("catalog:{id}:{}", escape_field(node)),
         };
         (open.join("\t"), view)
     }
@@ -911,6 +1170,7 @@ impl LibraryPane {
             .filter_map(|item| match item.split_once(':')? {
                 ("b", key) => Branch::ALL.into_iter().find(|b| b.key() == key).map(Node::Branch),
                 ("f", folder) => Some(Node::Folder(unescape_field(folder))),
+                ("c", rest) => rest.split_once(':').map(|(id, node)| Node::Catalog(id.into(), unescape_field(node))),
                 _ => None,
             })
             .collect();
@@ -919,16 +1179,26 @@ impl LibraryPane {
             Some(("smart", name)) => named(self.smart.iter().map(|l| &l.name).collect(), name).map(View::Smart),
             Some(("plain", name)) => named(self.plain.iter().map(|l| &l.name).collect(), name).map(View::Plain),
             Some(("folder", f)) => Some(View::Folder(unescape_field(f))),
+            Some(("catalog", rest)) => rest.split_once(':').map(|(id, node)| View::Catalog(id.into(), unescape_field(node))),
             _ => (view == "albums").then_some(View::Albums),
         };
         self.view = View::All;
         self.grow_tree();
-        self.open_view(v.filter(|v| self.exists(v)).unwrap_or(View::All));
+        let (shown, awaited) = match v {
+            Some(v) if self.exists(&v) => (v, None),
+            Some(v @ View::Catalog(..)) => (View::All, Some(v)),
+            _ => (View::All, None),
+        };
+        self.open_view(shown);
+        self.awaited = awaited;
     }
 
     /// Opens a node of the tree that is shut, shuts one that is open.
     fn fold(&mut self, node: Node) {
         if !self.open.remove(&node) {
+            if let Node::Catalog(id, folder) = &node {
+                self.want(id, folder);
+            }
             self.open.insert(node);
         }
         self.grow_tree();
@@ -942,6 +1212,7 @@ impl LibraryPane {
             View::Smart(n) => format!("{} ({})", smart_name(&self.smart[*n].name), self.counts.0.get(*n).unwrap_or(&0)),
             View::Plain(n) => format!("{} ({})", self.plain[*n].name, self.counts.1.get(*n).unwrap_or(&0)),
             View::Folder(f) => folder_label(f),
+            View::Catalog(id, node) => self.catalog_label(id, node),
         }
     }
 
@@ -959,7 +1230,7 @@ impl LibraryPane {
 
     fn has_panes(&self) -> bool {
         match self.view {
-            View::Smart(_) | View::Plain(_) => self.list_panes,
+            View::Smart(_) | View::Plain(_) | View::Catalog(..) => self.list_panes,
             View::Albums => false,
             _ => true,
         }
@@ -992,7 +1263,7 @@ impl LibraryPane {
 
     /// The library or a playlist changed: what each list has is counted
     /// again, and what is on screen found again.
-    fn changed(&mut self) {
+    pub(crate) fn changed(&mut self) {
         self.recount();
         self.refresh();
     }
@@ -1027,17 +1298,43 @@ impl LibraryPane {
                 Some(own) if self.list_panes => self.find_in_list(own),
                 Some(own) => {
                     self.shown = own;
+                    if let Some((sort, reverse)) = self.list_sort {
+                        self.lib.sort_tracks(&mut self.shown, sort, reverse);
+                    }
                     self.clear_panes();
                 }
                 None => self.find_in_library(),
             }
         }
+        let showing = Some(self.now_showing());
+        let same = showing == self.showing;
+        self.showing = showing;
         if self.shown == before {
             return;
         }
         self.selected = vec![false; self.shown.len()];
-        (self.cursor, self.anchor) = (0, 0);
-        self.scroll[List::Tracks as usize] = 0;
+        if same {
+            // The library changed under the same view, as by a delete or
+            // a scan: the table stays where it was.
+            let last = self.shown.len().saturating_sub(1);
+            (self.cursor, self.anchor) = (self.cursor.min(last), self.anchor.min(last));
+        } else {
+            (self.cursor, self.anchor) = (0, 0);
+            self.scroll[List::Tracks as usize] = 0;
+        }
+    }
+
+    /// What the table shows its tracks for.
+    fn now_showing(&self) -> Showing {
+        Showing {
+            view: self.view.clone(),
+            query: self.query.clone(),
+            sort: self.sort,
+            list_sort: self.list_sort,
+            artist: self.artist.clone(),
+            album: self.album.clone(),
+            tile: self.tile.clone(),
+        }
     }
 
     /// A playlist's tracks in its own order, after the search; none for a
@@ -1046,6 +1343,7 @@ impl LibraryPane {
         match self.view {
             View::Smart(n) => Some(self.smart[n].tracks(&self.lib, &self.query, popamp_core::history::now(), self.seed)),
             View::Plain(n) => Some(self.plain[n].tracks(&self.lib, &self.query)),
+            View::Catalog(ref id, ref node) => Some(self.catalog_tracks(id, node)),
             _ => None,
         }
     }
@@ -1073,10 +1371,10 @@ impl LibraryPane {
     fn find_in_list(&mut self, own: Vec<usize>) {
         self.artists = self.lib.groups_among(Group::Artist, &own);
         keep_pick(&mut self.artist, &self.artists);
-        let of_artist = self.of(own, |t| self.artist.as_ref().is_none_or(|a| &t.artist == a));
+        let of_artist = self.of(own, |t| self.artist.as_ref().is_none_or(|a| t.artist() == a));
         self.albums = self.lib.groups_among(Group::Album, &of_artist);
         keep_pick(&mut self.album, &self.albums);
-        self.shown = self.of(of_artist, |t| self.album.as_ref().is_none_or(|a| &t.album == a));
+        self.shown = self.of(of_artist, |t| self.album.as_ref().is_none_or(|a| t.album() == a));
     }
 
     /// All music's or a folder's artists and albums, and its tracks the
@@ -1107,6 +1405,12 @@ impl LibraryPane {
         rows.map(|(&i, _)| self.lib.tracks[i].path.clone()).collect()
     }
 
+    /// The picked tracks with the tags the library has of them.
+    pub fn picked_tracks(&self) -> Vec<(String, Option<Arc<popamp_core::meta::TrackMeta>>)> {
+        let rows = self.shown.iter().zip(&self.selected).filter(|(_, &on)| on);
+        rows.map(|(&i, _)| (self.lib.tracks[i].path.clone(), Some(Arc::new(self.lib.tracks[i].meta.clone())))).collect()
+    }
+
     /// The paths of the picked tracks, in table order.
     pub fn picked(&self) -> Vec<String> {
         let all = !self.selected.contains(&true);
@@ -1130,7 +1434,7 @@ impl LibraryPane {
             return tr!("library.scanningDone", done = s.done);
         }
         let n = self.shown.len();
-        let ms: u64 = self.shown.iter().filter_map(|&i| self.lib.tracks[i].length_ms).sum();
+        let ms: u64 = self.shown.iter().filter_map(|&i| self.lib.tracks[i].length_ms()).sum();
         let tracks = trn!(n, "library.nTracks");
         if ms == 0 {
             tracks
@@ -1142,7 +1446,7 @@ impl LibraryPane {
     // --- the cover ------------------------------------------------------------
 
     /// The track at the cursor, when it is picked.
-    fn focused(&self) -> Option<&Track> {
+    pub(crate) fn focused(&self) -> Option<&Track> {
         self.selected.get(self.cursor).filter(|&&on| on).map(|_| &self.lib.tracks[self.shown[self.cursor]])
     }
 
@@ -1171,15 +1475,15 @@ impl LibraryPane {
     /// artist, album and year, and its format and bit rate.
     fn about_lines(&self) -> Option<[String; ABOUT_LINES]> {
         let t = self.focused()?;
-        let album = match (t.album.as_str(), t.year.as_str()) {
+        let album = match (t.album(), t.year()) {
             (album, "") => album.to_string(),
             ("", year) => year.to_string(),
             (album, year) => format!("{album} ({year})"),
         };
         let file = popamp_core::cue::split_location(&t.path).map_or(t.path.as_str(), |(sheet, _)| sheet);
         let kind = Path::new(file).extension().map(|e| e.to_string_lossy().to_uppercase()).unwrap_or_default();
-        let format = if t.bitrate_kbps == 0 { kind } else { tr!("library.column.kindBitrate", kind, b = t.bitrate_kbps) };
-        Some([t.title.clone(), t.artist.clone(), album, format])
+        let format = if t.bitrate_kbps() == 0 { kind } else { tr!("library.column.kindBitrate", kind, b = t.bitrate_kbps()) };
+        Some([t.title().to_string(), t.artist().to_string(), album, format])
     }
 
     /// The cover of the track at the cursor at `size`, as drawn.
@@ -1328,21 +1632,28 @@ impl LibraryPane {
             Ok(at) if secs > 0 => at.to_zoned(self.tz.clone()).strftime("%Y-%m-%d").to_string(),
             _ => String::new(),
         };
+        let about = col.about();
+        if let Some(key) = about.tag {
+            let value = t.field(key).unwrap_or_default();
+            return match about.show {
+                Show::Text => value,
+                Show::Bytes => value.parse().map(bytes).unwrap_or_default(),
+                Show::Date => date(value.parse().unwrap_or(0)),
+            };
+        }
         match col {
-            Column::Artist => t.artist.clone(),
-            Column::Title => t.title.clone(),
-            Column::Album => t.album.clone(),
-            Column::Time => t.length_ms.map(format_duration_ms).unwrap_or_default(),
-            Column::Genre => t.genre.clone(),
-            Column::Year => t.year.clone(),
+            Column::Artist => t.artist().to_string(),
+            Column::Title => t.title().to_string(),
+            Column::Album => t.album().to_string(),
+            Column::Time => t.length_ms().map(format_duration_ms).unwrap_or_default(),
             Column::Rating => stars(self.lib.stats.get(&t.path).rating),
-            Column::Number => known(t.number.into()),
+            Column::Number => known(t.number().into()),
             Column::File => popamp_core::library::file_name(&t.path).to_string(),
-            Column::Comment => t.comment.clone(),
-            Column::Bitrate => known(t.bitrate_kbps.into()),
+            Column::Bitrate => known(t.bitrate_kbps().into()),
             Column::Plays => known(self.lib.stats.get(&t.path).plays.into()),
             Column::LastPlayed => date(self.lib.stats.get(&t.path).last_played),
             Column::Added => date(t.added),
+            _ => unreachable!("{col:?} shows its tag"),
         }
     }
 
@@ -1430,8 +1741,27 @@ impl LibraryPane {
             if let Some(open) = r.fold {
                 Self::draw_mark(pen, mark, open, color);
             }
-            let text = rect(mark.x + mark.w - 2, row.y, (row.x + row.w - mark.x - mark.w + 2).max(0), row.h);
+            let spinner = self.asking_row(r).then(|| rect(row.x + row.w - row.h, row.y, row.h, row.h));
+            let end = spinner.map_or(row.x + row.w, |s| s.x);
+            let text = rect(mark.x + mark.w - 2, row.y, (end - mark.x - mark.w + 2).max(0), row.h);
             pen.left(text, &self.view_label(&r.view), color);
+            if let Some(at) = spinner {
+                Self::draw_spinner(pen, at, color);
+            }
+        }
+    }
+
+    /// Eight dots in a ring, the brightest going round: something is being
+    /// fetched.
+    fn draw_spinner(pen: &mut Pen, at: Rect, color: u32) {
+        let step = (SPINNER_START.elapsed().as_millis() / 125 % 8) as i32;
+        let (cx, cy, r) = (at.x + at.w / 2, at.y + at.h / 2, (at.h / 2 - 3).max(2) as f32);
+        for k in 0..8 {
+            let angle = k as f32 * std::f32::consts::FRAC_PI_4;
+            let (x, y) = (cx + (r * angle.cos()).round() as i32, cy + (r * angle.sin()).round() as i32);
+            let size = if (k - step).rem_euclid(8) < 2 { 2 } else { 1 };
+            let c = if size == 2 { color } else { pen.dim };
+            pen.b.fill(x - size / 2, y - size / 2, size, size, c);
         }
     }
 
@@ -1509,10 +1839,26 @@ impl LibraryPane {
         pen.b.fill(t.rows.x + t.rows.w + p.bar_w + 1, t.header.y, 1, t.header.h + t.rows.h, pen.line);
     }
 
+    /// A line where each column of the header meets the next, which the
+    /// mouse takes to make them wider or narrower.
+    fn draw_borders(pen: &mut Pen, header: Rect, cols: &[(Column, i32, i32)]) {
+        let inner = cols.len().saturating_sub(1);
+        for &(_, x, w) in &cols[..inner] {
+            pen.b.fill(x + w - 1, header.y + 2, 1, header.h - 4, pen.line);
+        }
+    }
+
+    /// Where a column carried to `x` would go: a bar between two columns.
+    fn draw_drop_place(pen: &mut Pen, header: Rect, cols: &[(Column, i32, i32)], x: i32, color: u32) {
+        let i = drop_place(cols, x);
+        let edge = cols.get(i).map(|c| c.1).or_else(|| cols.last().map(|c| c.1 + c.2 - 2)).unwrap_or(header.x);
+        pen.b.fill(edge.max(header.x), header.y, 2, header.h - 1, color);
+    }
+
     /// A small arrow after the name of the column the table is sorted by:
     /// up for A to Z.
     fn draw_sort_arrow(pen: &mut Pen, header: Rect, (col, x, w): (Column, i32, i32), reverse: bool) {
-        let ax = if col.right() { x + 1 } else { (x + 4 + pen.width(col.label())).min(x + w - 6) };
+        let ax = sort_arrow_x(col.right(), (x, w), pen.width(col.label()));
         let mid = header.y + header.h / 2;
         for k in 0..3 {
             let y = if reverse { mid + 1 - k } else { mid - 1 + k };
@@ -1533,18 +1879,22 @@ impl LibraryPane {
 
     fn draw_table(&self, pen: &mut Pen, p: &Parts, c: &PlColors, active: bool, playing: Option<&str>) {
         let t = p.table;
-        let columns = self.columns.lay(t.rows, pen.px as i32);
+        let columns = self.table_columns().lay(t.rows, pen.px as i32);
         Self::draw_header(pen, t.header, &columns, |col| (col.label(), col.right()));
+        Self::draw_borders(pen, t.header, &columns);
+        if let Some(Holding { to: Some(x), .. }) = self.holding {
+            Self::draw_drop_place(pen, t.header, &columns, x, c.current);
+        }
         if p.panes.is_some() {
             // The artists and the albums above end on it.
             pen.b.fill(t.header.x, t.header.y - 2, t.header.w, 1, pen.line);
         }
-        if self.has_panes() {
-            if let Some(&(col, x, w)) = columns.iter().find(|c| c.0.sort() == self.sort.0) {
-                Self::draw_sort_arrow(pen, t.header, (col, x, w), self.sort.1);
+        if let Some((sort, reverse)) = self.table_sort() {
+            if let Some(&(col, x, w)) = columns.iter().find(|c| c.0.sort() == sort) {
+                Self::draw_sort_arrow(pen, t.header, (col, x, w), reverse);
             }
         }
-        if self.lib.folders.is_empty() {
+        if self.lib.folders.is_empty() && self.catalog_view().is_none() {
             return Self::draw_empty(pen, p);
         }
         let (scroll, page) = self.window(p, List::Tracks);
@@ -1633,7 +1983,12 @@ impl LibraryPane {
         if matches!(v, View::Branch(_)) || v == self.view {
             return;
         }
+        self.awaited = None;
+        if let View::Catalog(id, node) = &v {
+            self.want(id, node);
+        }
         (self.view, self.artist, self.album, self.tile) = (v, None, None, None);
+        self.list_sort = None;
         self.seed = fastrand::u64(..);
         self.scroll = [self.scroll[List::Views as usize], 0, 0, 0];
         self.focus = if self.has_panes() { List::Artists } else { List::Tracks };
@@ -1749,13 +2104,16 @@ impl LibraryPane {
         }
         if let Some(i) = self.resizing {
             let p = self.parts(at);
-            let shown = self.columns.lay(p.table.rows, at.px);
-            self.columns.resize(&shown, i, x, at.px);
+            let shown = self.table_columns().lay(p.table.rows, at.px);
+            self.table_columns_mut().resize(&shown, i, x, at.px);
             return true;
         }
         if let Some((list, grab)) = self.dragging {
             self.scroll_thumb_to(&self.parts(at), list, y - grab);
             return true;
+        }
+        if self.holding.is_some() {
+            return self.carry_header(x);
         }
         match self.carry {
             Some(Carry::Pressed { x: px, y: py, .. }) => {
@@ -1772,6 +2130,17 @@ impl LibraryPane {
             }
             None => false,
         }
+    }
+
+    /// The held column name follows the mouse to `x` once it moved
+    /// farther than a click would; true while it is carried.
+    fn carry_header(&mut self, x: i32) -> bool {
+        let Some(h) = &mut self.holding else { return false };
+        let carried = h.to.is_some() || (x - h.from).abs() > CARRY_SLACK;
+        if carried {
+            h.to = Some(x);
+        }
+        carried
     }
 
     /// The plain playlist whose row is at `x`, `y`.
@@ -1830,7 +2199,7 @@ impl LibraryPane {
         if let Some((split, _)) = p.split_at(x, y) {
             return Some(down(split));
         }
-        let border = p.table.header.contains(x, y) && Self::border_at(&self.columns.lay(p.table.rows, at.px), x).is_some();
+        let border = p.table.header.contains(x, y) && Self::border_at(&self.table_columns().lay(p.table.rows, at.px), x).is_some();
         border.then_some(Resize::Across)
     }
 
@@ -1841,20 +2210,57 @@ impl LibraryPane {
         shown[..inner].iter().position(|&(_, cx, cw)| (x - (cx + cw)).abs() <= BORDER_SLACK)
     }
 
-    /// A press on the table's header: a border between two columns takes
-    /// hold, the rest sorts by the column under it, but not a playlist
-    /// shown in its own order.
+    /// The order the table's header shows, if any: the library's, or a
+    /// playlist's own order sorted from the header.
+    fn table_sort(&self) -> Option<(Sort, bool)> {
+        match self.view {
+            View::Albums => None,
+            _ if self.has_panes() => Some(self.sort),
+            _ => self.list_sort,
+        }
+    }
+
+    /// A press on the table's header: a border between two columns or the
+    /// name of one takes hold.
     fn press_header(&mut self, p: &Parts, px: i32, x: i32) -> Reaction {
-        let shown = self.columns.lay(p.table.rows, px);
+        let shown = self.table_columns().lay(p.table.rows, px);
         if let Some(i) = Self::border_at(&shown, x) {
             self.resizing = Some(i);
             return Reaction { capture: true, run: None };
         }
-        if let Some(&(col, ..)) = shown.iter().find(|&&(_, cx, cw)| x >= cx && x < cx + cw).filter(|_| self.has_panes()) {
+        let Some(&(col, ..)) = shown.iter().find(|&&(_, cx, cw)| x >= cx && x < cx + cw) else {
+            return Reaction::default();
+        };
+        self.holding = Some(Holding { col, from: x, to: None });
+        Reaction { capture: true, run: None }
+    }
+
+    /// A click on the name of `col` sorts by it. A playlist shown in its
+    /// own order goes back to it at the third click.
+    fn sort_by_header(&mut self, col: Column) {
+        if self.has_panes() {
             self.sort = if self.sort.0 == col.sort() { (self.sort.0, !self.sort.1) } else { (col.sort(), false) };
-            self.refresh();
+        } else if self.view != View::Albums {
+            self.list_sort = match self.list_sort {
+                Some((by, false)) if by == col.sort() => Some((by, true)),
+                Some((by, true)) if by == col.sort() => None,
+                _ => Some((col.sort(), false)),
+            };
+        } else {
+            return;
         }
-        Reaction::default()
+        self.refresh();
+    }
+
+    /// The held column name let go at `x`: carried, the column moves
+    /// there; else it was a click.
+    fn let_go_header(&mut self, at: Place, x: i32) {
+        let Some(h) = self.holding.take() else { return };
+        if h.to.is_none() {
+            return self.sort_by_header(h.col);
+        }
+        let shown = self.table_columns().lay(self.parts(at).table.rows, at.px);
+        self.table_columns_mut().move_to(h.col, &shown, drop_place(&shown, x));
     }
 
     /// A press in the table: on its header, or on its rows, which select.
@@ -1923,6 +2329,7 @@ impl LibraryPane {
     /// only one picked.
     pub fn release(&mut self, at: Place, x: i32, y: i32) -> Option<Command> {
         (self.dragging, self.resizing, self.splitting) = (None, None, None);
+        self.let_go_header(at, x);
         match self.carry.take() {
             Some(Carry::Pressed { row, .. }) => {
                 self.select_only(row);
@@ -2161,10 +2568,14 @@ impl Pen<'_, '_> {
 /// length until the player reads them again as it plays.
 fn queue_entry(t: &Track) -> Entry {
     let mut e = Entry::new(t.path.clone());
-    let name = if t.artist.is_empty() { t.title.clone() } else { format!("{} - {}", t.artist, t.title) };
+    let name = if t.artist().is_empty() { t.title().to_string() } else { format!("{} - {}", t.artist(), t.title()) };
     e.file_title = Some(name.clone());
     e.display = name;
-    e.length_ms = t.length_ms;
+    e.length_ms = t.length_ms();
+    // The catalog gave its tags already, and the user's title wins.
+    if popamp_core::library::catalog_of(&t.path).is_some() {
+        e.meta = Some(Arc::new(popamp_core::meta::TrackMeta { title: Some(t.title().to_string()), ..t.meta.clone() }));
+    }
     e
 }
 
@@ -2212,6 +2623,28 @@ impl Known {
     }
 }
 
+/// What the library's album files listed when they were read: the
+/// tracks of the sheet inside each, or none, with the file's stamp then.
+fn album_files(tracks: &[Track]) -> popamp_audio::source::Listed {
+    let mut listed = popamp_audio::source::Listed::new();
+    for t in tracks {
+        match popamp_core::cue::split_location(&t.path) {
+            Some((file, _)) if !popamp_core::cue::is_cue(file) => {
+                listed.entry(file.to_string()).or_insert_with(|| (t.stamp, Vec::new())).1.push(t.path.clone());
+            }
+            Some(_) => {}
+            None if popamp_core::cue::may_carry_sheet(&t.path) => {
+                listed.insert(t.path.clone(), (t.stamp, Vec::new()));
+            }
+            None => {}
+        }
+    }
+    listed
+}
+
+/// How many tracks read again a scan reports at a time.
+const FOUND_BATCH: usize = 200;
+
 /// Looks through `folders` for audio files. A file that `known` keeps
 /// keeps what was read from it before; the tags of the others are read.
 /// A track keeps the time the library first saw it.
@@ -2225,7 +2658,7 @@ fn scan(
     report: &dyn Fn(LibEvent) -> bool,
 ) {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    let mut done = 0;
+    let (started, mut done, mut read) = (Instant::now(), 0, 0);
     for folder in folders {
         let files = match sources.of(&folder).expand(&folder, cx) {
             Ok(Some(items)) => items,
@@ -2237,6 +2670,7 @@ fn scan(
             }
         };
         let mut found = Vec::with_capacity(files.len());
+        let mut fresh = Vec::new();
         for item in files {
             if stop.load(Ordering::Relaxed) {
                 return;
@@ -2250,7 +2684,13 @@ fn scan(
                 None => {
                     let meta = sources.of(&path).describe(&path).and_then(Result::ok).unwrap_or_default();
                     let added = known.tracks.get(&path).map_or(now, |o| o.added);
-                    Track::new(path, stamp, added, &meta)
+                    let track = Track::new(path, stamp, added, &meta);
+                    read += 1;
+                    fresh.push(track.clone());
+                    if fresh.len() >= FOUND_BATCH && !report(LibEvent::Found(id, std::mem::take(&mut fresh))) {
+                        return;
+                    }
+                    track
                 }
             };
             found.push(track);
@@ -2263,6 +2703,7 @@ fn scan(
             return;
         }
     }
+    log::info!("library scan: {done} tracks, {read} read again, {:.1} s", started.elapsed().as_secs_f32());
     report(LibEvent::Done(id));
 }
 
@@ -2283,10 +2724,15 @@ impl Model {
         let (id, cancel) = (pane.scans, Arc::new(AtomicBool::new(false)));
         let folders = pane.lib.folders.clone();
         let known = Known { tracks: pane.lib.tracks.iter().map(|t| (t.path.clone(), t.clone())).collect(), reread };
-        let (events, sources, cx, stop) = (self.events.clone(), self.sources.clone(), self.source_context(), cancel.clone());
-        let spawned = std::thread::Builder::new()
-            .name("popamp-library".into())
-            .spawn(move || scan(id, folders, known, &sources, &cx, &stop, &|ev| events.send(AppEvent::Library(ev))));
+        let mut cx = self.source_context();
+        if reread == Reread::Changed {
+            cx.listed = Arc::new(album_files(&self.library.lib.tracks));
+        }
+        let (events, sources, stop) = (self.events.clone(), self.sources.clone(), cancel.clone());
+        let spawned = std::thread::Builder::new().name("popamp-library".into()).spawn(move || {
+            crate::background::yield_to_playback();
+            scan(id, folders, known, &sources, &cx, &stop, &|ev| events.send(AppEvent::Library(ev)))
+        });
         match spawned {
             Ok(_) => self.library.scan = Some(Scan { id, done: 0, cancel, before: self.library.lib.tracks.clone(), reread }),
             Err(e) => log::warn!("cannot start a library scan: {e}"),
@@ -2296,6 +2742,13 @@ impl Model {
     /// With `ml_rescan` on, scans the folders again once `ml_rescan_minutes`
     /// have gone since the last scan ended; called from time to time.
     pub fn library_rescan_if_due(&mut self, now: Instant) {
+        if self.library.start_scan_at.is_some_and(|at| now >= at) {
+            self.library.start_scan_at = None;
+            if self.library.scan.is_none() {
+                self.library_rescan(Reread::Changed);
+            }
+            return;
+        }
         let (on, minutes) = (self.settings().ml_rescan, self.settings().ml_rescan_minutes);
         let pane = &self.library;
         if on && pane.scan.is_none() && now.duration_since(pane.scanned_at).as_secs() >= u64::from(minutes) * 60 {
@@ -2304,26 +2757,40 @@ impl Model {
     }
 
     pub fn on_library(&mut self, ev: LibEvent) {
-        if let LibEvent::Cover(ask, art) = ev {
-            return self.library.covers.put(ask, art);
-        }
+        let ev = match ev {
+            LibEvent::Cover(ask, art) => return self.library.covers.put(ask, art),
+            LibEvent::Browsed(b) => return self.on_browsed(b),
+            LibEvent::CatalogCover(location, here) => return self.catalog_cover_came(location, here),
+            ev => ev,
+        };
         let pane = &mut self.library;
         let id = match &ev {
-            LibEvent::Progress(id, _) | LibEvent::Folder(id, ..) | LibEvent::Done(id) => *id,
+            LibEvent::Progress(id, _) | LibEvent::Folder(id, ..) | LibEvent::Found(id, _) | LibEvent::Done(id) => *id,
             LibEvent::Covers(done, failed) => return self.covers_written(done, *failed),
-            LibEvent::Cover(..) => unreachable!("handled above"),
+            LibEvent::Organized(out, copy) => return self.organized(out, *copy),
+            LibEvent::Cover(..) | LibEvent::Browsed(_) | LibEvent::CatalogCover(..) => unreachable!("handled above"),
         };
         if pane.scan.as_ref().is_none_or(|s| s.id != id) {
             return;
         }
         match ev {
             LibEvent::Progress(_, done) => pane.scan.as_mut().unwrap().done = done,
+            LibEvent::Found(_, tracks) => {
+                pane.lib.upsert(tracks);
+                pane.changed();
+                self.playlist_follows_library();
+                if self.library.saved_at.elapsed() >= SAVE_WHILE_SCANNING {
+                    self.save_library();
+                }
+            }
             LibEvent::Folder(_, folder, found) => {
                 if pane.lib.folders.contains(&folder)
                     && pane.lib.tracks.iter().filter(|t| popamp_core::library::is_under(&t.path, &folder)).ne(&found)
                 {
                     pane.lib.replace_folder(&folder, found);
                     pane.changed();
+                    self.playlist_follows_library();
+                    self.save_library();
                 }
             }
             LibEvent::Done(_) => {
@@ -2332,7 +2799,7 @@ impl Model {
                 self.save_library();
                 self.follow_moves(&before);
             }
-            LibEvent::Covers(..) | LibEvent::Cover(..) => {}
+            LibEvent::Covers(..) | LibEvent::Organized(..) | LibEvent::Cover(..) | LibEvent::Browsed(_) | LibEvent::CatalogCover(..) => {}
         }
     }
 
@@ -2409,7 +2876,8 @@ impl Model {
         before - self.library.lib.stats.len()
     }
 
-    fn save_library(&self) {
+    pub(crate) fn save_library(&mut self) {
+        self.library.saved_at = Instant::now();
         if let Err(e) = self.library.lib.save(&self.paths.library_file()) {
             log::warn!("cannot save the library: {e}");
         }
@@ -2443,7 +2911,12 @@ impl Model {
     /// Takes the folder on screen out of the library; its files stay.
     pub fn library_remove_folder(&mut self) {
         let Some(folder) = self.library.folder().map(str::to_string) else { return };
-        self.library.lib.remove_folder(&folder);
+        self.library_remove_folder_at(&folder);
+    }
+
+    /// Takes `folder` out of the library with its tracks.
+    pub fn library_remove_folder_at(&mut self, folder: &str) {
+        self.library.lib.remove_folder(folder);
         self.library.changed();
         self.save_library();
         // A scan under way would bring the folder's tracks back.
@@ -2457,10 +2930,19 @@ impl Model {
     pub fn library_add(&mut self, mode: AddMode) {
         let picked = self.library.picked();
         let n = picked.len();
-        if n > 0 {
-            self.add(picked, mode);
-            self.flash(if mode == AddMode::PlayNext { trn!(n, "library.nTracksPlayNext") } else { trn!(n, "library.nTracksToPlaylist") });
+        if n == 0 {
+            return;
         }
+        let local = self.library.catalog_view().is_none() && !picked.iter().any(|p| popamp_core::playlist::is_url(p));
+        if local {
+            // The library's scan found these files and their CUE sheets
+            // already: a look at the disk for each again took seconds.
+            let items = picked.into_iter().map(|location| popamp_core::plformats::Item { location, ..Default::default() });
+            self.on_expanded(items.collect(), mode);
+        } else {
+            self.add(picked, mode);
+        }
+        self.flash(if mode == AddMode::PlayNext { trn!(n, "library.nTracksPlayNext") } else { trn!(n, "library.nTracksToPlaylist") });
     }
 
     /// Plays in the library itself, apart from the playlist: the picked
@@ -2501,11 +2983,14 @@ impl Model {
     /// Every column, ticked when the table shows it.
     fn columns_menu(&self) -> Vec<crate::menu::MenuItem> {
         use crate::menu::MenuItem;
-        let cols = &self.library.columns;
-        let mut items: Vec<MenuItem> = Column::ALL
-            .iter()
-            .map(|&c| MenuItem::cmd(crate::i18n::tr(c.about().menu), "", c.about().toggle).checked(cols.has(c)))
-            .collect();
+        let cols = self.library.table_columns();
+        let on = |shelf: Shelf| -> Vec<MenuItem> {
+            let of = Column::ALL.into_iter().filter(|c| c.about().shelf == shelf);
+            of.map(|c| MenuItem::cmd(crate::i18n::tr(c.about().menu), "", c.about().toggle).checked(cols.has(c))).collect()
+        };
+        let mut items = on(Shelf::Main);
+        items.push(MenuItem::sep());
+        items.extend(Shelf::SUBMENUS.map(|s| MenuItem::sub(s.label(), on(s))));
         items.extend([MenuItem::sep(), MenuItem::cmd(tr!("library.menu.resetColumns"), "", Command::LibraryColumnsReset)]);
         items
     }
@@ -2513,8 +2998,8 @@ impl Model {
     /// Runs a command of the menu of columns; false for any other.
     pub fn library_column_command(&mut self, c: Command) -> bool {
         match (c, Column::toggled_by(c)) {
-            (Command::LibraryColumnsReset, _) => self.library.columns = Columns::default(),
-            (_, Some(col)) => self.library.columns.toggle(col),
+            (Command::LibraryColumnsReset, _) => *self.library.table_columns_mut() = self.library.first_columns(),
+            (_, Some(col)) => self.library.table_columns_mut().toggle(col),
             _ => return false,
         }
         self.keep_library_layout();
@@ -2524,6 +3009,14 @@ impl Model {
     /// Keeps the table's columns, the first ones as none, and the left
     /// panel's width in the settings, once they changed.
     pub fn keep_library_layout(&mut self) {
+        // A catalog's columns are kept in its plug-in's settings.
+        if let Some(c) = self.library.catalog_view().and_then(|(id, _)| self.library.catalog(id)) {
+            let setting = if c.columns == c.first { String::new() } else { c.columns.to_setting() };
+            let id = c.id.clone();
+            if self.config.plugins().limit(&id, catalogs::COLUMNS).unwrap_or("") != setting {
+                self.config.set_plugin_limit(&id, catalogs::COLUMNS, &setting);
+            }
+        }
         let cols = &self.library.columns;
         let setting = if *cols == Columns::default() { String::new() } else { cols.to_setting() };
         if self.settings().ml_columns != setting {
@@ -2551,10 +3044,18 @@ impl Model {
                 MenuItem::sep(),
                 MenuItem::sub(tr!("library.menu.rate"), rate_menu(&RATE)),
                 MenuItem::cmd(tr!("library.menu.fileInfo"), "", Command::LibraryFileInfo),
+                MenuItem::cmd(tr!("menu.playlist.editTags"), "", Command::LibraryEditTags),
             ]);
             if let Some(n) = self.library.plain_index() {
                 let name = &self.library.plain[n].name;
                 items.push(MenuItem::cmd(&tr!("library.menu.removeFromName", name), "", Command::LibraryPlaylistRemoveTracks));
+            }
+            if self.library.renamable().is_some() {
+                items.push(MenuItem::cmd(tr!("library.menu.rename"), "", Command::LibraryRenameTrack));
+            }
+            if self.library.selected_paths().iter().any(|p| popamp_core::playlist::is_file(p)) {
+                items.push(MenuItem::cmd(tr!("menu.playlist.organizeFiles"), "", Command::LibraryOrganizeFiles));
+                items.push(MenuItem::cmd(tr!("menu.buttons.deleteSelectedFiles"), "", Command::LibraryDeleteFiles));
             }
         }
         if self.library.picked_album_folder().is_some() {
@@ -2580,6 +3081,8 @@ impl Model {
             let name = &self.library.plain[n].name;
             items.push(MenuItem::cmd(&tr!("library.menu.renameName", name), "", Command::LibraryPlaylistRename));
             items.push(MenuItem::cmd(&tr!("library.menu.deleteName", name), "", Command::LibraryPlaylistDelete));
+            items.push(MenuItem::cmd(tr!("menu.playlist.removeDuplicates"), "", Command::LibraryPlaylistRemoveDuplicates));
+            items.push(MenuItem::cmd(tr!("menu.buttons.removeMissingFiles"), "", Command::LibraryPlaylistRemoveMissing));
         }
         items.extend([MenuItem::sep(), MenuItem::cmd(tr!("library.menu.newSmartPlaylist"), "", Command::LibrarySmartNew)]);
         if !self.library.query.trim().is_empty() {
@@ -2601,6 +3104,10 @@ impl Model {
                 Command::LibraryRemoveFolder,
             ));
         }
+        if let Some((id, node)) = self.library.catalog_view() {
+            let name = self.library.catalog_label(id, node);
+            items.extend([MenuItem::sep(), MenuItem::cmd(&tr!("library.menu.refreshName", name), "", Command::LibraryCatalogRefresh)]);
+        }
         let maximized = MenuItem::cmd(tr!("library.menu.maximized"), "", Command::ToggleLibraryMaximize).checked(self.settings().ml_max);
         items.extend([MenuItem::sep(), maximized]);
         items
@@ -2612,6 +3119,7 @@ impl Model {
         let mut entry = popamp_core::playlist::Entry::new(path.clone());
         entry.meta = self.sources.of(&path).describe(&path).and_then(Result::ok).map(Arc::new);
         self.info_file = Some(entry);
+        self.tag_files.clear();
         self.ui.push(UiReq::Panel(PanelKind::FileInfo));
     }
 
@@ -2788,12 +3296,18 @@ impl Model {
     /// The selected tracks leave the plain playlist on screen; the
     /// library keeps them.
     pub fn library_playlist_remove_tracks(&mut self) {
-        let Some(n) = self.library.plain_index() else { return };
         let gone = self.library.selected_paths();
-        let list = &mut self.library.plain[n];
-        list.remove(&gone);
-        let list = list.clone();
+        self.edit_plain(|list, _| list.remove(&gone));
+    }
+
+    /// Changes the plain playlist on screen with `edit`, which may read
+    /// the library, and keeps it.
+    pub fn edit_plain(&mut self, edit: impl FnOnce(&mut PlainList, &Library)) {
+        let Some(n) = self.library.plain_index() else { return };
+        let mut list = self.library.plain[n].clone();
+        edit(&mut list, &self.library.lib);
         self.write_plain(&list);
+        self.library.plain[n] = list;
         self.library.changed();
     }
 
@@ -2804,9 +3318,36 @@ impl Model {
     }
 }
 
+/// What the library's table shows its tracks for: when it changes, the
+/// table starts at its top; when only the library changes, it stays.
+#[derive(Debug, Clone, PartialEq)]
+struct Showing {
+    view: View,
+    query: String,
+    sort: (Sort, bool),
+    list_sort: Option<(Sort, bool)>,
+    artist: Option<String>,
+    album: Option<String>,
+    tile: Option<(String, String)>,
+}
+
+/// Folders and the names of the folders right inside them, as
+/// `LibraryPane::folders_inside` finds them.
+type FoldersInside = HashMap<PathBuf, BTreeSet<std::ffi::OsString>>;
+
+/// The folders right inside `folder` that hold tracks, in natural order.
+fn folders_in(inside: &FoldersInside, folder: &str) -> Vec<String> {
+    let base = Path::new(folder);
+    let mut out: Vec<String> = inside.get(base).into_iter().flatten().map(|name| base.join(name).to_string_lossy().into_owned()).collect();
+    out.sort_by(|a, b| popamp_core::text::natural_cmp(a, b));
+    out
+}
+
 #[cfg(test)]
 mod tests {
+
     use super::*;
+    use popamp_core::meta::TrackMeta;
 
     const R: Rect = rect(0, 0, 400, 300);
     const PX: i32 = 10;
@@ -2814,7 +3355,8 @@ mod tests {
     const AT: Place = Place { r: R, px: PX, thumb: Some((8, 18)) };
 
     fn track(path: &str, artist: &str, album: &str, title: &str) -> Track {
-        Track { path: path.into(), artist: artist.into(), album: album.into(), title: title.into(), ..Track::default() }
+        let meta = TrackMeta { artist: Some(artist.into()), album: Some(album.into()), title: Some(title.into()), ..TrackMeta::default() };
+        Track { path: path.into(), meta, ..Track::default() }
     }
 
     /// The pane showing its albums: Alpha's First and Beta's Second from
@@ -2946,7 +3488,7 @@ mod tests {
     }
 
     fn titles(p: &LibraryPane) -> Vec<&str> {
-        p.shown.iter().map(|&i| p.lib.tracks[i].title.as_str()).collect()
+        p.shown.iter().map(|&i| p.lib.tracks[i].title()).collect()
     }
 
     fn click(p: &mut LibraryPane, at: Rect, row: i32) -> Reaction {
@@ -2997,7 +3539,7 @@ mod tests {
         let mut p = pane();
         assert_eq!(p.about_lines(), None, "no track is picked");
         let t = &mut p.lib.tracks[0];
-        (t.year, t.bitrate_kbps) = ("1999".into(), 320);
+        (t.meta.year, t.meta.bitrate_kbps) = (Some("1999".into()), Some(320));
         let rows = p.parts(AT).table.rows;
         click(&mut p, rows, 0);
         p.release(AT, rows.x + 5, rows.y + 2);
@@ -3024,6 +3566,12 @@ mod tests {
         assert_eq!(Columns::parse(&cols.to_setting()), cols);
         assert_eq!(Columns::parse(""), Columns::default());
         assert_eq!(Columns::parse("year:0"), Columns::default(), "none good is the first columns");
+    }
+
+    #[test]
+    fn a_catalog_may_name_every_column_and_only_those() {
+        let keys: Vec<&str> = Column::ALL.iter().map(|c| c.about().key).collect();
+        assert_eq!(keys, popamp_core::catalog::COLUMNS);
     }
 
     #[test]
@@ -3063,18 +3611,125 @@ mod tests {
     }
 
     #[test]
+    fn a_tag_column_shows_its_key_of_the_record_sizes_and_dates_as_people_read_them() {
+        let mut p = pane();
+        p.tz = jiff::tz::TimeZone::UTC;
+        let t = &mut p.lib.tracks[0];
+        t.meta.album_artist = Some("Various".into());
+        t.meta.sample_rate = Some(44_100);
+        t.meta.extra.insert("country".into(), "US".into());
+        t.stamp = Stamp { size: 4_404_019, modified: 1_794_144_449 };
+        let t = p.lib.tracks[0].clone();
+        let cell = |c| p.cell(&t, c);
+        assert_eq!(
+            (cell(Column::AlbumArtist), cell(Column::SampleRate), cell(Column::Country)),
+            ("Various".into(), "44100".into(), "US".into())
+        );
+        assert_eq!((cell(Column::Size), cell(Column::Modified)), ("4.2 MB".into(), "2026-11-08".into()));
+        assert_eq!((bytes(830), bytes(2048)), ("830 B".into(), "2.0 KB".into()));
+        assert_eq!(cell(Column::Bpm), "", "no value shows nothing");
+    }
+
+    #[test]
+    fn the_menu_of_columns_keeps_the_first_ones_and_shelves_the_rest_in_submenus() {
+        let m = Model::for_tests();
+        let menu = m.columns_menu();
+        let subs: Vec<(&str, usize)> = menu.iter().filter(|i| !i.sub.is_empty()).map(|i| (i.label.as_str(), i.sub.len())).collect();
+        assert_eq!(
+            subs,
+            [(tr!("library.column.moreTags"), 8), (tr!("library.column.fileAndSound"), 8), (tr!("library.column.internet"), 6)]
+        );
+        let shelved = Column::ALL.iter().filter(|c| c.about().shelf != Shelf::Main).count();
+        assert_eq!(shelved, 22);
+    }
+
+    #[test]
     fn the_new_columns_show_the_number_file_bit_rate_and_plays() {
         let mut p = pane();
         let t = &mut p.lib.tracks[0];
-        (t.number, t.bitrate_kbps, t.comment, t.added) = (7, 320, "live".into(), 1_794_144_449);
+        (t.meta.track, t.meta.bitrate_kbps, t.meta.comment, t.added) = (Some("7".into()), Some(320), Some("live".into()), 1_794_144_449);
         p.lib.stats = popamp_core::stats::Stats::parse("P\t1794144449\t/music/1.mp3\nP\t1794144449\t/music/1.mp3\n");
         p.tz = jiff::tz::TimeZone::UTC;
         let t = p.lib.tracks[0].clone();
-        let cells: Vec<String> = Column::ALL[7..].iter().map(|&c| p.cell(&t, c)).collect();
+        let cells: Vec<String> = Column::ALL[7..14].iter().map(|&c| p.cell(&t, c)).collect();
         assert_eq!(cells, ["7", "1.mp3", "live", "320", "2", "2026-11-08", "2026-11-08"]);
         let none = p.lib.tracks[1].clone();
-        let empty: Vec<String> = Column::ALL[7..].iter().map(|&c| p.cell(&none, c)).collect();
+        let empty: Vec<String> = Column::ALL[7..14].iter().map(|&c| p.cell(&none, c)).collect();
         assert_eq!(empty, ["", "2.mp3", "", "", "", "", ""], "nothing known shows nothing");
+    }
+
+    #[test]
+    fn the_library_tracks_go_into_the_playlist_at_once_with_their_tags() {
+        let mut m = Model::for_tests();
+        m.library = pane();
+        m.library_add(AddMode::Append);
+        let got: Vec<(&str, Option<&str>)> =
+            m.playlist.entries().iter().map(|e| (e.location.as_str(), e.meta.as_deref().and_then(|t| t.title.as_deref()))).collect();
+        assert_eq!(
+            got,
+            [("/music/1.mp3", Some("One")), ("/music/2.mp3", Some("Two")), ("/music/3.mp3", Some("Three")), ("/more/4.mp3", Some("Four"))],
+            "no files are looked at again: the library has them"
+        );
+        m.library_add(AddMode::Insert(1));
+        assert_eq!(m.playlist.len(), 8);
+        assert_eq!(m.playlist.entries()[1].location, "/music/1.mp3", "dropped at a row");
+    }
+
+    #[test]
+    fn a_column_carried_by_its_name_goes_where_it_is_let_go() {
+        let mut p = pane();
+        p.columns = Columns::parse("artist:70,title:90,time:40");
+        let header = p.parts(AT).table.header;
+        let order = |p: &LibraryPane| edges(p).iter().map(|c| c.0).collect::<Vec<_>>();
+        let mid = |p: &LibraryPane, i: usize| edges(p)[i].1 + edges(p)[i].2 / 2;
+        let y = header.y + 2;
+        let (from, to) = (mid(&p, 0), header.x + header.w - 3);
+        assert!(p.press(AT, from, y, false, false, false).capture, "the mouse holds the name");
+        assert!(p.drag(AT, to, y), "it is carried");
+        assert_eq!(p.release(AT, to, y), None);
+        assert_eq!(order(&p), [Column::Title, Column::Time, Column::Artist], "let go past the last");
+        assert_eq!(titles(&p), ["One", "Two", "Three", "Four"], "carrying does not sort");
+        let (from, to) = (mid(&p, 1), header.x + 2);
+        p.press(AT, from, y, false, false, false);
+        p.drag(AT, to, y);
+        p.release(AT, to, y);
+        assert_eq!(order(&p), [Column::Time, Column::Title, Column::Artist], "let go before the first");
+        let from = mid(&p, 1);
+        p.press(AT, from, y, false, false, false);
+        p.drag(AT, from + 2 * CARRY_SLACK, y);
+        p.release(AT, from + 2 * CARRY_SLACK, y);
+        assert_eq!(order(&p), [Column::Time, Column::Title, Column::Artist], "let go on its own place");
+        assert_eq!(p.columns.to_setting(), "time:40,title:90,artist:70", "the widths go with them");
+    }
+
+    #[test]
+    fn a_column_name_sorts_when_let_go_not_when_pressed() {
+        let mut p = pane();
+        let t = p.parts(AT).table;
+        let title_x = edges(&p).iter().find(|c| c.0 == Column::Title).unwrap().1;
+        p.press(AT, title_x + 3, t.header.y + 2, false, false, false);
+        assert_eq!(titles(&p), ["One", "Two", "Three", "Four"], "not yet");
+        p.drag(AT, title_x + 4, t.header.y + 2);
+        p.release(AT, title_x + 4, t.header.y + 2);
+        assert_eq!(titles(&p), ["Four", "One", "Three", "Two"], "a press and a let go a pixel aside is a click");
+    }
+
+    #[test]
+    fn the_header_shows_where_its_columns_meet() {
+        let mut p = pane();
+        p.columns = Columns::parse("artist:70,title:90,time:40");
+        let mut b = Bitmap::new(R.w, R.h, 0);
+        let mut canvas = Canvas::new(&mut b, crate::scale::Scale::new(100, popamp_core::config::Scaling::Sharp));
+        let c = PlColors::default();
+        p.draw(&mut canvas, &mut Font::load("sans-serif"), AT, &c, true, None);
+        let h = p.parts(AT).table.header;
+        let line = mix(c.normal, c.normal_bg, 0.7);
+        let cols = edges(&p);
+        let mid_y = h.y + h.h / 2;
+        for &(_, x, w) in &cols[..cols.len() - 1] {
+            assert_eq!(b.get(x + w - 1, mid_y), Some(line), "a line where a column ends at {}", x + w);
+        }
+        assert_ne!(b.get(cols[0].1 + cols[0].2 / 2, h.y + 1), Some(line), "not across a name's top");
     }
 
     #[test]
@@ -3085,6 +3740,7 @@ mod tests {
         let header = p.parts(AT).table.header;
         let plays = edges(&p)[1];
         p.press(AT, plays.1 + plays.2 / 2, header.y + 2, false, false, false);
+        p.release(AT, plays.1 + plays.2 / 2, header.y + 2);
         assert_eq!(titles(&p)[0], "Three", "the most played first");
     }
 
@@ -3418,9 +4074,47 @@ mod tests {
         let t = p.parts(AT).table;
         let title_x = p.columns.lay(t.rows, PX).iter().find(|c| c.0 == Column::Title).unwrap().1;
         p.press(AT, title_x + 3, t.header.y + 2, false, false, false);
+        p.release(AT, title_x + 3, t.header.y + 2);
         assert_eq!(titles(&p), ["Four", "One", "Three", "Two"]);
         p.press(AT, title_x + 3, t.header.y + 2, false, false, false);
+        p.release(AT, title_x + 3, t.header.y + 2);
         assert_eq!(titles(&p), ["Two", "Three", "One", "Four"]);
+    }
+
+    #[test]
+    fn a_playlist_sorts_from_the_header_and_a_third_click_gives_back_its_own_order() {
+        let mut p = pane();
+        let text = "[[smart]]\nname = \"Alpha\"\nsort = [{ by = \"title\", desc = true }]\nrule = [{ field = \"artist\", op = \"is\", value = \"alpha\" }]\n";
+        p.smart = popamp_core::smart::parse(text).0;
+        p.changed();
+        p.open_view(View::Smart(0));
+        assert_eq!(titles(&p), ["Two", "One"], "its own order");
+        let t = p.parts(AT).table;
+        let title_x = p.columns.lay(t.rows, PX).iter().find(|c| c.0 == Column::Title).unwrap().1;
+        let click = |p: &mut LibraryPane| -> Vec<String> {
+            p.press(AT, title_x + 3, t.header.y + 2, false, false, false);
+            p.release(AT, title_x + 3, t.header.y + 2);
+            titles(p).iter().map(|s| s.to_string()).collect()
+        };
+        assert_eq!(click(&mut p), ["One", "Two"], "by the column");
+        assert_eq!(click(&mut p), ["Two", "One"], "turned");
+        assert_eq!(p.list_sort, Some((Sort::Title, true)));
+        assert_eq!((click(&mut p), p.list_sort), (vec!["Two".to_string(), "One".into()], None), "its own order again");
+        click(&mut p);
+        p.open_view(View::All);
+        p.open_view(View::Smart(0));
+        assert_eq!(p.list_sort, None, "another visit starts in the list's own order");
+    }
+
+    #[test]
+    fn the_sort_arrow_stands_by_its_own_column_name() {
+        let (x, w, name) = (100, 60, 20);
+        let after = sort_arrow_x(false, (x, w), name);
+        assert!(after >= x + 2 + name && after + 5 <= x + w, "after a name on the left: {after}");
+        let before = sort_arrow_x(true, (x, w), name);
+        let name_x = x + w - 2 - name;
+        assert!(before >= x && before + 5 <= name_x && name_x - before <= 8, "before a name on the right: {before}");
+        assert!(sort_arrow_x(true, (x, 10), name) >= x, "a narrow column keeps it inside");
     }
 
     #[test]
@@ -3500,8 +4194,8 @@ mod tests {
     fn the_status_counts_the_tracks_and_their_time() {
         let mut p = pane();
         assert_eq!(p.status(), "4 tracks", "no lengths known");
-        p.lib.tracks[0].length_ms = Some(3_600_000);
-        p.lib.tracks[3].length_ms = Some(61_000);
+        p.lib.tracks[0].meta.length_ms = Some(3_600_000);
+        p.lib.tracks[3].meta.length_ms = Some(61_000);
         p.refresh();
         assert_eq!(p.status(), "4 tracks [1:01:01]");
     }
@@ -3528,7 +4222,8 @@ mod tests {
             let events = events.into_inner();
             let [LibEvent::Folder(1, f, found), LibEvent::Done(1)] = events.as_slice() else { panic!("{events:?}") };
             assert_eq!(f, &folder);
-            let mut names: Vec<(String, String, u64)> = found.iter().map(|t| (t.title.clone(), t.artist.clone(), t.added.min(7))).collect();
+            let mut names: Vec<(String, String, u64)> =
+                found.iter().map(|t| (t.title().to_string(), t.artist().to_string(), t.added.min(7))).collect();
             names.sort();
             names
         };
@@ -3556,6 +4251,59 @@ mod tests {
     }
 
     #[test]
+    fn a_long_scan_hands_over_what_it_read_as_it_goes_and_the_library_keeps_it() {
+        let dir = std::env::temp_dir().join(format!("popamp-libbatch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/popamp-audio/tests/fixtures/silence.wav");
+        for i in 0..FOUND_BATCH + 1 {
+            std::fs::copy(&fixture, dir.join(format!("{i:03}.wav"))).unwrap();
+        }
+        let folder = dir.to_string_lossy().into_owned();
+        let mut m = Model::for_tests();
+        let events = std::cell::RefCell::new(Vec::new());
+        scan(1, vec![folder.clone()], Known::default(), &m.sources, &m.source_context(), &AtomicBool::new(false), &|ev| {
+            events.borrow_mut().push(ev);
+            true
+        });
+        let events: Vec<LibEvent> = events.into_inner().into_iter().filter(|e| !matches!(e, LibEvent::Progress(..))).collect();
+        let [LibEvent::Found(1, first), LibEvent::Folder(1, _, all), LibEvent::Done(1)] = events.as_slice() else { panic!("{events:?}") };
+        assert_eq!((first.len(), all.len()), (FOUND_BATCH, FOUND_BATCH + 1));
+        // The library has them before the folder is done, and on the disk.
+        m.library.lib.add_folder(&folder);
+        m.library.scan =
+            Some(Scan { id: 1, done: 0, cancel: Arc::new(AtomicBool::new(false)), before: Vec::new(), reread: Reread::Changed });
+        m.library.saved_at = Instant::now() - SAVE_WHILE_SCANNING;
+        m.on_library(LibEvent::Found(1, first.clone()));
+        assert_eq!(m.library.lib.tracks.len(), FOUND_BATCH);
+        assert_eq!(Library::load(&m.paths.library_file()).tracks.len(), FOUND_BATCH, "a scan cut short keeps them");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_unchanged_album_file_is_listed_as_before_without_being_opened() {
+        let dir = std::env::temp_dir().join(format!("popamp-libalbum-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/popamp-audio/tests/fixtures/silence.flac");
+        let file = dir.join("album.flac");
+        std::fs::copy(fixture, &file).unwrap();
+        let path = file.to_string_lossy().into_owned();
+        let stamp = Stamp::of(&file).unwrap();
+        let m = Model::for_tests();
+        let listed = |stamp: Stamp| {
+            // As if a sheet inside had two tracks when it was last read.
+            let tracks = [1, 2].map(|n| Track { path: popamp_core::cue::track_location(&path, n), stamp, ..Track::default() });
+            let mut cx = m.source_context();
+            cx.listed = Arc::new(album_files(&tracks));
+            let items = m.sources.of(&path).expand(&dir.to_string_lossy(), &cx).unwrap().unwrap();
+            items.into_iter().map(|i| i.location).collect::<Vec<_>>()
+        };
+        let tracks = [1, 2].map(|n| popamp_core::cue::track_location(&path, n));
+        assert_eq!(listed(stamp), tracks, "unchanged: taken as listed before, the file not read");
+        assert_eq!(listed(Stamp { size: 1, modified: 1 }), std::slice::from_ref(&path), "changed: read, and it has no sheet");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_scan_lists_the_tracks_of_a_cue_sheet() {
         let dir = std::env::temp_dir().join(format!("popamp-libcue-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -3579,8 +4327,36 @@ mod tests {
         );
         let events = events.into_inner();
         let [LibEvent::Folder(1, _, found), LibEvent::Done(1)] = events.as_slice() else { panic!("{events:?}") };
-        assert_eq!(found.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), ["One", "Two"]);
+        assert_eq!(found.iter().map(|t| t.title()).collect::<Vec<_>>(), ["One", "Two"]);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_playlist_takes_the_librarys_tags_without_reading_the_files_and_follows_a_scan() {
+        let mut m = Model::for_tests();
+        m.library.lib.add_folder("/music");
+        m.library.lib.tracks.push(track("/music/a.mp3", "Queen", "Opera", "Love"));
+        let item = |loc: &str| popamp_core::plformats::Item { location: loc.into(), ..Default::default() };
+        m.on_expanded(vec![item("/music/a.mp3"), item("/elsewhere/b.mp3")], crate::model::AddMode::Append);
+        let meta = |m: &Model, i: usize| m.playlist.entry(i).unwrap().meta.as_ref().and_then(|t| t.title.clone());
+        assert_eq!(meta(&m, 0).as_deref(), Some("Love"), "at once, from the library (#112)");
+        assert_eq!(meta(&m, 1), None, "a file the library lacks waits for its tags to be read");
+        m.library.scan =
+            Some(Scan { id: 4, done: 0, cancel: Arc::new(AtomicBool::new(false)), before: Vec::new(), reread: Reread::Changed });
+        m.on_library(LibEvent::Folder(4, "/music".into(), vec![track("/music/a.mp3", "Queen", "Opera", "Love of My Life")]));
+        assert_eq!(meta(&m, 0).as_deref(), Some("Love of My Life"), "the scan found it retagged");
+    }
+
+    #[test]
+    fn the_scan_at_start_waits_a_little_for_the_track_opened_with_the_player() {
+        let mut m = Model::for_tests();
+        m.library.lib.add_folder("/music");
+        let start = Instant::now();
+        m.library.start_scan_at = Some(start + START_SCAN_DELAY);
+        m.library_rescan_if_due(start);
+        assert!(m.library.scan.is_none());
+        m.library_rescan_if_due(start + START_SCAN_DELAY);
+        assert!(m.library.scan.is_some() && m.library.start_scan_at.is_none(), "once, when due");
     }
 
     #[test]
@@ -3647,7 +4423,8 @@ mod tests {
         right_click(&mut m, first);
         let track = labels(&m);
         assert_eq!(m.library.selected_paths(), ["/music/1.mp3"], "the row under the mouse");
-        assert_eq!(track, ["Play", "Add to playlist", "Play next", "Rate", "File info…"]);
+        let want = ["Play", "Add to playlist", "Play next", "Rate", "File info…", "Edit metadata for selection…", "Organize files…"];
+        assert_eq!(track, [&want[..], &["Physically remove selected file(s)…"]].concat());
         right_click(&mut m, parts.views);
         let lists = labels(&m);
         assert!(lists.iter().all(|l| !track.contains(l)), "{lists:?}");
@@ -3689,7 +4466,7 @@ mod tests {
         popamp_audio::tags::write(&path, &changes).unwrap();
         m.tags_changed(&file);
         assert_eq!((titles(&m.library), m.library.lib.tracks[0].added), (vec!["New"], 7), "read again, still added then");
-        assert_eq!(Library::load(&m.paths.library_file()).tracks[0].title, "New", "and saved");
+        assert_eq!(Library::load(&m.paths.library_file()).tracks[0].title(), "New", "and saved");
         m.exec(Command::FileInfo);
         assert!(m.info_entry().is_none(), "File info from the player is about the playlist again");
         std::fs::remove_dir_all(&dir).unwrap();
@@ -3785,6 +4562,21 @@ mod tests {
         assert!(!m.library.has_panes());
         crate::panels::Flag::ListPanes.set(&mut m, true);
         assert!(m.settings().ml_list_panes && m.library.has_panes(), "kept and shown at once");
+    }
+
+    #[test]
+    fn deleting_a_track_keeps_the_place_in_a_long_list_and_another_view_starts_at_the_top() {
+        let mut p = pane();
+        p.lib.tracks = (0..100).map(|i| track(&format!("/music/{i:03}.mp3"), "A", "B", &format!("T{i:03}"))).collect();
+        p.refresh();
+        p.select_only(50);
+        p.scroll[List::Tracks as usize] = 45;
+        p.lib.forget_files(&["/music/050.mp3".to_string()]);
+        p.changed();
+        assert_eq!((p.scroll[List::Tracks as usize], p.cursor), (45, 50), "where it was, the cursor on the track after");
+        assert!(p.selected_paths().is_empty(), "the picked track is gone");
+        p.open_view(View::Folder("/more".into()));
+        assert_eq!((p.scroll[List::Tracks as usize], p.cursor), (0, 0), "another view starts at the top");
     }
 
     #[test]
@@ -3886,6 +4678,14 @@ mod tests {
             [("Trip", 1)]
         );
         assert!(view_rows(&m.library).contains(&"Trip (1)".to_string()));
+        // As the main playlist, it loses its repeats and missing files.
+        m.library.menu_for = Menu::Lists;
+        let menu = labels(&m);
+        assert!(menu.contains(&"Remove duplicates from playlist".to_string()) && menu.contains(&"Remove missing files".to_string()));
+        m.exec(Command::LibraryPlaylistRemoveDuplicates);
+        assert_eq!(popamp_core::plain::load(&m.paths.playlists_dir())[0].tracks.len(), 1, "one track repeats none");
+        m.exec(Command::LibraryPlaylistRemoveMissing);
+        assert!(popamp_core::plain::load(&m.paths.playlists_dir())[0].tracks.is_empty(), "the test's tracks are not on the disk");
         m.exec(Command::LibraryPlaylistDelete);
         assert!(matches!(m.ui.last(), Some(UiReq::Dialog(DialogKind::DeletePlaylist { index: 0 }, _))), "asks first");
         answer(&mut m, DialogKind::DeletePlaylist { index: 0 }, "yes");
@@ -3926,7 +4726,11 @@ mod tests {
     #[test]
     fn a_rescan_hands_the_rating_to_the_file_under_its_new_name() {
         let mut m = Model::for_tests();
-        let file = |path: &str| Track { stamp: Stamp { size: 1234, modified: 1 }, length_ms: Some(5000), ..track(path, "A", "", "Song") };
+        let file = |path: &str| {
+            let mut t = Track { stamp: Stamp { size: 1234, modified: 1 }, ..track(path, "A", "", "Song") };
+            t.meta.length_ms = Some(5000);
+            t
+        };
         m.library.lib.add_folder("/music");
         m.library.lib.tracks = vec![file("/music/a.mp3")];
         m.library.lib.stats.rate(&m.paths.stats_file(), "/music/a.mp3", Rating::new(4).unwrap());
@@ -4049,6 +4853,33 @@ mod tests {
         assert_eq!(p.press_middle(AT, rows.x + 5, rows.y + 3 * (PX + 3) + 2), Some(Command::LibraryEnqueue));
         assert_eq!(p.picked(), ["/more/4.mp3"]);
         assert_eq!(p.press_middle(AT, rows.x + 5, rows.y + 30 * (PX + 3)), None, "below the rows");
+    }
+
+    #[test]
+    fn delete_from_disk_takes_the_picked_files_off_the_disk_the_library_and_the_playlist() {
+        use crate::dialogs::{DialogResult, Request};
+        let mut m = Model::for_tests();
+        let music = m.paths.config_dir.join("music");
+        std::fs::create_dir_all(&music).unwrap();
+        let [a, b] = ["a.mp3", "b.mp3"].map(|n| {
+            std::fs::write(music.join(n), b"not music").unwrap();
+            music.join(n).to_string_lossy().into_owned()
+        });
+        m.library.lib.tracks = vec![track(&a, "A", "", "Song A"), track(&b, "B", "", "Song B")];
+        m.library.changed();
+        m.on_expanded(vec![popamp_core::plformats::Item { location: a.clone(), meta: TrackMeta::default() }], AddMode::Append);
+        let row = m.library.shown.iter().position(|&i| m.library.lib.tracks[i].path == a).unwrap();
+        m.library.select_only(row);
+        assert!(labels(&m).iter().any(|l| l.starts_with("Physically remove")), "{:?}", labels(&m));
+        m.settings_mut().delete_skip_trash = true;
+        m.exec(Command::LibraryDeleteFiles);
+        let Some(UiReq::Dialog(kind, Request::Question { text, .. })) = m.ui.pop() else { panic!("no question") };
+        assert!(text.starts_with("Permanently delete 1 file"), "{text}");
+        m.on_dialog(DialogResult { kind, values: vec!["yes".into()] });
+        assert!(!Path::new(&a).exists() && Path::new(&b).exists());
+        assert_eq!(titles(&m.library), ["Song B"]);
+        assert!(m.playlist.is_empty(), "the playlist had it too");
+        assert_eq!(Library::load(&m.paths.library_file()).tracks.len(), 1, "kept so");
     }
 
     #[test]

@@ -10,6 +10,7 @@ mod i18n;
 mod albums;
 mod app;
 mod arrange;
+mod background;
 mod bar;
 mod bind;
 mod canvas;
@@ -29,6 +30,8 @@ mod history;
 mod hold;
 mod hotkeys;
 mod ipc;
+#[cfg_attr(not(feature = "plugins"), path = "keyring_off.rs")]
+mod keyring;
 mod keys;
 mod library;
 #[cfg(any(target_os = "macos", test))]
@@ -37,6 +40,8 @@ mod media;
 mod menu;
 mod model;
 mod museum;
+mod notches;
+mod organize;
 mod own_windows;
 mod panels;
 mod pen;
@@ -45,6 +50,7 @@ mod platform;
 mod plugin_windows;
 #[cfg_attr(not(feature = "plugins"), path = "plugins_off.rs")]
 mod plugins;
+mod recording;
 mod render;
 mod scale;
 mod scan;
@@ -136,7 +142,8 @@ fn main() {
     }
     let paths = Paths::resolve(opts.ini_dir.clone());
     let ini = opts.config_file.clone().unwrap_or_else(|| paths.ini_file());
-    let config = Config::load(ini);
+    let mut config = Config::load(ini);
+    config.use_keyring(keyring::system());
     if opts.del_m3u {
         let _ = std::fs::remove_file(paths.playlist_file());
     }

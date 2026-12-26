@@ -81,6 +81,14 @@ skinHotkeyTaken = "ΘΕΜΑ: ΤΟ {key} ΑΝΗΚΕΙ ΣΤΗΝ ΕΦΑΡΜΟΓΗ·
 stopAfterCurrentOn = "ΔΙΑΚΟΠΗ ΜΕΤΑ ΤΟ ΤΡΕΧΟΝ: ΝΑΙ"
 # STOP AFTER CURRENT: OFF
 stopAfterCurrentOff = "ΔΙΑΚΟΠΗ ΜΕΤΑ ΤΟ ΤΡΕΧΟΝ: ΟΧΙ"
+# RECORDING: {name}
+recordingTo = "ΕΓΓΡΑΦΗ: {name}"
+# RECORDING SAVED: {name}
+recordingSaved = "Η ΕΓΓΡΑΦΗ ΑΠΟΘΗΚΕΥΤΗΚΕ: {name}"
+# RECORDING STOPPED: {message}
+recordingFailed = "Η ΕΓΓΡΑΦΗ ΣΤΑΜΑΤΗΣΕ: {message}"
+# ONLY AN MP3 OR AAC STREAM CAN BE RECORDED
+cannotRecord = "ΜΟΝΟ ΡΟΗ MP3 Ή AAC ΜΠΟΡΕΙ ΝΑ ΕΓΓΡΑΦΕΙ"
 # MANUAL ADVANCE: OFF
 manualAdvanceOff = "ΧΕΙΡΟΚΙΝΗΤΗ ΜΕΤΑΒΑΣΗ: ΟΧΙ"
 # MANUAL ADVANCE: ON
@@ -159,6 +167,8 @@ aboutName = "Σχετικά με το {name}"
   stopWithFadeout = "Διακοπή με σβήσιμο"
   # Stop after current
   stopAfterCurrent = "Διακοπή μετά το τρέχον"
+  # Record the stream
+  recordStream = "Εγγραφή της ροής"
   # Back 5 seconds
   back5Seconds = "Πίσω 5 δευτερόλεπτα"
   # Fwd 5 seconds
@@ -317,6 +327,16 @@ aboutName = "Σχετικά με το {name}"
   viewFileInfo = "Πληροφορίες αρχείου…"
   # Playlist entry…
   playlistEntry = "Στοιχείο λίστας…"
+  # Edit metadata for selection…
+  editTags = "Επεξεργασία μεταδεδομένων επιλογής…"
+  # Move to library…
+  moveToLibrary = "Μετακίνηση στην βιβλιοθήκη…"
+  # Copy to library…
+  copyToLibrary = "Αντιγραφή στην βιβλιοθήκη…"
+  # Organize files…
+  organizeFiles = "Οργάνωση αρχείων…"
+  # Remove duplicates from playlist
+  removeDuplicates = "Αφαίρεση διπλότυπων από τη λίστα αναπαραγωγής"
   # Bookmark item(s)
   bookmarkItems = "Προσθήκη στους σελιδοδείκτες"
   # Scan ReplayGain
@@ -497,6 +517,10 @@ newPlaylist = "Νέα λίστα"
 playlistName = "Όνομα λίστας:"
 # Rename playlist
 renamePlaylist = "Μετονομασία λίστας"
+# Rename track
+renameTrack = "Μετονομασία κομματιού"
+# Title (empty for the catalog's own):
+trackTitle = "Τίτλος (κενό για τον τίτλο του καταλόγου):"
 # Delete playlist
 deletePlaylist = "Διαγραφή λίστας"
 # Delete the playlist “{name}”?\n\nIts tracks stay in the library.
@@ -513,6 +537,10 @@ deleteSmartPlaylistAsk = "Διαγραφή της έξυπνης λίστας «
 deleteFiles = "Διαγραφή αρχείων"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["Οριστική διαγραφή {n} αρχείου από τον δίσκο;\n\n{files}", "Οριστική διαγραφή {n} αρχείων από τον δίσκο;\n\n{files}"]
+# Move {n} file to the trash?\n\n{files} | Move {n} files to the trash?\n\n{files}
+trashFilesAsk = ["Μετακίνηση {n} αρχείου στον κάδο;\n\n{files}", "Μετακίνηση {n} αρχείων στον κάδο;\n\n{files}"]
+# CANNOT DELETE SOME FILES, SEE THE LOG
+cannotDelete = "ΚΑΠΟΙΑ ΑΡΧΕΙΑ ΔΕΝ ΔΙΑΓΡΑΦΗΚΑΝ, ΔΕΙΤΕ ΤΟ ΑΡΧΕΙΟ ΚΑΤΑΓΡΑΦΗΣ"
 # SAVE FAILED: {e}
 saveFailed = "Η ΑΠΟΘΗΚΕΥΣΗ ΑΠΕΤΥΧΕ: {e}"
 # EMPTY EQ FILE
@@ -535,6 +563,16 @@ noCover = "Χωρίς εξώφυλλο"
 change = "Αλλαγή…"
 # Not saved: {e}
 notSaved = "Δεν αποθηκεύτηκε: {e}"
+# Not saved into {n} file: {e} | Not saved into {n} files: {e}
+notSavedInto = ["Δεν αποθηκεύτηκε σε {n} αρχείο: {e}", "Δεν αποθηκεύτηκε σε {n} αρχεία: {e}"]
+# {n} file | {n} files
+files = ["{n} αρχείο", "{n} αρχεία"]
+# * Differs among the files; ticked, it goes into all
+differ = "* Διαφέρει στα αρχεία· επιλεγμένο γράφεται σε όλα"
+# Covers stay as they are
+coverKept = "Τα εξώφυλλα μένουν ίδια"
+# SELECT FILES TO EDIT THEIR TAGS
+selectFiles = "ΕΠΙΛΕΞΤΕ ΑΡΧΕΙΑ ΓΙΑ ΕΠΕΞΕΡΓΑΣΙΑ ΕΤΙΚΕΤΩΝ"
 # {file} is not a JPEG, PNG, GIF or BMP picture.
 notAPicture = "Το {file} δεν είναι εικόνα JPEG, PNG, GIF ή BMP."
 # A stream's tags cannot be changed.
@@ -591,6 +629,116 @@ sampleRateChannels = ["{r} Hz, {n} κανάλι{bitrate}", "{r} Hz, {n} κανά
 replayGain = "ReplayGain"
 # {gain} dB (track)
 gainTrack = "{gain} dB (κομμάτι)"
+
+[organize]
+# Organize Files
+title = "Οργάνωση αρχείων"
+# Destination
+destination = "Προορισμός"
+# After copying…
+afterCopying = "Μετά την αντιγραφή…"
+# Keep the original files
+keepOriginals = "Κρατήστε τα αρχικά αρχεία"
+# Delete the original files
+deleteOriginals = "Διαγραφή των αρχικών αρχείων"
+# Naming options
+namingOptions = "Επιλογές ονομασίας"
+# Tokens start with %, for example: %artist %album %title
+tokensHint = "Τα διακριτικά αρχίζουν με %, για παράδειγμα: %artist %album %title"
+# If you surround sections of text that contain a token with curly-braces, that section will be hidden if the token is empty.
+blocksHint = "Αν περικλείσετε ένα τμήμα κειμένου που περιέχει διακριτικό σε άγκιστρα, το τμήμα κρύβεται όταν το διακριτικό είναι κενό."
+# Insert…
+insert = "Εισαγωγή…"
+# Remove problematic characters from filenames
+removeProblematic = "Αφαίρεση προβληματικών χαρακτήρων από ονόματα αρχείων"
+# Restrict to characters allowed on FAT filesystems
+removeNonFat = "Περιορισμός στους χαρακτήρες που επιτρέπονται στα FAT συστήματα αρχείων"
+# Restrict characters to ASCII
+removeNonAscii = "Περιορισμός χαρακτήρων στο ASCII"
+# Allow extended ASCII characters
+allowAsciiExt = "Να επιτρέπονται εκτεταμένοι χαρακτήρες ASCII"
+# Replace spaces with underscores
+replaceSpaces = "Αντικατάσταση των κενών με κάτω παύλες"
+# Overwrite existing files
+overwrite = "Αντικατάσταση υφιστάμενων αρχείων"
+# Copy album cover artwork
+albumCover = "Αντιγραφή εξώφυλλου άλμπουμ"
+# Preview
+preview = "Προεπισκόπιση"
+# Restore Defaults
+restoreDefaults = "Επαναφορά προεπιλογών"
+# Save settings
+saveSettings = "Αποθήκευση ρυθμίσεων"
+# Used
+used = "Χρησιμοποιημένο"
+# New songs
+newSongs = "Νέα τραγούδια"
+# Available
+available = "Διαθέσιμος"
+# Exceeded by
+exceededBy = "Υπέρβαση από"
+# Title
+tag.title = "Τίτλος"
+# Album
+tag.album = "Άλμπουμ"
+# Artist
+tag.artist = "Καλλιτέχνης"
+# Artist's initial
+tag.artistInitial = "Αρχικά καλλιτέχνη"
+# Album artist
+tag.albumArtist = "Καλλιτέχνης άλμπουμ"
+# Composer
+tag.composer = "Συνθέτης"
+# Performer
+tag.performer = "Εκτελεστής"
+# Grouping
+tag.grouping = "Ομαδοποίηση"
+# Track
+tag.track = "Τραγούδι"
+# Disc
+tag.disc = "Δίσκος"
+# Year
+tag.year = "Έτος"
+# Original year
+tag.originalYear = "Αρχικό έτος"
+# Genre
+tag.genre = "Είδος"
+# Comment
+tag.comment = "Σχόλιο"
+# Length
+tag.length = "Διάρκεια"
+# Bitrate
+tag.bitrate = "Bitrate"
+# Sample rate
+tag.sampleRate = "Ρυθμός δειγματοληψίας"
+# Bit depth
+tag.bitDepth = "Βάθος bit"
+# File extension
+tag.fileExtension = "Επέκταση αρχείου"
+# None of the selected songs were suitable for organizing
+noSongs = "Κανένα από τα επιλεγμένα τραγούδια δεν ήταν κατάλληλο για οργάνωση"
+# Error
+error = "Σφάλμα"
+# Error copying songs
+errorCopying = "Σφάλμα αντιγραφής τραγουδιών"
+# There were problems copying the songs.
+problemsAll = "Υπήρξαν προβλήματα κατά την αντιγραφή των τραγουδιών."
+# There were problems copying some songs.  The following files could not be copied:
+problemsSome = "Υπήρξαν προβλήματα στην αντιγραφή κάποιων τραγουδιών. Τα ακόλουθα αρχεία δεν μπόρεσαν να αντιγραφούν:"
+# The tracks of the CUE sheet {a} were not organized, the tracks of a CUE sheet can't be organized.
+problem.cue = "Τα κομμάτια του φύλλου CUE {a} δεν οργανώθηκαν· τα κομμάτια ενός φύλλου CUE δεν οργανώνονται."
+# File {a} does not exist.
+problem.notThere = "Το αρχείο {a} δεν υπάρχει."
+# Destination {a} is outside of {b}.
+problem.outside = "Ο προορισμός {a} είναι εκτός του {b}."
+# Failed to create directory {a}.
+problem.noFolder = "Αποτυχία δημιουργίας καταλόγου {a}."
+# Destination file {a} exists, but not allowed to overwrite.
+problem.exists = "Το αρχείο προορισμού {a} υπάρχει, αλλά δεν επιτρέπεται να αντικατασταθεί."
+# Could not move file {a} to {b}.
+problem.cannotMove = "Δεν ήταν δυνατή η μετακίνηση του αρχείου {a} στο {b}."
+# Could not copy file {a} to {b}.
+problem.cannotCopy = "Αδυναμία αντιγραφής αρχείου {a} στο {b}."
 
 [library]
 # Playlists
@@ -693,6 +841,56 @@ cannotOpenFolder = "ΒΙΒΛΙΟΘΗΚΗ: ΔΕΝ ΕΙΝΑΙ ΔΥΝΑΤΟ ΤΟ Α
   lastPlayed = "Τελευταία φορά"
   # Added
   added = "Προστέθηκε"
+  # Album artist
+  albumArtist = "Καλλιτέχνης άλμπουμ"
+  # Disc
+  disc = "Δίσκος"
+  # Composer
+  composer = "Συνθέτης"
+  # Original date
+  originalDate = "Αρχική ημερομηνία"
+  # BPM
+  bpm = "BPM"
+  # Label
+  label = "Δισκογραφική"
+  # Grouping
+  grouping = "Ομαδοποίηση"
+  # MusicBrainz ID
+  musicBrainz = "MusicBrainz ID"
+  # Format
+  codec = "Μορφή"
+  # Sample rate
+  sampleRate = "Συχνότητα"
+  # Channels
+  channels = "Κανάλια"
+  # Bit depth
+  bitDepth = "Βάθος bit"
+  # Track gain
+  trackGain = "Ενίσχυση κομματιού"
+  # Album gain
+  albumGain = "Ενίσχυση άλμπουμ"
+  # Size
+  size = "Μέγεθος"
+  # Modified
+  modified = "Τροποποιήθηκε"
+  # Published
+  published = "Δημοσιεύτηκε"
+  # Popularity
+  popularity = "Δημοτικότητα"
+  # Description
+  description = "Περιγραφή"
+  # Country
+  country = "Χώρα"
+  # Language
+  language = "Γλώσσα"
+  # Website
+  homepage = "Ιστότοπος"
+  # More tags
+  moreTags = "Περισσότερα tags"
+  # File and sound
+  fileAndSound = "Αρχείο και ήχος"
+  # Internet
+  internet = "Διαδίκτυο"
   # {kind}, {b} kbps
   kindBitrate = "{kind}, {b} kbps"
   # Albums
@@ -721,6 +919,8 @@ cannotOpenFolder = "ΒΙΒΛΙΟΘΗΚΗ: ΔΕΝ ΕΙΝΑΙ ΔΥΝΑΤΟ ΤΟ Α
   newPlaylist = "Νέα λίστα…"
   # Rename “{name}”…
   renameName = "Μετονομασία «{name}»…"
+  # Rename…
+  rename = "Μετονομασία…"
   # Delete “{name}”
   deleteName = "Διαγραφή «{name}»"
   # New smart playlist…
@@ -733,6 +933,8 @@ cannotOpenFolder = "ΒΙΒΛΙΟΘΗΚΗ: ΔΕΝ ΕΙΝΑΙ ΔΥΝΑΤΟ ΤΟ Α
   addFolder = "Προσθήκη φακέλου…"
   # Rescan folders
   rescanFolders = "Νέα σάρωση φακέλων"
+  # Refresh “{name}”
+  refreshName = "Ανανέωση «{name}»"
   # Remove “{name}” from the library
   removeNameFromLibrary = "Αφαίρεση «{name}» από τη βιβλιοθήκη"
   # Maximized
@@ -839,8 +1041,14 @@ yesterdayTime = "Χθες {time}"
 deviceNotFound = "{device} (δεν βρέθηκε)"
 # Output device
 outputDevice = "Συσκευή εξόδου"
-# Open with Popamp
-openWithPopamp = "Άνοιγμα με το Popamp"
+# Popamp opens the ticked types.
+fileTypesHelp = "Το Popamp ανοίγει τους επιλεγμένους τύπους."
+# Audio only
+ticksAudio = "Μόνο ήχος"
+# All
+ticksAll = "Όλα"
+# None
+ticksNone = "Κανένα"
 # Windows lets you choose the default player in its Settings.
 windowsDefaultApps = "Τα Windows επιτρέπουν την επιλογή προεπιλεγμένου προγράμματος στις Ρυθμίσεις τους."
 # Default apps
@@ -849,6 +1057,12 @@ defaultApps = "Προεπιλεγμένες εφαρμογές"
 macDefaultApps = "Επιλέξτε το Popamp στο Finder: Λήψη πληροφοριών, μετά Άνοιγμα με."
 # Forget them now
 forgetThemNow = "Διαγραφή τους τώρα"
+# These folders will be scanned for music to make up your library
+foldersScanned = "Οι φάκελοι αυτοί θα σαρωθούν για μουσικά αρχεία για την βιβλιοθήκη σας"
+# Add new folder…
+addNewFolder = "Προσθήκη νέου φακέλου…"
+# Remove folder
+removeFolder = "Αφαίρεση φακέλου"
 # Forgot the plays and ratings of {n} missing file. | Forgot the plays and ratings of {n} missing files.
 forgotMissing = ["Ξεχάστηκαν οι αναπαραγωγές και οι βαθμολογίες {n} αρχείου που λείπει.", "Ξεχάστηκαν οι αναπαραγωγές και οι βαθμολογίες {n} αρχείων που λείπουν."]
 
@@ -863,6 +1077,8 @@ forgotMissing = ["Ξεχάστηκαν οι αναπαραγωγές και οι
   mediaLibrary = "Βιβλιοθήκη"
   # Desktop
   desktop = "Επιφάνεια εργασίας"
+  # File types
+  fileTypes = "Τύποι αρχείων"
   # Internet
   internet = "Διαδίκτυο"
   # Shortcuts
@@ -911,6 +1127,10 @@ forgotMissing = ["Ξεχάστηκαν οι αναπαραγωγές και οι
   artistsAlbumsInPlaylists = "Εμφάνιση καλλιτεχνών και άλμπουμ στις λίστες αναπαραγωγής"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "Εμφάνιση του κομματιού που παίζει και του οπτικοποιητή πάνω από τη βιβλιοθήκη"
+  # Delete a folder emptied by moving into the library
+  removeEmptyFolders = "Διαγραφή φακέλου που άδειασε με μετακίνηση"
+  # Delete files for good, past the trash
+  deleteSkipTrash = "Οριστική διαγραφή αρχείων, χωρίς τον κάδο"
 
   [prefs.field]
   # Playlist font size
@@ -929,6 +1149,10 @@ forgotMissing = ["Ξεχάστηκαν οι αναπαραγωγές και οι
   streamBufferS = "Προσωρινή μνήμη ροής (s)"
   # HTTP proxy
   httpProxy = "Διακομιστής μεσολάβησης HTTP"
+  # Folder for recordings
+  recordFolder = "Φάκελος εγγραφών"
+  # The folder for recordings must be a whole path, such as ~/Music/Radio.
+  recordFolderWhole = "Ο φάκελος εγγραφών πρέπει να είναι πλήρης διαδρομή, όπως ~/Μουσική/Ραδιόφωνο."
   # MIDI SoundFont
   midiSoundFont = "MIDI SoundFont"
   # Count a play after hearing (%)
@@ -1009,12 +1233,6 @@ forgotMissing = ["Ξεχάστηκαν οι αναπαραγωγές και οι
   volDown = "Ένταση -"
 
 [fileTypes]
-# Audio files
-audioFiles = "Αρχεία ήχου"
-# Playlists
-playlists = "Λίστες αναπαραγωγής"
-# Skins
-skins = "Θέματα"
 # File types: cannot add Popamp to the menu: {e}
 cannotAddToMenu = "Τύποι αρχείων: δεν ήταν δυνατή η προσθήκη του Popamp στο μενού: {e}"
 # File types: cannot write {file}: {e}
@@ -1163,6 +1381,8 @@ ratedNDownloads = ["{rated}, {n} λήψη", "{rated}, {n} λήψεις"]
 [plugins]
 # CANNOT REMOVE PLUG-IN: {e}
 cannotRemove = "ΔΕΝ ΕΙΝΑΙ ΔΥΝΑΤΗ Η ΑΦΑΙΡΕΣΗ ΤΟΥ ΠΡΟΣΘΕΤΟΥ: {e}"
+# PASSWORD NOT KEPT, NO KEYRING: {e}
+noKeyring = "Ο ΚΩΔΙΚΟΣ ΔΕΝ ΑΠΟΘΗΚΕΥΤΗΚΕ, ΔΕΝ ΥΠΑΡΧΕΙ ΜΠΡΕΛΟΚ ΚΛΕΙΔΙΩΝ: {e}"
 # PLUG-IN {name} STOPPED: {why}
 stopped = "ΤΟ ΠΡΟΣΘΕΤΟ {name} ΣΤΑΜΑΤΗΣΕ: {why}"
 # Plug-ins add sources, file types, sound effects and visualizations to Popamp. They are off until you turn them on.
@@ -1195,6 +1415,8 @@ permissions = "Δικαιώματα"
 access = "Πρόσβαση"
 # Servers it may send to: host:port, separated by ;
 streamServersHelp = "Διακομιστές στους οποίους μπορεί να μεταδίδει: host:port, χωρισμένοι με ;"
+# In the library, load the whole tree at once
+wholeTree = "Στη βιβλιοθήκη, φόρτωση όλου του δέντρου μαζί"
 # Start broadcasting
 startBroadcasting = "Έναρξη μετάδοσης"
 # Stop broadcasting

@@ -63,6 +63,12 @@ impl Field {
         }
     }
 
+    /// Whether one value of the field may go into several files at once:
+    /// a title and a track number are each file's own.
+    pub fn shared(self) -> bool {
+        !matches!(self, Field::Title | Field::Track)
+    }
+
     /// The value as read into `meta`.
     pub fn get(self, meta: &TrackMeta) -> Option<&str> {
         match self {
@@ -176,6 +182,21 @@ fn fields(path: &Path) -> Result<Vec<FieldText>, String> {
             None => FieldText { field: f, raw: String::new(), shown: String::new(), main: true },
         })
         .collect())
+}
+
+/// Each field several files may share, with the value all of `files`
+/// hold, or none where they differ.
+pub fn common(files: &[Vec<(Field, String)>]) -> Vec<(Field, Option<String>)> {
+    let value = |file: &[(Field, String)], f: Field| file.iter().find(|(g, _)| *g == f).map_or(String::new(), |(_, v)| v.clone());
+    Field::ALL
+        .into_iter()
+        .filter(|f| f.shared())
+        .map(|f| {
+            let mut values = files.iter().map(|file| value(file, f));
+            let first = values.next().unwrap_or_default();
+            (f, values.all(|v| v == first).then_some(first))
+        })
+        .collect()
 }
 
 /// A field of a file: as lofty reads it, as the player shows it, and
@@ -738,6 +759,19 @@ mod tests {
         for (field, value) in [(Field::Year, "2001-05-04"), (Field::Year, ""), (Field::Track, " 3 / 12 "), (Field::Disc, "")] {
             assert_eq!(Changes { fields: vec![(field, value.into())], cover: CoverChange::Keep }.check(), Ok(()), "{value}");
         }
+    }
+
+    #[test]
+    fn several_files_share_the_values_they_all_hold_and_never_a_title_or_track() {
+        let file = |artist: &str, year: &str| {
+            vec![(Field::Title, "x".to_string()), (Field::Artist, artist.into()), (Field::Year, year.into()), (Field::Track, "1".into())]
+        };
+        let common = common(&[file("Queen", "1975"), file("Queen", "1976")]);
+        let of = |f: Field| common.iter().find(|(g, _)| *g == f).map(|(_, v)| v.clone());
+        assert_eq!(of(Field::Artist), Some(Some("Queen".into())));
+        assert_eq!(of(Field::Year), Some(None), "the years differ");
+        assert_eq!(of(Field::Genre), Some(Some(String::new())), "none of them has one");
+        assert_eq!((of(Field::Title), of(Field::Track)), (None, None), "each file's own");
     }
 
     #[test]

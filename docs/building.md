@@ -58,7 +58,9 @@ sudo pacman -S --needed base-devel alsa-lib libx11 libxcb libxcursor libxi \
 ### Windows
 
 Windows 10 or 11, x86_64. The release downloads need nothing else: sound goes
-through WASAPI, fonts and dialogs are the system's. Building needs Rust
+through WASAPI, fonts and dialogs are the system's. `popamp.exe` has the C
+runtime linked in, and the Visual C++ runtime DLLs that Opus and libopenmpt
+need come beside it, so the Visual C++ Redistributable is not needed. Building needs Rust
 1.96 or newer with its default MSVC toolchain (rustup offers to install
 the Visual Studio Build Tools it needs). So far Popamp runs on Windows in
 CI and under Proton; reports from real machines are welcome.

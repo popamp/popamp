@@ -175,10 +175,10 @@ impl Field {
 
     fn text(self, t: &Track) -> &str {
         match self {
-            Field::Title => &t.title,
-            Field::Artist => &t.artist,
-            Field::Album => &t.album,
-            Field::Genre => &t.genre,
+            Field::Title => t.title(),
+            Field::Artist => t.artist(),
+            Field::Album => t.album(),
+            Field::Genre => t.genre(),
             Field::Path => &t.path,
             _ => "",
         }
@@ -189,9 +189,9 @@ impl Field {
     fn number(self, t: &Track, s: &TrackStats) -> Option<u64> {
         let set = |n: u64| (n > 0).then_some(n);
         match self {
-            Field::Year => t.year.split(|c: char| !c.is_ascii_digit()).next().and_then(|y| y.parse().ok()),
-            Field::Number => set(t.number.into()),
-            Field::Length => t.length_ms.map(|ms| ms / 1000),
+            Field::Year => t.year().split(|c: char| !c.is_ascii_digit()).next().and_then(|y| y.parse().ok()),
+            Field::Number => set(t.number().into()),
+            Field::Length => t.length_ms().map(|ms| ms / 1000),
             Field::Plays => Some(s.plays.into()),
             Field::Rating => Some(s.rating.stars().into()),
             Field::Added => set(t.added),
@@ -540,7 +540,7 @@ impl SmartList {
             Some(Limit::Minutes(m)) => {
                 let mut total = 0;
                 let fits = found.iter().take_while(|&&i| {
-                    total += lib.tracks[i].length_ms.unwrap_or(0);
+                    total += lib.tracks[i].length_ms().unwrap_or(0);
                     total <= m * 60_000
                 });
                 let n = fits.count();
@@ -570,7 +570,7 @@ pub fn to_text(lists: &[SmartList]) -> String {
 
 /// Writes `lists` as the whole of `path`.
 pub fn save(path: &Path, lists: &[SmartList]) -> std::io::Result<()> {
-    crate::files::replace(path, &to_text(lists))
+    crate::files::replace(path, to_text(lists))
 }
 
 /// The lists in `text`, and what was wrong with the ones left out.
@@ -618,6 +618,7 @@ pub fn load(path: &Path) -> Vec<SmartList> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::meta::TrackMeta;
     use crate::stats::Rating;
 
     const NOW: u64 = 1_000 * DAY;
@@ -630,14 +631,9 @@ mod tests {
     }
 
     fn track(path: &str, artist: &str, title: &str, added_days_ago: u64, secs: u64) -> Track {
-        Track {
-            path: path.into(),
-            artist: artist.into(),
-            title: title.into(),
-            added: NOW - added_days_ago * DAY,
-            length_ms: Some(secs * 1000),
-            ..Track::default()
-        }
+        let meta =
+            TrackMeta { artist: Some(artist.into()), title: Some(title.into()), length_ms: Some(secs * 1000), ..TrackMeta::default() };
+        Track { path: path.into(), added: NOW - added_days_ago * DAY, meta, ..Track::default() }
     }
 
     /// A library with stats; `plays` per track, in order.
@@ -663,7 +659,7 @@ mod tests {
     }
 
     fn titles(lib: &Library, list: &SmartList, query: &str) -> Vec<String> {
-        list.tracks(lib, query, NOW, 0).into_iter().map(|i| lib.tracks[i].title.clone()).collect()
+        list.tracks(lib, query, NOW, 0).into_iter().map(|i| lib.tracks[i].title().to_string()).collect()
     }
 
     fn one(text: &str) -> SmartList {
@@ -816,7 +812,7 @@ mod tests {
 
     #[test]
     fn a_year_reads_from_a_full_date() {
-        let t = Track { year: "1999-05-12".into(), ..Track::default() };
+        let t = Track { meta: TrackMeta { year: Some("1999-05-12".into()), ..TrackMeta::default() }, ..Track::default() };
         assert_eq!(Field::Year.number(&t, &TrackStats::default()), Some(1999));
         assert_eq!(Field::Year.number(&Track::default(), &TrackStats::default()), None);
     }

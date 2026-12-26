@@ -5,7 +5,7 @@ use std::path::Path;
 
 /// Writes `text` as the whole of `path`, through a file beside it, so a
 /// crash midway leaves the old file.
-pub fn replace(path: &Path, text: &str) -> std::io::Result<()> {
+pub fn replace(path: &Path, text: impl AsRef<[u8]>) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }

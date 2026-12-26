@@ -7,7 +7,7 @@
 
 use crate::menu::{BG, BORDER, DIM, FONT_PX, HILITE, TEXT};
 use crate::pen::Pen;
-use popamp_skin::bitmap::mix;
+use popamp_skin::bitmap::{mix, rgb};
 use popamp_skin::Bitmap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,10 +58,14 @@ pub enum Widget<A> {
         text: String,
         cursor: usize,
     },
+    /// Rows of text; a row with tabs is a row of columns. With `ticks`,
+    /// one a row, each row has a check box that a click on it flips, and
+    /// its first column, a short key, takes a quarter of the width.
     List {
         rows: Vec<String>,
         selected: Option<usize>,
         scroll: usize,
+        ticks: Vec<bool>,
     },
     Button {
         label: String,
@@ -100,6 +104,20 @@ pub enum Widget<A> {
         image: Option<Bitmap>,
         note: String,
     },
+    /// Strawberry's free space bar: the disk's used space, the space
+    /// `adding` bytes more take and what is left, with a legend under it.
+    Space {
+        free: u64,
+        total: u64,
+        adding: u64,
+    },
+}
+
+impl<A> Widget<A> {
+    /// An empty list, filled with [`Form::set_rows`].
+    pub fn list() -> Widget<A> {
+        Widget::List { rows: Vec::new(), selected: None, scroll: 0, ticks: Vec::new() }
+    }
 }
 
 /// One page listed in a [`Widget::Pages`].
@@ -195,6 +213,8 @@ pub struct Form<A> {
     masked: Vec<bool>,
     /// The scroll bar's thumb is being dragged: the mouse's distance from its top.
     grip: Option<i32>,
+    /// The field just clicked, whose cursor `place_caret` puts under the mouse.
+    clicked_input: Option<usize>,
 }
 
 impl<A: Copy + PartialEq> Form<A> {
@@ -214,6 +234,7 @@ impl<A: Copy + PartialEq> Form<A> {
             disabled: Vec::new(),
             masked: Vec::new(),
             grip: None,
+            clicked_input: None,
         }
     }
 
@@ -295,8 +316,12 @@ impl<A: Copy + PartialEq> Form<A> {
         self.masked[i]
     }
 
+    #[cfg(test)]
+    pub fn disabled(&self, i: usize) -> bool {
+        self.disabled[i]
+    }
+
     /// Greys control `i` out, or brings it back.
-    #[allow(dead_code)] // the plug-ins' pages use it
     pub fn set_disabled(&mut self, i: usize, disabled: bool) {
         self.disabled[i] = disabled;
         if disabled && self.focus == Some(i) {
@@ -504,6 +529,37 @@ impl<A: Copy + PartialEq> Form<A> {
         }
     }
 
+    /// After `mouse_down` on a field at `x`: its cursor goes between the
+    /// two letters nearest the click, `width` measuring text as drawn.
+    pub fn place_caret(&mut self, x: i32, mut width: impl FnMut(&str) -> i32) {
+        let Some(i) = self.clicked_input.take() else { return };
+        let r = self.screen_rect(i);
+        let masked = self.masked[i];
+        let Widget::Input { text, cursor } = &mut self.controls[i].1 else { return };
+        let shown = if masked { "*".repeat(text.chars().count()) } else { text.clone() };
+        let prefix = |n: usize| -> String { shown.chars().take(n).collect() };
+        let start = input_text_x(r, width(&prefix(*cursor)));
+        let count = text.chars().count();
+        *cursor = (0..=count).min_by_key(|&n| (start + width(&prefix(n)) - x).abs()).unwrap_or(count);
+    }
+
+    /// Puts `new` in field `i`, the cursor at its end.
+    pub fn set_text(&mut self, i: usize, new: &str) {
+        if let Widget::Input { text, cursor } = &mut self.controls[i].1 {
+            *text = new.to_string();
+            *cursor = new.chars().count();
+        }
+    }
+
+    /// Types `more` into field `i` where its cursor is.
+    pub fn insert_text(&mut self, i: usize, more: &str) {
+        if let Widget::Input { text, cursor } = &mut self.controls[i].1 {
+            let at = text.char_indices().nth(*cursor).map_or(text.len(), |(b, _)| b);
+            text.insert_str(at, more);
+            *cursor += more.chars().count();
+        }
+    }
+
     /// The text of field `i` (empty for other controls).
     pub fn text(&self, i: usize) -> &str {
         match &self.controls[i].1 {
@@ -525,9 +581,15 @@ impl<A: Copy + PartialEq> Form<A> {
     }
 
     /// Whether check box `i` is ticked.
-    #[allow(dead_code)] // the file types and the plug-ins' pages use it
     pub fn checked(&self, i: usize) -> bool {
         matches!(self.controls[i].1, Widget::Check { checked: true, .. })
+    }
+
+    /// Ticks or clears check box `i`.
+    pub fn set_checked(&mut self, i: usize, on: bool) {
+        if let Widget::Check { checked, .. } = &mut self.controls[i].1 {
+            *checked = on;
+        }
     }
 
     /// The option picked in drop-down `i`.
@@ -610,6 +672,23 @@ impl<A: Copy + PartialEq> Form<A> {
         }
     }
 
+    /// The check boxes of list `i`, one a row.
+    #[cfg_attr(not(linux_like), allow(dead_code))] // the file types use them
+    pub fn ticks(&self, i: usize) -> &[bool] {
+        match &self.controls[i].1 {
+            Widget::List { ticks, .. } => ticks,
+            _ => &[],
+        }
+    }
+
+    /// Gives list `i` check boxes, one a row, ticked as `new` says.
+    #[cfg_attr(not(linux_like), allow(dead_code))]
+    pub fn set_ticks(&mut self, i: usize, new: Vec<bool>) {
+        if let Widget::List { ticks, .. } = &mut self.controls[i].1 {
+            *ticks = new;
+        }
+    }
+
     /// The selected row of list `i`.
     pub fn selected(&self, i: usize) -> Option<usize> {
         match &self.controls[i].1 {
@@ -619,8 +698,15 @@ impl<A: Copy + PartialEq> Form<A> {
     }
 
     /// Replaces the rows of list `i`, selecting `select` (clamped).
+    /// Sets what the free space bar `i` shows; nothing when `total` is 0.
+    pub fn set_space(&mut self, i: usize, free: u64, total: u64, adding: u64) {
+        if let Widget::Space { free: f, total: t, adding: a } = &mut self.controls[i].1 {
+            (*f, *t, *a) = (free, total, adding);
+        }
+    }
+
     pub fn set_rows(&mut self, i: usize, new_rows: Vec<String>, select: Option<usize>) {
-        if let Widget::List { rows, selected, scroll } = &mut self.controls[i].1 {
+        if let Widget::List { rows, selected, scroll, .. } = &mut self.controls[i].1 {
             *selected = select.filter(|_| !new_rows.is_empty()).map(|s| s.min(new_rows.len() - 1));
             *rows = new_rows;
             *scroll = 0;
@@ -669,24 +755,30 @@ impl<A: Copy + PartialEq> Form<A> {
         let Some(i) = (0..self.controls.len()).find(|&i| {
             self.under(i, x, y)
                 && !self.disabled[i]
-                && !matches!(self.controls[i].1, Widget::Label { .. } | Widget::Group { .. } | Widget::Image { .. })
+                && !matches!(self.controls[i].1, Widget::Label { .. } | Widget::Group { .. } | Widget::Image { .. } | Widget::Space { .. })
         }) else {
             return Event::None;
         };
         let rect = self.screen_rect(i);
         match &mut self.controls[i].1 {
             Widget::Input { text, cursor } => {
+                // At the end, until `place_caret`, which measures the
+                // text, puts it under the click.
                 self.focus = Some(i);
                 *cursor = text.chars().count();
+                self.clicked_input = Some(i);
                 Event::None
             }
-            Widget::List { rows, selected, scroll } => {
+            Widget::List { rows, selected, scroll, ticks } => {
                 self.focus = Some(i);
                 let row = ((y - rect.y - 2) / ROW_H) as usize + *scroll;
                 if row >= rows.len() {
                     return Event::None;
                 }
                 *selected = Some(row);
+                if let Some(tick) = ticks.get_mut(row) {
+                    *tick = !*tick;
+                }
                 if double {
                     Event::Activated
                 } else {
@@ -715,7 +807,7 @@ impl<A: Copy + PartialEq> Form<A> {
                 self.open = Some(i);
                 Event::None
             }
-            Widget::Label { .. } | Widget::Group { .. } | Widget::Image { .. } => Event::None,
+            Widget::Label { .. } | Widget::Group { .. } | Widget::Image { .. } | Widget::Space { .. } => Event::None,
         }
     }
 
@@ -871,11 +963,12 @@ impl<A: Copy + PartialEq> Form<A> {
                     draw_input(pen, *r, &"*".repeat(text.chars().count()), *cursor, focused, ink)
                 }
                 Widget::Input { text, cursor } => draw_input(pen, *r, text, *cursor, focused, ink),
-                Widget::List { rows, selected, scroll } => draw_list(pen, *r, rows, *selected, *scroll, focused),
+                Widget::List { rows, selected, scroll, ticks } => draw_list(pen, *r, rows, ticks, *selected, *scroll, focused),
                 Widget::Button { label, default, .. } => draw_button(pen, *r, label, self.pressed == Some(i), *default, ink),
                 Widget::Check { label, checked, .. } => draw_check(pen, *r, label, *checked, ink),
                 Widget::Group { label } => draw_group(pen, *r, label),
                 Widget::Image { image, note } => draw_image(pen, *r, image.as_ref(), note),
+                Widget::Space { free, total, adding } => draw_space(pen, *r, *free, *total, *adding),
                 Widget::Tabs { labels, selected, .. } => draw_tabs(pen, *r, labels, *selected),
                 Widget::Pages { entries, selected, .. } => draw_pages(pen, *r, entries, *selected),
                 Widget::Choice { options, selected } => {
@@ -883,6 +976,23 @@ impl<A: Copy + PartialEq> Form<A> {
                 }
             }
         }
+    }
+}
+
+/// A size in bytes as people read it: `830 B`, `4.2 MB`.
+pub fn bytes(n: u64) -> String {
+    let units = ["KB", "MB", "GB", "TB"];
+    let (mut size, mut unit) = (n as f64, "B");
+    for u in units {
+        if size < 1024.0 {
+            break;
+        }
+        (size, unit) = (size / 1024.0, u);
+    }
+    if unit == "B" {
+        format!("{n} B")
+    } else {
+        format!("{size:.1} {unit}")
     }
 }
 
@@ -953,36 +1063,50 @@ fn text_y(r: Rect) -> i32 {
     r.y + (r.h - FONT_PX as i32) / 2 - 1
 }
 
+/// Where the text of field `r` starts, its cursor `caret` units into the
+/// text: scrolled left when the cursor would leave the field.
+fn input_text_x(r: Rect, caret: i32) -> i32 {
+    r.x + 4 - (caret - (r.w - 12)).max(0)
+}
+
 fn draw_input(pen: &mut Pen, r: Rect, text: &str, cursor: usize, focused: bool, ink: u32) {
     sunken(pen, r, focused);
-    let (clip_x, clip_w) = (r.x + 2, r.w - 4);
-    // Scroll the text left when the caret would leave the field.
     let before: String = text.chars().take(cursor).collect();
     let caret = pen.width(&before);
-    let shift = (caret - (clip_w - 8)).max(0);
-    let x = r.x + 4 - shift;
-    pen.text(x, text_y(r), text, ink, clip_x, clip_w);
+    let x = input_text_x(r, caret);
+    pen.text(x, text_y(r), text, ink, r.x + 2, r.w - 4);
     if focused {
         pen.vline(x + caret, r.y + 4, r.h - 8, TEXT);
     }
 }
 
-fn draw_list(pen: &mut Pen, r: Rect, rows: &[String], selected: Option<usize>, scroll: usize, focused: bool) {
+fn draw_list(pen: &mut Pen, r: Rect, rows: &[String], ticks: &[bool], selected: Option<usize>, scroll: usize, focused: bool) {
     sunken(pen, r, focused);
     let page = ((r.h - 4) / ROW_H) as usize;
+    let boxed = if ticks.is_empty() { 0 } else { 20 };
     for (n, row) in rows.iter().enumerate().skip(scroll).take(page) {
         let y = r.y + 2 + (n - scroll) as i32 * ROW_H;
         let sel = selected == Some(n);
         if sel {
             pen.fill(r.x + 2, y, r.w - 4, ROW_H, if focused { HILITE } else { mix(HILITE, FIELD_BG, 0.5) });
         }
-        // A row with tabs is a row of columns of equal width.
-        let cols = row.split('\t').count() as i32;
-        let col = (r.w - 4) / cols;
-        for (n, cell) in row.split('\t').enumerate() {
-            let x = r.x + 2 + n as i32 * col;
+        if let Some(&on) = ticks.get(n) {
+            draw_check(pen, Rect::new(r.x + 5, y, 16, ROW_H), "", on, TEXT);
+        }
+        // A row with tabs is a row of columns: of equal width, or after
+        // a check box a quarter for the first and the rest for the others.
+        let (x0, w) = (r.x + 2 + boxed, r.w - 4 - boxed);
+        let cells: Vec<&str> = row.split('\t').collect();
+        let mut x = x0;
+        for (k, cell) in cells.iter().enumerate() {
+            let col = match (boxed, k) {
+                (0, _) => w / cells.len() as i32,
+                (_, 0) if cells.len() > 1 => w / 4,
+                _ => (w - w / 4) / (cells.len() as i32 - 1).max(1),
+            };
             let t = pen.fit(cell, col - 8);
             pen.text(x + 3, y + (ROW_H - FONT_PX as i32) / 2 - 1, &t, TEXT, x, col - 2);
+            x += col;
         }
     }
     // A thin bar on the right shows where the visible rows are.
@@ -1112,6 +1236,100 @@ fn draw_image(pen: &mut Pen, r: Rect, image: Option<&Bitmap>, note: &str) {
     }
 }
 
+/// Strawberry's `FreeSpaceBar`: its sizes and colours.
+const SPACE_BAR_H: i32 = 20;
+const SPACE_RADIUS: i32 = 8;
+const SPACE_MARKERS: i32 = 32;
+const SPACE_BOX: i32 = 12;
+const SPACE_BOX_PAD: i32 = 4;
+const SPACE_LABEL_GAP: i32 = 16;
+const SPACE_BG: (u32, u32) = (rgb(214, 207, 200), rgb(234, 226, 218));
+const SPACE_ADD: (u32, u32) = (rgb(136, 180, 229), rgb(72, 146, 229));
+const SPACE_BAR: (u32, u32) = (rgb(250, 148, 76), rgb(214, 102, 24));
+const SPACE_BORDER: u32 = rgb(174, 168, 162);
+
+/// The height a [`Widget::Space`] takes: the bar and its legend.
+pub const SPACE_H: i32 = SPACE_BAR_H + SPACE_BOX_PAD + ROW_H;
+
+/// How far a row of a bar with rounded corners starts in from its sides.
+fn rounded_inset(row: i32, h: i32) -> i32 {
+    let r = SPACE_RADIUS.min(h / 2);
+    let d = row.min(h - 1 - row);
+    if d >= r {
+        return 0;
+    }
+    let dy = (r - d) as f32 - 0.5;
+    (r as f32 - ((r * r) as f32 - dy * dy).max(0.0).sqrt()).round() as i32
+}
+
+/// Strawberry's `FreeSpaceBar::DrawBar` and `DrawText`, without the
+/// reflection under the bar.
+fn draw_space(pen: &mut Pen, r: Rect, free: u64, total: u64, adding: u64) {
+    if total == 0 {
+        return;
+    }
+    let used = total.saturating_sub(free);
+    let share = |n: u64| (r.w as f64 * n as f64 / total as f64) as i32;
+    let used_w = share(used).max(0);
+    let add_w = if adding > 0 { share(free.min(adding)) + 1 } else { 0 };
+    for row in 0..SPACE_BAR_H {
+        let t = row as f32 / (SPACE_BAR_H - 1) as f32;
+        let inset = rounded_inset(row, SPACE_BAR_H);
+        let (x0, x1) = (r.x + inset, r.x + r.w - inset);
+        let y = r.y + row;
+        let segments = [
+            (r.x, r.x + used_w, mix(SPACE_BAR.0, SPACE_BAR.1, t)),
+            (r.x + used_w, r.x + used_w + add_w, mix(SPACE_ADD.0, SPACE_ADD.1, t)),
+            (r.x + used_w + add_w, r.x + r.w, mix(SPACE_BG.0, SPACE_BG.1, t)),
+        ];
+        for (a, b, c) in segments {
+            let (a, b) = (a.max(x0), b.min(x1));
+            if a < b {
+                pen.hline(a, y, b - a, c);
+            }
+            // The marker lines every few pixels, light at 35%.
+            if (2..SPACE_BAR_H - 2).contains(&row) {
+                let mut x = r.x + SPACE_MARKERS;
+                while x < r.x + r.w - 1 {
+                    if (a..b).contains(&x) {
+                        pen.set(x, y, mix(c, rgb(255, 255, 255), 0.35));
+                    }
+                    x += SPACE_MARKERS;
+                }
+            }
+        }
+        // The border: the ends of each row, and the top and bottom rows.
+        if row == 0 || row == SPACE_BAR_H - 1 {
+            pen.hline(x0, y, x1 - x0, SPACE_BORDER);
+        } else {
+            let next = rounded_inset(if row < SPACE_BAR_H / 2 { row - 1 } else { row + 1 }, SPACE_BAR_H);
+            let edge = (next - inset).max(1);
+            pen.hline(x0, y, edge, SPACE_BORDER);
+            pen.hline(x1 - edge, y, edge, SPACE_BORDER);
+        }
+    }
+    let mut labels = vec![(format!("{} {}", tr!("organize.used"), bytes(used)), SPACE_BAR.0)];
+    if adding > 0 {
+        labels.push((format!("{} {}", tr!("organize.newSongs"), bytes(adding)), SPACE_ADD.0));
+    }
+    if free > adding || adding == 0 {
+        labels.push((format!("{} {}", tr!("organize.available"), bytes(free - adding)), SPACE_BG.1));
+    } else {
+        labels.push((format!("{} {}", tr!("organize.exceededBy"), bytes(adding - free)), SPACE_BAR.1));
+    }
+    let step = |pen: &mut Pen, text: &str| SPACE_BOX + SPACE_BOX_PAD + SPACE_LABEL_GAP + pen.width(text);
+    let width: i32 = labels.iter().map(|(text, _)| step(pen, text)).sum();
+    let mut x = r.x + (r.w - width) / 2;
+    let top = r.y + SPACE_BAR_H + SPACE_BOX_PAD;
+    for (text, color) in &labels {
+        let by = top + (ROW_H - SPACE_BOX) / 2;
+        pen.fill(x, by, SPACE_BOX, SPACE_BOX, mix(*color, 0, 0.5));
+        pen.fill(x + 1, by + 1, SPACE_BOX - 2, SPACE_BOX - 2, *color);
+        pen.text(x + SPACE_BOX + SPACE_BOX_PAD, top + (ROW_H - FONT_PX as i32) / 2 - 1, text, *color, r.x, r.w);
+        x += step(pen, text);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1131,7 +1349,8 @@ mod tests {
     fn form() -> (Form<Act>, usize, usize) {
         let mut f = Form::new(300, 200);
         let input = f.add(Rect::new(10, 10, 200, 22), Widget::Input { text: String::new(), cursor: 0 });
-        let list = f.add(Rect::new(10, 40, 200, 4 + 5 * ROW_H), Widget::List { rows: rows(20), selected: Some(0), scroll: 0 });
+        let list =
+            f.add(Rect::new(10, 40, 200, 4 + 5 * ROW_H), Widget::List { rows: rows(20), selected: Some(0), scroll: 0, ticks: vec![] });
         f.add(Rect::new(10, 150, 80, 24), Widget::Button { label: "OK".into(), action: Act::Ok, default: true });
         f.add(Rect::new(100, 150, 80, 24), Widget::Button { label: "Cancel".into(), action: Act::Cancel, default: false });
         (f, input, list)
@@ -1141,6 +1360,35 @@ mod tests {
         for c in s.chars() {
             f.key(Key::Char(c));
         }
+    }
+
+    /// Text 6 units wide per character, as a font would measure it.
+    fn six_each(s: &str) -> i32 {
+        6 * s.chars().count() as i32
+    }
+
+    #[test]
+    fn a_click_in_a_field_puts_the_cursor_between_the_letters_under_it() {
+        let (mut f, input, _) = form();
+        f.set_text(input, "abcdef");
+        // The text starts 4 units into the field at x = 10; "abc" ends at 14 + 18.
+        f.mouse_down(14 + 18 + 2, 20, false);
+        f.place_caret(14 + 18 + 2, six_each);
+        type_text(&mut f, "X");
+        assert_eq!(f.text(input), "abcXdef");
+    }
+
+    #[test]
+    fn a_click_in_a_long_field_counts_the_text_scrolled_out_of_sight() {
+        let (mut f, input, _) = form();
+        f.set_text(input, &"a".repeat(49));
+        f.insert_text(input, "z");
+        // 300 units of text in a 196-wide field, the cursor at its end: drawn
+        // 112 units to the left, so the field's left edge is past letter 18.
+        f.mouse_down(14, 20, false);
+        f.place_caret(14, six_each);
+        type_text(&mut f, "X");
+        assert_eq!(f.text(input).find('X'), Some(19));
     }
 
     #[test]
@@ -1252,7 +1500,7 @@ mod tests {
         assert_eq!(f.key(Key::Enter), Event::Clicked(Act::Ok));
         assert_eq!(f.key(Key::Escape), Event::Cancel);
         let mut plain: Form<Act> = Form::new(100, 100);
-        plain.add(Rect::new(0, 0, 100, 100), Widget::List { rows: rows(2), selected: Some(0), scroll: 0 });
+        plain.add(Rect::new(0, 0, 100, 100), Widget::List { rows: rows(2), selected: Some(0), scroll: 0, ticks: vec![] });
         assert_eq!(plain.key(Key::Enter), Event::Activated);
     }
 
@@ -1349,7 +1597,7 @@ mod tests {
         f.add(Rect::new(0, 0, 80, 4 + 2 * PAGE_H), Widget::Pages { entries, selected: 0, action: Act::Cancel });
         let field = f.add_on(0, Rect::new(100, 10, 100, 22), Widget::Input { text: String::new(), cursor: 0 });
         f.add_on(1, Rect::new(100, 10, 100, 22), Widget::Check { label: "x".into(), checked: false, action: Act::Flag });
-        f.add_on(1, Rect::new(100, 40, 100, 4 + 3 * ROW_H), Widget::List { rows: rows(3), selected: None, scroll: 0 });
+        f.add_on(1, Rect::new(100, 40, 100, 4 + 3 * ROW_H), Widget::List { rows: rows(3), selected: None, scroll: 0, ticks: vec![] });
         f.add(Rect::new(100, 150, 80, 24), Widget::Button { label: "OK".into(), action: Act::Ok, default: true });
         assert_eq!(f.mouse_down(105, 15, false), Event::None, "the field, not the check box under it");
         type_text(&mut f, "a");

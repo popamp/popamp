@@ -113,7 +113,10 @@ impl Covers {
     /// The cover file of `track`, if it has a cover.
     fn of(&mut self, track: &Track) -> Option<PathBuf> {
         self.forget();
-        if popamp_core::playlist::is_url(&track.url) {
+        if track.cover.is_some() {
+            return track.cover.clone();
+        }
+        if !popamp_core::playlist::is_file(&track.url) {
             return None;
         }
         match cover::find(Path::new(&track.url))? {
@@ -159,6 +162,8 @@ pub struct Track {
     pub album: Option<String>,
     pub url: String,
     pub length_ms: Option<u64>,
+    /// The cover kept for a catalog's track, once it came.
+    pub cover: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

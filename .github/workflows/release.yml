@@ -120,6 +120,26 @@ jobs:
           cargo build --release --locked -p popamp --features plus
           sh packaging/build-windows.sh target/release/popamp.exe dist
           ls -lh dist
+      # popamp.exe has the C runtime linked in (.cargo/config.toml) and the
+      # runtime's DLLs, which the Opus and libopenmpt DLLs need, go beside
+      # it: Popamp runs on a Windows without the Redistributable. The
+      # runner has it, so this looks at the files instead.
+      - name: Check the C runtime
+        run: |
+          rustup component add llvm-tools
+          readobj="$(rustc --print sysroot)/lib/rustlib/x86_64-pc-windows-msvc/bin/llvm-readobj.exe"
+          if "$readobj" --coff-imports target/release/popamp.exe | grep -iE 'Name: (vcruntime|msvcp)'; then
+            echo "::error::popamp.exe needs the Visual C++ runtime's DLLs"
+            exit 1
+          fi
+          for zip in dist/*.zip; do
+            for f in vcruntime140.dll vcruntime140_1.dll msvcp140.dll; do
+              7z l -ba "$(cygpath -w "$zip")" | grep -qiF "$f" || {
+                echo "::error::$zip lacks $f"
+                exit 1
+              }
+            done
+          done
       # The installer puts Popamp in Explorer's menu, and its uninstaller
       # takes it out again.
       - name: Check the Explorer menu

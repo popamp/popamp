@@ -58,7 +58,7 @@ impl Model {
             return self.ui.push(UiReq::Panel(PanelKind::ReplayGainScan));
         }
         let locations: Vec<String> =
-            self.playlist.entries().iter().filter(|e| e.selected && !e.is_url()).map(|e| e.location.clone()).collect();
+            self.playlist.entries().iter().filter(|e| e.selected && e.is_file()).map(|e| e.location.clone()).collect();
         if locations.is_empty() {
             return self.flash(tr!("replayGain.selectTracks"));
         }

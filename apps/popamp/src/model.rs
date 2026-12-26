@@ -13,15 +13,17 @@ use popamp_core::atf::Format;
 use popamp_core::config::{BarEdge, Config, Paths, Settings, DEFAULT_READ_AHEAD_MB, DEFAULT_STREAM_BUFFER_S};
 use popamp_core::eqf::{self, Preset};
 use popamp_core::history::{self, History, Played};
+use popamp_core::library::Track;
 use popamp_core::meta::TrackMeta;
 use popamp_core::playlist::{is_url, Entry, Playlist, SortKey};
 use popamp_core::plformats::{self, Item};
-use popamp_core::replaygain::Scanned;
+use popamp_core::replaygain::{Scanned, Stamp};
 use popamp_core::stats::Stats;
 use popamp_core::text::format_duration_ms;
 use popamp_core::Command;
 use popamp_skin::layout::WindowKey;
 use popamp_skin::Skin;
+use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -56,7 +58,10 @@ impl Events {
 #[derive(Debug)]
 pub enum AppEvent {
     Engine(EngineEvent),
-    Meta(u64, Result<TrackMeta, String>),
+    /// The tags read for a playlist entry, and the stamp of its file then.
+    Meta(u64, Result<TrackMeta, String>, Option<Stamp>),
+    /// The playlist's files that a look at the disk did not find.
+    Missing(Vec<String>),
     Expanded {
         items: Vec<Item>,
         mode: AddMode,
@@ -162,6 +167,8 @@ pub struct Model {
     skin_changed_at: Option<std::time::SystemTime>,
     pub status: Status,
     pub stop_after_current: bool,
+    /// The stream playing when it can be recorded, and its file while it is.
+    pub record: Option<crate::recording::Record>,
     /// Temporary marquee text (volume, seek, errors) and when it expires.
     pub transient: Option<(String, Instant)>,
     /// A newer Popamp the site told of.
@@ -176,7 +183,7 @@ pub struct Model {
     pub scanned: Arc<Scanned>,
     /// Where the ReplayGain scan is; its window shows it.
     pub scan: crate::scan::ScanState,
-    /// The media library, kept in `library.txt`, and what its window shows.
+    /// The media library, kept in `library.jsonl`, and what its window shows.
     pub library: crate::library::LibraryPane,
     pub vis: Vis,
     pub ui: Vec<UiReq>,
@@ -184,7 +191,13 @@ pub struct Model {
     pub in_tray: bool,
     pub quit: bool,
     pub(crate) events: Events,
-    meta_tx: crossbeam_channel::Sender<(u64, String)>,
+    meta_tx: crossbeam_channel::Sender<MetaAsk>,
+    /// The tags of the playlist's files outside the library, by the
+    /// stamps of the files they were read from (`tags.jsonl`).
+    tag_cache: popamp_core::library::Library,
+    /// Counts the changes of `tag_cache`; the one written, and the one
+    /// seen at the last tick, to write it once it keeps still.
+    tag_cache_gen: (u64, u64, u64),
     pub(crate) sources: Arc<Sources>,
     /// The decoder plug-ins that are on; `sources` has them too.
     pub(crate) decoders: Decoders,
@@ -196,6 +209,10 @@ pub struct Model {
     pub last_dir: Option<PathBuf>,
     /// Increments when anything visible in the playlist changes.
     pub pl_dirty: u64,
+    /// The playlist's version written to the session's file, and the one
+    /// the last timed save saw: see [`Model::save_due_settings`].
+    pl_saved: u64,
+    pl_seen: u64,
     /// Goes up whenever Popamp changes a file's tags, so covers are read again.
     pub tags_generation: u64,
     /// The cover of the track that plays, for plug-in panels.
@@ -203,6 +220,11 @@ pub struct Model {
     /// The library track File info is about; none when it is about the
     /// playlist.
     pub info_file: Option<Entry>,
+    /// The files File info changes the tags of at once; none when it is
+    /// about one entry.
+    pub tag_files: Vec<PathBuf>,
+    /// The tracks Organize Files opens on.
+    pub organize: Option<crate::organize::Request>,
     /// What a bar spans: the main window's monitor less the desktop's
     /// panels.
     pub screen: Option<crate::bar::Screen>,
@@ -218,24 +240,45 @@ pub struct Model {
 
 /// How a bookmark shows in menus and lists: its title, else its location.
 fn bookmark_label(b: &Item) -> String {
-    b.title.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| b.location.clone())
+    b.meta.title.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| b.location.clone())
 }
 
 /// Local files get their tags read; other entries only when they came
 /// without a title (listings already carry one) and their source has tags.
-fn wants_meta(e: &Entry) -> bool {
-    !e.is_url() || e.file_title.is_none()
+/// Whether the tags of `e` are still to be read: a catalog's track from
+/// the library has them.
+pub(crate) fn wants_meta(e: &Entry) -> bool {
+    e.meta.is_none() && (!e.is_url() || e.file_title.is_none())
 }
 
-fn spawn_meta_workers(events: Events, sources: Arc<Sources>) -> crossbeam_channel::Sender<(u64, String)> {
-    let (tx, rx) = crossbeam_channel::unbounded::<(u64, String)>();
+/// The files among `locations` that are not on the disk; streams and
+/// catalogs' tracks are none.
+fn gone_files(locations: &[String]) -> Vec<String> {
+    locations.iter().filter(|l| popamp_core::playlist::missing(l)).cloned().collect()
+}
+
+/// A playlist entry whose tags are wanted: its id, its location, and what
+/// was read from its file before, used again while the file is unchanged.
+type MetaAsk = (u64, String, Option<Track>);
+
+fn spawn_meta_workers(events: Events, sources: Arc<Sources>) -> crossbeam_channel::Sender<MetaAsk> {
+    let (tx, rx) = crossbeam_channel::unbounded::<MetaAsk>();
     for i in 0..2 {
         let rx = rx.clone();
         let (events, sources) = (events.clone(), sources.clone());
         let _ = std::thread::Builder::new().name(format!("popamp-meta{i}")).spawn(move || {
-            for (id, path) in rx {
-                let Some(res) = sources.of(&path).describe(&path) else { continue };
-                if !events.send(AppEvent::Meta(id, res)) {
+            for (id, path, before) in rx {
+                // A track of a CUE sheet changes with its sheet.
+                let file = popamp_core::cue::split_location(&path).map_or(path.as_str(), |(sheet, _)| sheet);
+                let stamp = popamp_core::playlist::is_file(&path).then(|| Stamp::of(Path::new(file))).flatten();
+                let res = match before.filter(|t| stamp == Some(t.stamp)) {
+                    Some(t) => Ok(t.meta),
+                    None => match sources.of(&path).describe(&path) {
+                        Some(res) => res,
+                        None => continue,
+                    },
+                };
+                if !events.send(AppEvent::Meta(id, res, stamp)) {
                     return;
                 }
             }
@@ -251,7 +294,7 @@ fn expand(sources: &Sources, locations: Vec<String>, cx: &Context) -> Vec<Item> 
     for loc in locations {
         match sources.of(&loc).expand(&loc, cx) {
             Ok(Some(items)) => out.extend(items),
-            Ok(None) => out.push(Item { location: loc, title: None, length_ms: None }),
+            Ok(None) => out.push(Item { location: loc, ..Item::default() }),
             Err(e) => log::warn!("cannot expand {loc}: {e}"),
         }
     }
@@ -281,7 +324,7 @@ impl Model {
         });
         let mut m = Self::with_engine(paths, config, engine, sources, Events::Loop(proxy));
         if m.settings().ml_scan_at_start {
-            m.library_rescan(crate::library::Reread::Changed);
+            m.library.start_scan_at = Some(std::time::Instant::now() + crate::library::START_SCAN_DELAY);
         }
         m.check_for_update();
         m
@@ -333,16 +376,26 @@ impl Drop for Model {
 impl Model {
     fn with_engine(paths: Paths, config: Config, engine: Engine, sources: Arc<Sources>, events: Events) -> Model {
         let meta_tx = spawn_meta_workers(events.clone(), sources.clone());
+        let tag_cache = popamp_core::library::Library::load(&paths.tags_file());
         let eq_presets = eqf::read_file(&paths.eq_library()).unwrap_or_else(|_| eqf::builtin_presets());
         let eq_auto = eqf::read_file(&paths.eq_auto_library()).unwrap_or_default();
         let bookmarks = plformats::read_file(&paths.bookmarks_file()).unwrap_or_default();
         let history = History::load(&paths.history_file());
         let scanned = Arc::new(Scanned::load(&paths.replaygain_file()));
         let format = Format::cached(&config.settings.titlefmt);
+        if let Err(e) = popamp_core::library_txt::migrate(&paths.library_file()) {
+            log::warn!("library.txt not moved to library.jsonl: {e}");
+        }
         let mut lib = popamp_core::library::Library::load(&paths.library_file());
         lib.stats = Stats::load(&paths.stats_file());
         let mut library = crate::library::LibraryPane::new(lib);
         library.covers = crate::albums::Covers::new(crate::albums::spawn_reader(events.clone()));
+        #[cfg(not(test))] // tests keep them in a folder of their own
+        crate::library::catalog_covers::keep_in(paths.catalog_covers());
+        library.catalog_covers = crate::library::catalog_covers::CatalogCovers::new(crate::library::catalog_covers::spawn_fetcher(
+            events.clone(),
+            sources.clone(),
+        ));
         library.smart = popamp_core::smart::load(&paths.smart_file());
         library.plain = popamp_core::plain::load(&paths.playlists_dir());
         library.columns = crate::library::Columns::parse(&config.settings.ml_columns);
@@ -370,6 +423,7 @@ impl Model {
             builtin_frame: std::cell::OnceCell::new(),
             status: Status::default(),
             stop_after_current: false,
+            record: None,
             screen: None,
             library_area: None,
             no_bar: false,
@@ -388,15 +442,21 @@ impl Model {
             quit: false,
             events,
             meta_tx,
+            tag_cache,
+            tag_cache_gen: (0, 0, 0),
             sources,
             decoders: Decoders::default(),
             plugins: Default::default(),
             error_skips: 0,
             last_dir: None,
             pl_dirty: 0,
+            pl_saved: 0,
+            pl_seen: 0,
             tags_generation: 0,
             now_cover: crate::fileinfo::OneCover::default(),
             info_file: None,
+            tag_files: Vec::new(),
+            organize: None,
         };
         let skin = m.settings().skin.clone();
         if !skin.is_empty() {
@@ -428,6 +488,7 @@ impl Model {
             scanned: self.scanned.clone(),
             read_ahead_mb: NonZeroU32::new(self.settings().read_ahead_mb).unwrap_or(DEFAULT_READ_AHEAD_MB),
             stream_buffer_s: NonZeroU32::new(self.settings().stream_buffer_s).unwrap_or(DEFAULT_STREAM_BUFFER_S),
+            listed: Arc::default(),
         }
     }
 
@@ -488,7 +549,7 @@ impl Model {
         if locations.is_empty() {
             return;
         }
-        if let Some(first) = locations.iter().find(|l| !is_url(l)) {
+        if let Some(first) = locations.iter().find(|l| popamp_core::playlist::is_file(l)) {
             // The folder that holds it: a file's neighbours, or the folder
             // beside the one picked, are a click away next time.
             self.last_dir = Path::new(first).parent().map(Path::to_path_buf);
@@ -510,10 +571,10 @@ impl Model {
         let items = expand(&self.sources, locations, &self.source_context());
         self.on_expanded(items, mode);
         let local: Vec<(u64, String)> =
-            self.playlist.entries().iter().filter(|e| !e.is_url()).map(|e| (e.id, e.location.clone())).collect();
+            self.playlist.entries().iter().filter(|e| e.is_file()).map(|e| (e.id, e.location.clone())).collect();
         for (id, path) in local {
             if let Some(res) = self.sources.of_now(&path).describe(&path) {
-                self.on_meta(id, res);
+                self.on_meta(id, res, None);
             }
         }
     }
@@ -524,16 +585,12 @@ impl Model {
                 self.add(waiting, AddMode::Append);
             }
         }
-        let entries: Vec<Entry> = items.into_iter().map(Item::into_entry).collect();
+        let mut entries: Vec<Entry> = items.into_iter().map(Entry::from).collect();
         if entries.is_empty() {
             self.flash(tr!("player.nothingToAdd"));
             return;
         }
-        for e in &entries {
-            if wants_meta(e) {
-                let _ = self.meta_tx.send((e.id, e.location.clone()));
-            }
-        }
+        self.ask_meta(&mut entries);
         let first_id = entries[0].id;
         match mode {
             AddMode::ReplaceAndPlay => {
@@ -559,11 +616,65 @@ impl Model {
         }
     }
 
-    pub fn on_meta(&mut self, id: u64, meta: Result<TrackMeta, String>) {
+    /// Gives `entries` their tags: what the library holds at once, the
+    /// rest from the tag workers, which read a file again only when it
+    /// changed since `tag_cache` got its tags. A big playlist then starts
+    /// without reading every file again (#112); the library's scan keeps
+    /// its own tags up to date.
+    fn ask_meta(&self, entries: &mut [Entry]) {
+        let fmt = &self.format;
+        let tags = self.library.lib.tags_by_path();
+        let cached: HashMap<&str, &Track> = self.tag_cache.tracks.iter().map(|t| (t.path.as_str(), t)).collect();
+        for e in entries.iter_mut().filter(|e| wants_meta(e)) {
+            match tags.get(e.location.as_str()) {
+                Some(&meta) => {
+                    e.length_ms = meta.length_ms.or(e.length_ms);
+                    e.meta = Some(Arc::new(meta.clone()));
+                    e.refresh_display(fmt);
+                }
+                None => {
+                    let before = cached.get(e.location.as_str()).map(|&t| t.clone());
+                    let _ = self.meta_tx.send((e.id, e.location.clone(), before));
+                }
+            }
+        }
+    }
+
+    /// Gives the playlist's tracks the library's tags where a scan found
+    /// them changed.
+    pub fn playlist_follows_library(&mut self) {
+        let fmt = self.format.clone();
+        let tags = self.library.lib.tags_by_path();
+        let mut changed = false;
+        for e in self.playlist.entries_mut() {
+            let Some(&meta) = tags.get(e.location.as_str()) else { continue };
+            if e.meta.as_deref().is_some_and(|m| m != meta) {
+                e.length_ms = meta.length_ms.or(e.length_ms);
+                e.meta = Some(Arc::new(meta.clone()));
+                e.refresh_display(&fmt);
+                changed = true;
+            }
+        }
+        if changed {
+            self.pl_dirty += 1;
+        }
+    }
+
+    pub fn on_meta(&mut self, id: u64, meta: Result<TrackMeta, String>, stamp: Option<Stamp>) {
         let fmt = self.format.clone();
         if let Some(e) = self.playlist.find_mut_by_id(id) {
             match meta {
                 Ok(m) => {
+                    if let Some(stamp) = stamp {
+                        let track = Track::new(e.location.clone(), stamp, 0, &m);
+                        let cache = &mut self.tag_cache.tracks;
+                        match cache.iter_mut().find(|t| t.path == e.location) {
+                            Some(t) if *t == track => {}
+                            Some(t) => *t = track,
+                            None => cache.push(track),
+                        }
+                        self.tag_cache_gen.0 += 1;
+                    }
                     e.length_ms = m.length_ms.or(e.length_ms);
                     e.meta = Some(Arc::new(m));
                     e.refresh_display(&fmt);
@@ -572,6 +683,23 @@ impl Model {
             }
             self.pl_dirty += 1;
         }
+    }
+
+    /// Looks on the disk, away from the window (a sleeping disk takes
+    /// seconds to wake), for which of `locations` are gone; tells with
+    /// `AppEvent::Missing`.
+    fn look_for_missing(&self, locations: Vec<String>) {
+        let events = self.events.clone();
+        let _ = std::thread::Builder::new().name("popamp-missing".into()).spawn(move || {
+            events.send(AppEvent::Missing(gone_files(&locations)));
+        });
+    }
+
+    /// The playlist's files at `gone` are not there: they show as missing.
+    pub fn on_missing(&mut self, gone: Vec<String>) {
+        let gone: std::collections::HashSet<String> = gone.into_iter().collect();
+        self.playlist.mark_missing(|location| gone.contains(location));
+        self.pl_dirty += 1;
     }
 
     pub fn set_title_format(&mut self, fmt: &str) {
@@ -589,12 +717,9 @@ impl Model {
     pub fn load_session(&mut self) {
         let path = self.paths.playlist_file();
         if let Ok(items) = plformats::read_file(&path) {
-            let entries: Vec<Entry> = items.into_iter().map(Item::into_entry).collect();
-            for e in &entries {
-                if wants_meta(e) {
-                    let _ = self.meta_tx.send((e.id, e.location.clone()));
-                }
-            }
+            let mut entries: Vec<Entry> = items.into_iter().map(Entry::from).collect();
+            self.ask_meta(&mut entries);
+            self.look_for_missing(entries.iter().map(|e| e.location.clone()).collect());
             self.playlist.extend(entries);
             let pos = self.settings().plpos.max(0) as usize;
             if pos < self.playlist.len() {
@@ -603,24 +728,59 @@ impl Model {
             }
             self.pl_dirty += 1;
         }
+        (self.pl_saved, self.pl_seen) = (self.playlist.version(), self.playlist.version());
     }
 
     pub fn save_session(&mut self) {
         self.note_places();
-        if let Err(e) = self.save_playlist_file(&self.paths.playlist_file()) {
-            log::warn!("cannot save playlist: {e}");
-        }
+        self.save_session_playlist();
         if let Err(e) = self.config.save() {
             log::warn!("cannot save settings to {}: {e}", self.config.path().display());
         }
     }
 
-    /// Writes changed settings, sliders once they keep still; see
-    /// [`popamp_core::config::Config::save_when_due`].
+    /// Writes changed settings, sliders once they keep still (see
+    /// [`popamp_core::config::Config::save_when_due`]), and a changed
+    /// playlist once it kept still since the last call: one being filled
+    /// is written when full. A shutdown or a crash then keeps both.
     pub fn save_due_settings(&mut self) {
+        let version = self.playlist.version();
+        if version != self.pl_saved && version == self.pl_seen {
+            self.save_session_playlist();
+        }
+        self.pl_seen = version;
+        let (now, written, seen) = self.tag_cache_gen;
+        if now != written && now == seen {
+            self.save_tag_cache();
+        }
+        self.tag_cache_gen.2 = now;
         self.note_places();
         if let Err(e) = self.config.save_when_due(std::time::Instant::now()) {
             log::warn!("cannot save settings to {}: {e}", self.config.path().display());
+        }
+    }
+
+    fn save_session_playlist(&mut self) {
+        self.pl_saved = self.playlist.version();
+        if let Err(e) = self.save_playlist_file(&self.paths.playlist_file()) {
+            log::warn!("cannot save playlist: {e}");
+        }
+        self.save_tag_cache();
+    }
+
+    /// Writes `tag_cache` when it changed, only with the files the
+    /// playlist has and the library does not.
+    fn save_tag_cache(&mut self) {
+        let here: std::collections::HashSet<&str> = self.playlist.entries().iter().map(|e| e.location.as_str()).collect();
+        let lib = self.library.lib.tags_by_path();
+        let before = self.tag_cache.tracks.len();
+        self.tag_cache.tracks.retain(|t| here.contains(t.path.as_str()) && !lib.contains_key(t.path.as_str()));
+        if self.tag_cache_gen.0 == self.tag_cache_gen.1 && self.tag_cache.tracks.len() == before {
+            return;
+        }
+        self.tag_cache_gen.1 = self.tag_cache_gen.0;
+        if let Err(e) = self.tag_cache.save(&self.paths.tags_file()) {
+            log::warn!("cannot save {}: {e}", self.paths.tags_file().display());
         }
     }
 
@@ -860,13 +1020,19 @@ impl Model {
 
     pub fn on_engine(&mut self, ev: EngineEvent) {
         match ev {
-            EngineEvent::Started { id, info, meta, stream } => self.track_started(id, info, meta, stream.and_then(|s| s.name)),
+            EngineEvent::Started { id, info, meta, stream } => {
+                self.end_recording();
+                self.record = stream.as_ref().and_then(|s| s.record_as).map(|ext| crate::recording::Record { ext, to: None });
+                self.track_started(id, info, meta, stream.and_then(|s| s.name))
+            }
             EngineEvent::TrackChanged { id, info, meta } => {
                 // A queued track is in the playlist, whichever list played.
                 if self.list(self.source).index_of_id(id).is_none() && self.playlist.index_of_id(id).is_some() {
                     self.source = Source::Playlist;
                 }
                 self.queue.retain(|&q| q != id);
+                self.end_recording();
+                self.record = None;
                 let list = self.list_mut(self.source);
                 if let Some(i) = list.index_of_id(id) {
                     list.set_current(Some(i));
@@ -875,6 +1041,8 @@ impl Model {
                 self.track_started(id, info, meta, None)
             }
             EngineEvent::Finished { .. } => {
+                self.end_recording();
+                self.record = None;
                 self.stop_after_current = false;
                 self.status.playing_id = None;
                 // At the end of the list the cursor returns to the first entry.
@@ -889,9 +1057,19 @@ impl Model {
                 self.pl_dirty += 1;
             }
             EngineEvent::Stopped => {
+                self.end_recording();
+                self.record = None;
                 self.status.playing_id = None;
             }
+            EngineEvent::RecordingFailed { message, .. } => {
+                if let Some(r) = &mut self.record {
+                    r.to = None;
+                }
+                self.flash(tr!("player.recordingFailed", message));
+            }
             EngineEvent::Error { id, message } => {
+                self.end_recording();
+                self.record = None;
                 self.flash(tr!("player.error", message));
                 self.status.playing_id = None;
                 let (source, shuffle, repeat) = (self.source, self.settings().shuffle, self.settings().repeat);
@@ -921,6 +1099,45 @@ impl Model {
         }
     }
 
+    /// Starts recording the stream playing, or stops.
+    fn toggle_recording(&mut self) {
+        let Some(record) = &self.record else {
+            return self.flash(tr!("player.cannotRecord"));
+        };
+        if record.to.is_some() {
+            self.engine.send(EngineCmd::Record(None));
+            return self.end_recording();
+        }
+        let station = self.station_name().unwrap_or_default();
+        let folder = crate::recording::folder(&self.settings().record_folder, std::env::home_dir().as_deref());
+        let name = crate::recording::file_name(&station, &jiff::Zoned::now(), record.ext);
+        match crate::recording::create(&folder, &name) {
+            Ok((path, file)) => {
+                self.engine.send(EngineCmd::Record(Some(file)));
+                self.flash(tr!("player.recordingTo", name));
+                self.record = self.record.take().map(|r| crate::recording::Record { to: Some(path), ..r });
+            }
+            Err(e) => self.flash(tr!("player.recordingFailed", message = e)),
+        }
+    }
+
+    /// What the station playing is called: its title, else the name its
+    /// server gives, else its site.
+    fn station_name(&self) -> Option<String> {
+        let entry = self.playing_entry()?;
+        let titled = (entry.display != entry.location).then(|| entry.display.clone());
+        let site = || entry.location.split_once("://").and_then(|(_, rest)| rest.split(['/', ':', '?']).next()).map(str::to_string);
+        titled.or_else(|| self.status.stream_name.clone()).or_else(site)
+    }
+
+    /// Tells where the recording that ends was saved.
+    fn end_recording(&mut self) {
+        if let Some(path) = self.record.as_mut().and_then(|r| r.to.take()) {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            self.flash(tr!("player.recordingSaved", name));
+        }
+    }
+
     fn track_started(&mut self, id: u64, info: StreamInfo, meta: TrackMeta, stream_name: Option<String>) {
         self.error_skips = 0;
         self.status.playing_id = Some(id);
@@ -934,7 +1151,7 @@ impl Model {
         if let Some(e) = self.entry_by_id(id) {
             if e.meta.is_none() || e.length_ms.is_none() {
                 e.length_ms = info.length_ms.or(e.length_ms);
-                if !e.is_url() || meta.title.is_some() {
+                if e.is_file() || meta.title.is_some() {
                     e.meta = Some(Arc::new(meta));
                 }
                 e.refresh_display(&fmt);
@@ -1017,7 +1234,8 @@ impl Model {
     pub fn play_again(&mut self, played: &Played) {
         let at = self.playlist.entries().iter().position(|e| e.location == played.location);
         let at = at.unwrap_or_else(|| {
-            let item = Item { location: played.location.clone(), title: Some(played.title.clone()), length_ms: None };
+            let item =
+                Item { location: played.location.clone(), meta: TrackMeta { title: Some(played.title.clone()), ..TrackMeta::default() } };
             self.on_expanded(vec![item], AddMode::Append);
             self.playlist.len() - 1
         });
@@ -1262,6 +1480,11 @@ impl Model {
                 text: tr!("dialog.playlistName").into(),
                 initial: self.library.plain.get(*index).map_or(String::new(), |l| l.name.clone()),
             },
+            DialogKind::RenameTrack { path } => Request::Entry {
+                title: tr!("dialog.renameTrack").into(),
+                text: tr!("dialog.trackTitle").into(),
+                initial: self.library.lib.tracks.iter().find(|t| t.path == *path).map_or(String::new(), |t| t.title().to_string()),
+            },
             DialogKind::DeletePlaylist { index } => Request::Question {
                 default_no: false,
                 title: tr!("dialog.deletePlaylist").into(),
@@ -1287,11 +1510,15 @@ impl Model {
                     name = self.library.smart.get(*index).map_or("", |l| crate::library::smart_name(&l.name))
                 ),
             },
-            DialogKind::ConfirmPhysicalRemove { paths } => Request::Question {
-                default_no: false,
-                title: tr!("dialog.deleteFiles").into(),
-                text: trn!(paths.len(), "dialog.deleteFilesAsk", files = paths.iter().take(10).cloned().collect::<Vec<_>>().join("\n")),
-            },
+            DialogKind::ConfirmPhysicalRemove { paths } => {
+                let files = paths.iter().take(10).cloned().collect::<Vec<_>>().join("\n");
+                let text = if self.settings().delete_skip_trash {
+                    trn!(paths.len(), "dialog.deleteFilesAsk", files = files)
+                } else {
+                    trn!(paths.len(), "dialog.trashFilesAsk", files = files)
+                };
+                Request::Question { default_no: false, title: tr!("dialog.deleteFiles").into(), text }
+            }
         };
         self.ui.push(UiReq::Dialog(kind, req));
     }
@@ -1307,6 +1534,16 @@ impl Model {
         idx.and_then(|i| self.playlist.entry(i))
     }
 
+    /// Opens File info on the tags of the files at `locations` at once.
+    fn edit_tags(&mut self, locations: Vec<String>) {
+        self.info_file = None;
+        self.tag_files = locations.into_iter().filter(|l| popamp_core::playlist::is_file(l)).map(PathBuf::from).collect();
+        if self.tag_files.is_empty() {
+            return self.flash(tr!("fileInfo.selectFiles"));
+        }
+        self.ui.push(UiReq::Panel(PanelKind::FileInfo));
+    }
+
     /// Popamp changed the tags of the file at `location`: its entries read
     /// them again, and covers are read again.
     pub fn tags_changed(&mut self, location: &str) {
@@ -1319,7 +1556,7 @@ impl Model {
             if let Some(e) = self.playlist.find_mut_by_id(id) {
                 e.meta = None;
                 e.refresh_display(&fmt);
-                let _ = self.meta_tx.send((e.id, e.location.clone()));
+                let _ = self.meta_tx.send((e.id, e.location.clone(), None));
             }
         }
         self.pl_dirty += 1;
@@ -1394,7 +1631,7 @@ impl Model {
                         e.file_title = None;
                         e.refresh_display(&fmt);
                         if wants_meta(e) {
-                            let _ = self.meta_tx.send((e.id, e.location.clone()));
+                            let _ = self.meta_tx.send((e.id, e.location.clone(), None));
                         }
                     }
                     self.pl_dirty += 1;
@@ -1482,6 +1719,11 @@ impl Model {
                     self.library_playlist_rename(index, &name);
                 }
             }
+            DialogKind::RenameTrack { path } => {
+                if let Some(title) = first {
+                    self.library_rename(&path, &title);
+                }
+            }
             DialogKind::DeletePlaylist { index } => {
                 if first.as_deref() == Some("yes") {
                     self.library_playlist_remove(index);
@@ -1489,16 +1731,55 @@ impl Model {
             }
             DialogKind::ConfirmPhysicalRemove { paths } => {
                 if first.as_deref() == Some("yes") {
-                    for p in &paths {
-                        if let Err(e) = std::fs::remove_file(p) {
-                            log::warn!("cannot delete {p}: {e}");
-                        }
-                    }
-                    self.playlist.remove_selected();
-                    self.pl_dirty += 1;
+                    self.delete_files(&paths);
                 }
             }
         }
+    }
+
+    /// Asks whether to delete the files among `locations` from disk.
+    fn ask_to_delete(&mut self, mut locations: Vec<String>) {
+        locations.retain(|l| popamp_core::playlist::is_file(l));
+        if !locations.is_empty() {
+            self.request_dialog(DialogKind::ConfirmPhysicalRemove { paths: locations });
+        }
+    }
+
+    /// Moves the files at `paths` to the system's trash, or deletes them
+    /// for good when the settings say so, then forgets those gone: they
+    /// leave the playlist, the library and its plays and ratings.
+    pub(crate) fn delete_files(&mut self, paths: &[String]) {
+        let skip_trash = self.settings().delete_skip_trash;
+        let delete = |p: &String| {
+            if skip_trash {
+                std::fs::remove_file(p).map_err(|e| e.to_string())
+            } else {
+                trash::delete(p).map_err(|e| e.to_string())
+            }
+        };
+        let gone: Vec<String> = paths
+            .iter()
+            .filter(|p| match delete(p) {
+                Ok(()) => true,
+                Err(e) => {
+                    log::warn!("cannot delete {p}: {e}");
+                    false
+                }
+            })
+            .cloned()
+            .collect();
+        if gone.len() < paths.len() {
+            self.flash(tr!("dialog.cannotDelete"));
+        }
+        self.playlist.remove_locations(&gone);
+        self.lib_queue.remove_locations(&gone);
+        self.library.lib.forget_files(&gone);
+        self.save_library();
+        if let Err(e) = self.library.lib.stats.save(&self.paths.stats_file()) {
+            log::warn!("cannot save the play counts: {e}");
+        }
+        self.library.changed();
+        self.pl_dirty += 1;
     }
 
     pub fn install_skin(&mut self, src: &Path) {
@@ -1539,6 +1820,7 @@ impl Model {
             },
             C::Stop => self.engine.send(EngineCmd::Stop),
             C::StopFadeout => self.engine.send(EngineCmd::StopFade),
+            C::RecordStream => self.toggle_recording(),
             C::StopAfterCurrent => {
                 self.stop_after_current = !self.stop_after_current;
                 self.flash(if self.stop_after_current { tr!("player.stopAfterCurrentOn") } else { tr!("player.stopAfterCurrentOff") });
@@ -1597,6 +1879,7 @@ impl Model {
             C::JumpToFile => self.ui.push(UiReq::Panel(PanelKind::JumpToFile)),
             C::FileInfo => {
                 self.info_file = None;
+                self.tag_files.clear();
                 self.ui.push(UiReq::Panel(PanelKind::FileInfo));
             }
             C::LibraryFileInfo => self.library_file_info(),
@@ -1613,6 +1896,12 @@ impl Model {
                 }
             }
             C::LibraryPlaylistRemoveTracks => self.library_playlist_remove_tracks(),
+            C::LibraryRenameTrack => {
+                if let Some(path) = self.library.renamable() {
+                    self.request_dialog(DialogKind::RenameTrack { path });
+                }
+            }
+            C::LibraryCatalogRefresh => self.library.refresh_catalog_view(),
             C::LibraryDropOnPlaylist => self.library_drop_on_playlist(),
             C::PlGenerateHtml => self.request_dialog(DialogKind::SaveHtml),
             C::EqLoadDefault => {
@@ -1685,6 +1974,28 @@ impl Model {
             | C::LibraryColumnPlays
             | C::LibraryColumnLastPlayed
             | C::LibraryColumnAdded
+            | C::LibraryColumnAlbumArtist
+            | C::LibraryColumnDisc
+            | C::LibraryColumnComposer
+            | C::LibraryColumnOriginalDate
+            | C::LibraryColumnBpm
+            | C::LibraryColumnLabel
+            | C::LibraryColumnGrouping
+            | C::LibraryColumnMusicBrainz
+            | C::LibraryColumnCodec
+            | C::LibraryColumnSampleRate
+            | C::LibraryColumnChannels
+            | C::LibraryColumnBitDepth
+            | C::LibraryColumnTrackGain
+            | C::LibraryColumnAlbumGain
+            | C::LibraryColumnSize
+            | C::LibraryColumnModified
+            | C::LibraryColumnPublished
+            | C::LibraryColumnPopularity
+            | C::LibraryColumnDescription
+            | C::LibraryColumnCountry
+            | C::LibraryColumnLanguage
+            | C::LibraryColumnHomepage
             | C::LibraryColumnsReset => {
                 self.library_column_command(cmd);
             }
@@ -1743,19 +2054,26 @@ impl Model {
                 self.playlist.remove_missing();
                 self.pl_dirty += 1;
             }
-            C::PhysicallyRemove => {
-                let paths: Vec<String> = self
-                    .playlist
-                    .selected_indices()
-                    .iter()
-                    .filter_map(|&i| self.playlist.entry(i))
-                    .filter(|e| !e.is_url())
-                    .map(|e| e.location.clone())
-                    .collect();
-                if !paths.is_empty() {
-                    self.request_dialog(DialogKind::ConfirmPhysicalRemove { paths });
-                }
+            C::RemoveDuplicates => {
+                self.playlist.remove_duplicates();
+                self.pl_dirty += 1;
             }
+            C::LibraryPlaylistRemoveDuplicates => self.edit_plain(|list, lib| list.remove_duplicates(lib)),
+            C::LibraryPlaylistRemoveMissing => self.edit_plain(|list, _| list.remove_missing()),
+            C::PhysicallyRemove => {
+                let paths: Vec<String> =
+                    self.playlist.selected_indices().iter().filter_map(|&i| self.playlist.entry(i)).map(|e| e.location.clone()).collect();
+                self.ask_to_delete(paths);
+            }
+            C::LibraryDeleteFiles => self.ask_to_delete(self.library.selected_paths()),
+            C::EditSelectionTags => {
+                let files = self.playlist.entries().iter().filter(|e| e.selected).map(|e| e.location.clone()).collect();
+                self.edit_tags(files);
+            }
+            C::LibraryEditTags => self.edit_tags(self.library.selected_paths()),
+            C::CopyToLibrary => self.organize_tracks(self.playlist_picked_tracks(), true),
+            C::MoveToLibrary => self.organize_tracks(self.playlist_picked_tracks(), false),
+            C::LibraryOrganizeFiles => self.organize_tracks(self.library.picked_tracks(), false),
             C::SelectAll => {
                 self.playlist.select_all(true);
                 self.pl_dirty += 1;
@@ -2056,6 +2374,8 @@ impl Model {
                     MenuItem::sep(),
                     MenuItem::cmd(tr!("menu.main.stopWithFadeout"), "Shift+V", C::StopFadeout),
                     MenuItem::cmd(tr!("menu.main.stopAfterCurrent"), "Ctrl+V", C::StopAfterCurrent).checked(self.stop_after_current),
+                    MenuItem::cmd(tr!("menu.main.recordStream"), "", C::RecordStream)
+                        .checked(self.record.as_ref().is_some_and(|r| r.to.is_some())),
                     MenuItem::cmd(tr!("menu.main.back5Seconds"), "Left", C::Back5s),
                     MenuItem::cmd(tr!("menu.main.fwd5Seconds"), "Right", C::Fwd5s),
                     MenuItem::cmd(tr!("menu.main.startOfList"), "Ctrl+Z", C::StartOfList),
@@ -2239,7 +2559,7 @@ impl Model {
     /// streams have none.
     pub fn explore_folders(&self) -> Vec<String> {
         let mut folders: Vec<String> = Vec::new();
-        let picked = self.playlist.entries().iter().filter(|e| e.selected && !e.is_url());
+        let picked = self.playlist.entries().iter().filter(|e| e.selected && e.is_file());
         for folder in picked.filter_map(|e| std::path::Path::new(&e.location).parent()) {
             let folder = folder.to_string_lossy().into_owned();
             if !folder.is_empty() && !folders.contains(&folder) {
@@ -2267,15 +2587,28 @@ impl Model {
 
     pub fn playlist_row_menu(&self) -> Vec<MenuItem> {
         use Command as C;
-        vec![
+        // As Strawberry's playlist menu: a collection track can be organized,
+        // other local files copied or moved into the collection.
+        let local = self.playlist.entries().iter().any(|e| e.selected && e.is_file());
+        let organize = match (local, self.picked_in_collection()) {
+            (false, _) => vec![],
+            (true, true) => vec![MenuItem::cmd(tr!("menu.playlist.organizeFiles"), "", C::MoveToLibrary)],
+            (true, false) => vec![
+                MenuItem::cmd(tr!("menu.playlist.copyToLibrary"), "", C::CopyToLibrary),
+                MenuItem::cmd(tr!("menu.playlist.moveToLibrary"), "", C::MoveToLibrary),
+            ],
+        };
+        let mut items = vec![
             MenuItem::action(tr!("menu.playlist.playItem"), "Enter", MenuAction::PlaySelected),
             MenuItem::cmd(tr!("menu.playlist.queueItems"), "Q", C::PlQueueToggle),
             MenuItem::cmd(tr!("menu.playlist.playNext"), "Shift+Q", C::PlPlayNext),
             MenuItem::sep(),
             MenuItem::cmd(tr!("menu.playlist.removeItems"), "Del", C::PlRemoveSelected),
             MenuItem::cmd(tr!("menu.playlist.cropItems"), "Ctrl+Del", C::PlCropSelected),
+            MenuItem::cmd(tr!("menu.buttons.deleteSelectedFiles"), "", C::PhysicallyRemove),
             MenuItem::sep(),
             MenuItem::cmd(tr!("menu.playlist.viewFileInfo"), "Alt+3", C::FileInfo),
+            MenuItem::cmd(tr!("menu.playlist.editTags"), "Shift+E", C::EditSelectionTags),
             MenuItem::cmd(tr!("menu.playlist.playlistEntry"), "Ctrl+E", C::EditPlaylistEntry),
             MenuItem::cmd(tr!("menu.playlist.bookmarkItems"), "Alt+I", C::BookmarkSelected),
             MenuItem::cmd(tr!("menu.playlist.scanReplayGain"), "", C::ScanReplayGain),
@@ -2283,7 +2616,14 @@ impl Model {
             MenuItem::sub(tr!("menu.playlist.rateItems"), crate::library::rate_menu(&PL_RATE)),
             MenuItem::sep(),
             MenuItem::sub(tr!("menu.playlist.sort"), self.sort_menu()),
-        ]
+            // As Clementine's and Strawberry's, after the playlist's order.
+            MenuItem::cmd(tr!("menu.playlist.removeDuplicates"), "", C::RemoveDuplicates),
+            MenuItem::cmd(tr!("menu.buttons.removeMissingFiles"), "Alt+Del", C::RemoveMissing),
+        ];
+        // Before "Delete from disk...", as in Strawberry.
+        let at = items.iter().position(|i| i.label == tr!("menu.buttons.deleteSelectedFiles")).unwrap_or(items.len());
+        items.splice(at..at, organize);
+        items
     }
 
     /// The playlist's MISC > Misc options menu.
@@ -2398,6 +2738,7 @@ impl Model {
                 album: meta.and_then(|m| m.album.clone()),
                 url: e.location.clone(),
                 length_ms: e.length_ms,
+                cover: self.library.catalog_covers.here(&e.location),
             }
         });
         crate::media::Snapshot {
@@ -2492,11 +2833,28 @@ pub fn meta_rows(m: &TrackMeta) -> Vec<(String, String)> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_file_gone_from_the_disk_shows_as_missing_after_a_look() {
+        let mut m = with_songs(2);
+        let here = std::env::temp_dir().join(format!("popamp-here-{}.mp3", std::process::id()));
+        std::fs::write(&here, b"x").unwrap();
+        m.playlist.extend([Entry::new(here.to_string_lossy()), Entry::new("https://radio.example/stream")]);
+        let locations: Vec<String> = m.playlist.entries().iter().map(|e| e.location.clone()).collect();
+        m.on_missing(gone_files(&locations));
+        let missing: Vec<bool> = m.playlist.entries().iter().map(|e| e.missing).collect();
+        assert_eq!(missing, [true, true, false, false], "files not there; a file there and a stream are not");
+        std::fs::remove_file(&here).unwrap();
+    }
+
     /// A model whose playlist holds `n` local entries titled "Song 1"...
     fn with_songs(n: usize) -> Model {
         let mut m = Model::for_tests();
-        let items =
-            (1..=n).map(|i| Item { location: format!("/music/{i}.mp3"), title: Some(format!("Song {i}")), length_ms: None }).collect();
+        let items = (1..=n)
+            .map(|i| Item {
+                location: format!("/music/{i}.mp3"),
+                meta: TrackMeta { title: Some(format!("Song {i}")), ..TrackMeta::default() },
+            })
+            .collect();
         m.on_expanded(items, AddMode::Append);
         m
     }
@@ -2526,7 +2884,7 @@ mod tests {
     }
 
     fn titles(m: &Model) -> Vec<String> {
-        m.bookmarks.iter().map(|b| b.title.clone().unwrap_or_default()).collect()
+        m.bookmarks.iter().map(|b| b.meta.title.clone().unwrap_or_default()).collect()
     }
 
     #[test]
@@ -2873,11 +3231,8 @@ mod tests {
     #[test]
     fn explore_opens_each_folder_of_the_picked_files_once() {
         let mut m = with_songs(2);
-        let more = ["/other/a.flac", "http://radio.example/stream", "/music/sub/b.ogg"].map(|l| Item {
-            location: l.to_string(),
-            title: None,
-            length_ms: None,
-        });
+        let more = ["/other/a.flac", "http://radio.example/stream", "/music/sub/b.ogg"]
+            .map(|l| Item { location: l.to_string(), ..Item::default() });
         m.on_expanded(more.into(), AddMode::Append);
         m.playlist.select_range(0, 4);
         assert_eq!(m.explore_folders(), ["/music", "/other", "/music/sub"]);
@@ -2889,7 +3244,7 @@ mod tests {
     #[test]
     fn selected_playlist_files_are_rated_from_the_menu() {
         let mut m = with_songs(3);
-        m.on_expanded(vec![Item { location: "http://radio.example/stream".into(), title: None, length_ms: None }], AddMode::Append);
+        m.on_expanded(vec![Item { location: "http://radio.example/stream".into(), ..Item::default() }], AddMode::Append);
         let rate = m.playlist_row_menu().into_iter().find(|i| i.label == "Rate item(s)").expect("in the item menu");
         let labels: Vec<&str> = rate.sub.iter().map(|i| i.label.as_str()).collect();
         assert_eq!(labels, ["★★★★★", "★★★★☆", "★★★☆☆", "★★☆☆☆", "★☆☆☆☆", "No rating"]);
@@ -2986,7 +3341,7 @@ mod tests {
         m.lib_queue.extend(["/lib/a.mp3", "/lib/b.mp3"].map(Entry::new));
         m.play_in(Source::Library, 0);
         sounding(&m);
-        let item = Item { location: "/lib/z.mp3".into(), title: None, length_ms: None };
+        let item = Item { location: "/lib/z.mp3".into(), ..Item::default() };
         m.on_expanded(vec![item], AddMode::PlayNext);
         assert_eq!(m.playlist.len(), 3, "Play next adds to the playlist");
         m.next();
@@ -3031,6 +3386,50 @@ mod tests {
         m.playlist.select_only(3);
         m.exec(Command::PlQueueToggle);
         assert_eq!((m.queue.len(), m.queue_mark(3)), (2, String::new()), "Queue again takes it off");
+    }
+
+    #[test]
+    fn a_file_is_read_again_only_when_it_changed_since_its_tags_were_kept() {
+        let dir = std::env::temp_dir().join(format!("popamp-tagcache-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.flac");
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/popamp-audio/tests/fixtures/silence.flac");
+        std::fs::copy(fixture, &file).unwrap();
+        let path = file.to_string_lossy().into_owned();
+        let stamp = Stamp::of(&file).unwrap();
+        let kept = |stamp| Track::new(path.clone(), stamp, 0, &TrackMeta { title: Some("Kept".into()), ..TrackMeta::default() });
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ask = spawn_meta_workers(Events::Test(tx), Arc::new(Sources::default()));
+        let title = |rx: &std::sync::mpsc::Receiver<AppEvent>| match rx.recv_timeout(std::time::Duration::from_secs(10)) {
+            Ok(AppEvent::Meta(_, Ok(m), Some(s))) => (m.title, s),
+            _ => panic!("no tags"),
+        };
+        ask.send((1, path.clone(), Some(kept(stamp)))).unwrap();
+        assert_eq!(title(&rx), (Some("Kept".into()), stamp), "unchanged: not read");
+        ask.send((2, path.clone(), Some(kept(Stamp { size: 1, modified: 1 })))).unwrap();
+        assert_eq!(title(&rx).0, None, "changed: read again, and the file has no title");
+        // What is read is kept for the next start, for the playlist's files only.
+        let mut m = Model::for_tests();
+        m.playlist.extend([Entry::new(path.clone())]);
+        let id = m.playlist.entry(0).unwrap().id;
+        m.on_meta(id, Ok(TrackMeta { title: Some("Read".into()), ..TrackMeta::default() }), Some(stamp));
+        m.tag_cache.tracks.push(Track { path: "/gone.mp3".into(), ..Track::default() });
+        m.save_session();
+        let saved = popamp_core::library::Library::load(&m.paths.tags_file());
+        assert_eq!(saved.tracks.iter().map(|t| (t.path.as_str(), t.title())).collect::<Vec<_>>(), [(path.as_str(), "Read")]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_playlist_menu_removes_duplicates_and_missing_files() {
+        let mut m = with_songs(3);
+        let cmds: Vec<_> = m.playlist_row_menu().into_iter().filter_map(|i| i.action).collect();
+        assert!(cmds.iter().any(|a| matches!(a, MenuAction::Cmd(Command::RemoveDuplicates))));
+        assert!(cmds.iter().any(|a| matches!(a, MenuAction::Cmd(Command::RemoveMissing))));
+        let first = m.playlist.entry(0).unwrap().location.clone();
+        m.playlist.extend([popamp_core::playlist::Entry::new(first)]);
+        m.exec(Command::RemoveDuplicates);
+        assert_eq!(m.playlist.len(), 3, "the same file twice is one song");
     }
 
     /// A file manager starts one popamp per file; the instance gets their
@@ -3086,5 +3485,174 @@ mod tests {
         m.exec(Command::PlRemoveSelected);
         m.next();
         assert_eq!(at(&m), Some("/music/4.mp3"));
+    }
+
+    /// The question waits; the selection may change meanwhile.
+    #[test]
+    fn delete_from_disk_in_the_row_menu_deletes_the_files_it_asked_about() {
+        let mut m = Model::for_tests();
+        let music = m.paths.config_dir.join("music");
+        std::fs::create_dir_all(&music).unwrap();
+        let [a, b] = ["a.mp3", "b.mp3"].map(|n| {
+            std::fs::write(music.join(n), b"not music").unwrap();
+            music.join(n).to_string_lossy().into_owned()
+        });
+        let items = [a.as_str(), b.as_str(), "https://radio.example/live"]
+            .map(|l| Item { location: l.to_string(), meta: TrackMeta::default() })
+            .to_vec();
+        m.on_expanded(items, AddMode::Append);
+        assert!(m.playlist_row_menu().iter().any(|i| i.label.starts_with("Physically remove")), "in the row menu");
+        m.playlist.select_all(true);
+        m.exec(Command::PhysicallyRemove);
+        let Some(UiReq::Dialog(_, Request::Question { text, .. })) = m.ui.pop() else { panic!("no question") };
+        assert!(text.starts_with("Move 2 files to the trash"), "by default, and a stream is no file: {text}");
+        // For good, past the trash, so that the test leaves nothing in it.
+        m.settings_mut().delete_skip_trash = true;
+        m.exec(Command::PhysicallyRemove);
+        let Some(UiReq::Dialog(kind, Request::Question { text, .. })) = m.ui.pop() else { panic!("no question") };
+        assert!(text.starts_with("Permanently delete 2 files"), "a stream is no file: {text}");
+        m.playlist.select_all(false);
+        m.on_dialog(DialogResult { kind, values: vec!["yes".into()] });
+        assert!(!Path::new(&a).exists() && !Path::new(&b).exists());
+        let left: Vec<&str> = m.playlist.entries().iter().map(|e| e.location.as_str()).collect();
+        assert_eq!(left, ["https://radio.example/live"]);
+    }
+
+    /// Its stream has no tags; the catalog's stay.
+    #[test]
+    fn a_catalog_track_keeps_its_title_when_it_plays() {
+        let mut m = Model::for_tests();
+        let station = Item { location: "radio:96064".into(), meta: TrackMeta { title: Some("Jazz FM".into()), ..TrackMeta::default() } };
+        m.on_expanded(vec![station], AddMode::Append);
+        m.play_index(0);
+        let info = popamp_audio::StreamInfo {
+            sample_rate: 44_100,
+            channels: 2,
+            length_ms: None,
+            bitrate_kbps: None,
+            codec: "mp3".into(),
+            seekable: false,
+        };
+        m.on_engine(EngineEvent::Started { id: id_of(&m, 0), info, meta: TrackMeta::default(), stream: None });
+        assert_eq!(m.playing_entry().map(|e| e.display.as_str()), Some("Jazz FM"));
+    }
+
+    /// A station playing from the catalog, sent as `record_as`.
+    fn station_playing(m: &mut Model, record_as: Option<&'static str>) {
+        let station = Item { location: "radio:96064".into(), meta: TrackMeta { title: Some("Jazz FM".into()), ..TrackMeta::default() } };
+        m.on_expanded(vec![station], AddMode::Append);
+        m.play_index(0);
+        let info = popamp_audio::StreamInfo {
+            sample_rate: 44_100,
+            channels: 2,
+            length_ms: None,
+            bitrate_kbps: None,
+            codec: "mp3".into(),
+            seekable: false,
+        };
+        let stream = popamp_audio::stream::StreamHeaders { record_as, ..Default::default() };
+        m.on_engine(EngineEvent::Started { id: id_of(m, 0), info, meta: TrackMeta::default(), stream: Some(stream) });
+    }
+
+    fn record_item(m: &Model) -> MenuItem {
+        let playback = m.main_menu().into_iter().flat_map(|i| i.sub).find(|i| i.label == "Record the stream");
+        playback.expect("in the Playback menu")
+    }
+
+    fn told(m: &Model) -> String {
+        m.transient.as_ref().map(|(t, _)| t.clone()).unwrap_or_default()
+    }
+
+    #[test]
+    fn the_playlist_is_written_once_it_keeps_still_so_a_crash_keeps_it() {
+        let mut m = Model::for_tests();
+        let on_disk = |m: &Model| plformats::read_file(&m.paths.playlist_file()).map(|items| items.len()).unwrap_or(0);
+        m.playlist.push(Entry::new("/music/a.mp3"));
+        m.save_due_settings();
+        assert_eq!(on_disk(&m), 0, "it may still be filling");
+        m.playlist.push(Entry::new("/music/b.mp3"));
+        m.save_due_settings();
+        assert_eq!(on_disk(&m), 0, "it was still filling");
+        m.save_due_settings();
+        assert_eq!(on_disk(&m), 2);
+    }
+
+    #[test]
+    fn a_station_is_recorded_into_a_file_named_after_it_until_asked_to_stop() {
+        let mut m = Model::for_tests();
+        let folder = m.paths.config_dir.join("recordings");
+        m.settings_mut().record_folder = folder.to_string_lossy().into_owned();
+        station_playing(&mut m, Some("mp3"));
+        assert!(!record_item(&m).checked);
+        m.exec(Command::RecordStream);
+        let files: Vec<String> =
+            std::fs::read_dir(&folder).unwrap().map(|f| f.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert!(matches!(&files[..], [f] if f.starts_with("Jazz FM 20") && f.ends_with(".mp3")), "{files:?}");
+        assert_eq!(told(&m), format!("RECORDING: {}", files[0]));
+        assert!(record_item(&m).checked);
+        m.exec(Command::RecordStream);
+        assert_eq!(told(&m), format!("RECORDING SAVED: {}", files[0]));
+        assert!(!record_item(&m).checked);
+    }
+
+    #[test]
+    fn an_address_with_no_title_is_recorded_under_its_site() {
+        let mut m = Model::for_tests();
+        let folder = m.paths.config_dir.join("recordings");
+        m.settings_mut().record_folder = folder.to_string_lossy().into_owned();
+        let url = Item { location: "https://cdn.example:8443/live/index.m3u8".into(), meta: TrackMeta::default() };
+        m.on_expanded(vec![url], AddMode::Append);
+        m.play_index(0);
+        let info = popamp_audio::StreamInfo {
+            sample_rate: 48_000,
+            channels: 2,
+            length_ms: None,
+            bitrate_kbps: None,
+            codec: "aac".into(),
+            seekable: false,
+        };
+        let stream = popamp_audio::stream::StreamHeaders { record_as: Some("aac"), ..Default::default() };
+        m.on_engine(EngineEvent::Started { id: id_of(&m, 0), info, meta: TrackMeta::default(), stream: Some(stream) });
+        m.exec(Command::RecordStream);
+        assert!(told(&m).starts_with("RECORDING: cdn.example 20"), "{}", told(&m));
+    }
+
+    #[test]
+    fn a_recording_ends_with_its_stream_and_an_ogg_stream_is_not_recorded() {
+        let mut m = Model::for_tests();
+        m.settings_mut().record_folder = m.paths.config_dir.join("recordings").to_string_lossy().into_owned();
+        station_playing(&mut m, Some("aac"));
+        m.exec(Command::RecordStream);
+        m.on_engine(EngineEvent::Stopped);
+        assert!(told(&m).starts_with("RECORDING SAVED: Jazz FM "), "{}", told(&m));
+        station_playing(&mut m, None);
+        m.exec(Command::RecordStream);
+        assert_eq!(told(&m), "ONLY AN MP3 OR AAC STREAM CAN BE RECORDED");
+        assert!(!record_item(&m).checked);
+    }
+
+    fn cannot_open(m: &mut Model) {
+        let id = m.playing_entry().expect("a track").id;
+        m.on_engine(EngineEvent::Error { id, message: "no network".into() });
+    }
+
+    /// A catalog track with no network, like a file on an unplugged disk.
+    #[test]
+    fn a_track_that_does_not_open_is_skipped() {
+        let mut m = with_songs(3);
+        m.play_index(0);
+        cannot_open(&mut m);
+        assert_eq!(at(&m), Some("/music/2.mp3"));
+    }
+
+    #[test]
+    fn when_no_track_opens_the_player_stops_after_one_round() {
+        let mut m = with_songs(3);
+        m.settings_mut().repeat = true;
+        m.play_index(0);
+        for _ in 0..4 {
+            cannot_open(&mut m);
+        }
+        assert_eq!(at(&m), Some("/music/1.mp3"), "1, 2, 3, 1 failed: no further");
     }
 }

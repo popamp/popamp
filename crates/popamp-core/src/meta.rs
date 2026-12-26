@@ -2,28 +2,9 @@
 
 use crate::atf::Fields;
 
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct TrackMeta {
-    pub title: Option<String>,
-    pub artist: Option<String>,
-    pub album: Option<String>,
-    pub album_artist: Option<String>,
-    pub year: Option<String>,
-    pub genre: Option<String>,
-    pub track: Option<String>,
-    pub disc: Option<String>,
-    pub comment: Option<String>,
-    pub composer: Option<String>,
-    pub length_ms: Option<u64>,
-    pub bitrate_kbps: Option<u32>,
-    pub sample_rate: Option<u32>,
-    pub channels: Option<u16>,
-    pub codec: Option<String>,
-    pub replaygain_track_gain: Option<f32>,
-    pub replaygain_album_gain: Option<f32>,
-    pub replaygain_track_peak: Option<f32>,
-    pub replaygain_album_peak: Option<f32>,
-}
+/// A track's tags: one record for the player, its library and plug-ins,
+/// defined with the plug-in API.
+pub use popamp_plugin_api::TrackMeta;
 
 /// Field provider combining a location with its (optional) metadata.
 pub struct TrackFields<'a> {
@@ -57,7 +38,20 @@ impl Fields for TrackFields<'_> {
             "samplerate" => m.and_then(|m| m.sample_rate).map(|s| s.to_string()),
             "channels" => m.and_then(|m| m.channels).map(|c| c.to_string()),
             "type" | "codec" => get(|m| &m.codec),
-            _ => None,
+            "bpm" => get(|m| &m.bpm),
+            "originaldate" => get(|m| &m.original_date),
+            "label" => get(|m| &m.label),
+            "grouping" => get(|m| &m.grouping),
+            "musicbrainz_trackid" => get(|m| &m.musicbrainz_track_id),
+            "bitspersample" => m.and_then(|m| m.bits_per_sample).map(|b| b.to_string()),
+            "replaygain_track_gain" => m.and_then(|m| m.replaygain_track_gain).map(|g| g.to_string()),
+            "replaygain_album_gain" => m.and_then(|m| m.replaygain_album_gain).map(|g| g.to_string()),
+            "replaygain_track_peak" => m.and_then(|m| m.replaygain_track_peak).map(|g| g.to_string()),
+            "replaygain_album_peak" => m.and_then(|m| m.replaygain_album_peak).map(|g| g.to_string()),
+            other => m.and_then(|m| m.extra.get(other)).map(|v| match v {
+                serde_json::Value::String(s) => s.clone(),
+                v => v.to_string(),
+            }),
         }
     }
 }
@@ -88,5 +82,21 @@ mod tests {
         assert_eq!(f.field("albumartist").as_deref(), Some("A"));
         assert_eq!(f.field("length").as_deref(), Some("1:05"));
         assert_eq!(f.field("folder").as_deref(), Some("/x/y"));
+    }
+
+    #[test]
+    fn tags_are_saved_under_their_standard_names_and_unknown_keys_come_back() {
+        let line =
+            r#"{"title":"Song","albumartist":"Various","tracknumber":"3/12","date":"1999","bitrate":320,"country":"US","popularity":7}"#;
+        let meta: TrackMeta = serde_json::from_str(line).unwrap();
+        assert_eq!((meta.album_artist.as_deref(), meta.track.as_deref(), meta.bitrate_kbps), (Some("Various"), Some("3/12"), Some(320)));
+        let f = TrackFields { location: "radio:/x", meta: Some(&meta) };
+        assert_eq!(
+            (f.field("country").as_deref(), f.field("popularity").as_deref()),
+            (Some("US"), Some("7")),
+            "a plug-in's own key shows like a tag"
+        );
+        let back: serde_json::Value = serde_json::from_str(&serde_json::to_string(&meta).unwrap()).unwrap();
+        assert_eq!(back, serde_json::from_str::<serde_json::Value>(line).unwrap(), "nothing added, nothing lost");
     }
 }

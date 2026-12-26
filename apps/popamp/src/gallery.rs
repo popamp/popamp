@@ -465,7 +465,7 @@ impl GalleryPanel {
         button(&mut form, 10 + list_w - 74, y, tr!("common.search"), Act::Search, true);
         let sort = form.add(Rect::new(10, y + 32, list_w, 22), tabs(Sort::ALL.map(Sort::label).to_vec()));
         let list_h = 4 + 10 * ROW_H;
-        let list = form.add(Rect::new(10, y + 62, list_w, list_h), Widget::List { rows: vec![], selected: None, scroll: 0 });
+        let list = form.add(Rect::new(10, y + 62, list_w, list_h), Widget::list());
         let top = y + 62 + list_h + 8;
         let details = std::array::from_fn(|n| {
             form.add(Rect::new(12, top + n as i32 * ROW_H, list_w - 4, ROW_H), Widget::Label { text: String::new(), dim: n > 0 })

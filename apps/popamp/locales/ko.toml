@@ -81,6 +81,14 @@ skinHotkeyTaken = "스킨: {key}은(는) 플레이어 단축키; {window} 단축
 stopAfterCurrentOn = "현재 곡 후 정지: 켬"
 # STOP AFTER CURRENT: OFF
 stopAfterCurrentOff = "현재 곡 후 정지: 끔"
+# RECORDING: {name}
+recordingTo = "녹음 중: {name}"
+# RECORDING SAVED: {name}
+recordingSaved = "녹음 저장됨: {name}"
+# RECORDING STOPPED: {message}
+recordingFailed = "녹음 중지됨: {message}"
+# ONLY AN MP3 OR AAC STREAM CAN BE RECORDED
+cannotRecord = "MP3 또는 AAC 스트림만 녹음할 수 있습니다"
 # MANUAL ADVANCE: OFF
 manualAdvanceOff = "수동 넘김: 끔"
 # MANUAL ADVANCE: ON
@@ -159,6 +167,8 @@ aboutName = "{name} 정보"
   stopWithFadeout = "페이드아웃 후 정지"
   # Stop after current
   stopAfterCurrent = "현재 곡 후 정지"
+  # Record the stream
+  recordStream = "스트림 녹음"
   # Back 5 seconds
   back5Seconds = "5초 뒤로"
   # Fwd 5 seconds
@@ -317,6 +327,16 @@ aboutName = "{name} 정보"
   viewFileInfo = "파일 정보…"
   # Playlist entry…
   playlistEntry = "재생목록 항목…"
+  # Edit metadata for selection…
+  editTags = "선택 항목 메타데이터 편집…"
+  # Move to library…
+  moveToLibrary = "라이브러리로 이동…"
+  # Copy to library…
+  copyToLibrary = "라이브러리에 복사하기…"
+  # Organize files…
+  organizeFiles = "Organize files…"
+  # Remove duplicates from playlist
+  removeDuplicates = "재생 목록에서 중복 항목 삭제"
   # Bookmark item(s)
   bookmarkItems = "북마크에 추가"
   # Scan ReplayGain
@@ -497,6 +517,10 @@ newPlaylist = "새 재생목록"
 playlistName = "재생목록 이름:"
 # Rename playlist
 renamePlaylist = "재생목록 이름 바꾸기"
+# Rename track
+renameTrack = "트랙 이름 바꾸기"
+# Title (empty for the catalog's own):
+trackTitle = "제목 (비우면 카탈로그 제목):"
 # Delete playlist
 deletePlaylist = "재생목록 삭제"
 # Delete the playlist “{name}”?\n\nIts tracks stay in the library.
@@ -513,6 +537,10 @@ deleteSmartPlaylistAsk = "스마트 재생목록 “{name}”을(를) 삭제할�
 deleteFiles = "파일 삭제"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["파일 {n}개를 디스크에서 완전히 삭제할까요?\n\n{files}"]
+# Move {n} file to the trash?\n\n{files} | Move {n} files to the trash?\n\n{files}
+trashFilesAsk = ["파일 {n}개를 휴지통으로 옮길까요?\n\n{files}"]
+# CANNOT DELETE SOME FILES, SEE THE LOG
+cannotDelete = "일부 파일을 삭제하지 못함, 로그 참조"
 # SAVE FAILED: {e}
 saveFailed = "저장 실패: {e}"
 # EMPTY EQ FILE
@@ -535,6 +563,16 @@ noCover = "커버 없음"
 change = "변경…"
 # Not saved: {e}
 notSaved = "저장 안 됨: {e}"
+# Not saved into {n} file: {e} | Not saved into {n} files: {e}
+notSavedInto = ["{n}개 파일에 저장 안 됨: {e}"]
+# {n} file | {n} files
+files = ["파일 {n}개"]
+# * Differs among the files; ticked, it goes into all
+differ = "* 파일마다 다름. 체크하면 모두에 씀"
+# Covers stay as they are
+coverKept = "커버는 그대로"
+# SELECT FILES TO EDIT THEIR TAGS
+selectFiles = "태그를 편집할 파일을 선택하세요"
 # {file} is not a JPEG, PNG, GIF or BMP picture.
 notAPicture = "{file}은(는) JPEG, PNG, GIF, BMP 이미지가 아닙니다."
 # A stream's tags cannot be changed.
@@ -591,6 +629,116 @@ sampleRateChannels = ["{r} Hz, {n}채널{bitrate}"]
 replayGain = "ReplayGain"
 # {gain} dB (track)
 gainTrack = "{gain} dB (곡)"
+
+[organize]
+# Organize Files
+title = "파일 정리"
+# Destination
+destination = "대상"
+# After copying…
+afterCopying = "복사한 후…"
+# Keep the original files
+keepOriginals = "원본 파일 유지"
+# Delete the original files
+deleteOriginals = "원본 파일 삭제"
+# Naming options
+namingOptions = "이름 짓기 옵션"
+# Tokens start with %, for example: %artist %album %title
+tokensHint = "토큰은 %로 시작합니다. 예: %artist %album %title"
+# If you surround sections of text that contain a token with curly-braces, that section will be hidden if the token is empty.
+blocksHint = "토큰을 포함하는 텍스트를 중괄호로 둘러싸면 토큰이 비어 있을 때 해당 부분은 표시되지 않습니다."
+# Insert…
+insert = "삽입…"
+# Remove problematic characters from filenames
+removeProblematic = "파일 이름에서 문제가 되는 문자 제거"
+# Restrict to characters allowed on FAT filesystems
+removeNonFat = "FAT 파일 시스템에서 사용할 수 있는 글자로 제한"
+# Restrict characters to ASCII
+removeNonAscii = "ASCII로 글자 제한"
+# Allow extended ASCII characters
+allowAsciiExt = "확장 ASCII 글자 허용"
+# Replace spaces with underscores
+replaceSpaces = "공백을 밑줄로 대체"
+# Overwrite existing files
+overwrite = "기존 파일 덮어쓰기"
+# Copy album cover artwork
+albumCover = "앨범아트 복사"
+# Preview
+preview = "미리 보기"
+# Restore Defaults
+restoreDefaults = "기본값 복원"
+# Save settings
+saveSettings = "설정 저장"
+# Used
+used = "사용됨"
+# New songs
+newSongs = "새로운 음악"
+# Available
+available = "사용 가능"
+# Exceeded by
+exceededBy = "초과"
+# Title
+tag.title = "제목"
+# Album
+tag.album = "앨범"
+# Artist
+tag.artist = "아티스트"
+# Artist's initial
+tag.artistInitial = "아티스트 이니셜"
+# Album artist
+tag.albumArtist = "앨범 아티스트"
+# Composer
+tag.composer = "작곡가"
+# Performer
+tag.performer = "연주가"
+# Grouping
+tag.grouping = "그룹"
+# Track
+tag.track = "트랙"
+# Disc
+tag.disc = "디스크"
+# Year
+tag.year = "년도"
+# Original year
+tag.originalYear = "원본 년도"
+# Genre
+tag.genre = "장르"
+# Comment
+tag.comment = "설명"
+# Length
+tag.length = "길이"
+# Bitrate
+tag.bitrate = "Bitrate"
+# Sample rate
+tag.sampleRate = "샘플링 레이트"
+# Bit depth
+tag.bitDepth = "비트 해상도"
+# File extension
+tag.fileExtension = "파일 확장자"
+# None of the selected songs were suitable for organizing
+noSongs = "선택한 곡 중 정리할 수 있는 곡이 없습니다"
+# Error
+error = "오류"
+# Error copying songs
+errorCopying = "노래 복사 오류"
+# There were problems copying the songs.
+problemsAll = "곡을 복사하는 중 문제가 생겼습니다."
+# There were problems copying some songs.  The following files could not be copied:
+problemsSome = "일부 곡을 복사하는 중 문제가 발생했습니다. 다음 파일을 복사할 수 없습니다: "
+# The tracks of the CUE sheet {a} were not organized, the tracks of a CUE sheet can't be organized.
+problem.cue = "CUE 시트 {a}의 트랙은 정리하지 않았습니다. CUE 시트의 트랙은 정리할 수 없습니다."
+# File {a} does not exist.
+problem.notThere = "파일 {a}이(가) 없습니다."
+# Destination {a} is outside of {b}.
+problem.outside = "대상 {a}이(가) {b} 밖에 있습니다."
+# Failed to create directory {a}.
+problem.noFolder = "폴더 {a}을(를) 만들지 못했습니다."
+# Destination file {a} exists, but not allowed to overwrite.
+problem.exists = "대상 파일 {a}이(가) 있지만 덮어쓰기가 허용되지 않았습니다."
+# Could not move file {a} to {b}.
+problem.cannotMove = "파일 {a}을(를) {b}(으)로 옮기지 못했습니다."
+# Could not copy file {a} to {b}.
+problem.cannotCopy = "파일 {a}을(를) {b}(으)로 복사하지 못했습니다."
 
 [library]
 # Playlists
@@ -693,6 +841,56 @@ cannotOpenFolder = "라이브러리: 폴더를 열 수 없음"
   lastPlayed = "마지막 재생"
   # Added
   added = "추가한 날짜"
+  # Album artist
+  albumArtist = "앨범 아티스트"
+  # Disc
+  disc = "디스크"
+  # Composer
+  composer = "작곡가"
+  # Original date
+  originalDate = "원래 날짜"
+  # BPM
+  bpm = "BPM"
+  # Label
+  label = "레이블"
+  # Grouping
+  grouping = "그룹"
+  # MusicBrainz ID
+  musicBrainz = "MusicBrainz ID"
+  # Format
+  codec = "형식"
+  # Sample rate
+  sampleRate = "샘플링 레이트"
+  # Channels
+  channels = "채널"
+  # Bit depth
+  bitDepth = "비트 심도"
+  # Track gain
+  trackGain = "트랙 게인"
+  # Album gain
+  albumGain = "앨범 게인"
+  # Size
+  size = "크기"
+  # Modified
+  modified = "수정한 날짜"
+  # Published
+  published = "게시일"
+  # Popularity
+  popularity = "인기도"
+  # Description
+  description = "설명"
+  # Country
+  country = "국가"
+  # Language
+  language = "언어"
+  # Website
+  homepage = "웹사이트"
+  # More tags
+  moreTags = "추가 태그"
+  # File and sound
+  fileAndSound = "파일 및 사운드"
+  # Internet
+  internet = "인터넷"
   # {kind}, {b} kbps
   kindBitrate = "{kind}, {b} kbps"
   # Albums
@@ -721,6 +919,8 @@ cannotOpenFolder = "라이브러리: 폴더를 열 수 없음"
   newPlaylist = "새 재생목록…"
   # Rename “{name}”…
   renameName = "“{name}” 이름 바꾸기…"
+  # Rename…
+  rename = "이름 바꾸기…"
   # Delete “{name}”
   deleteName = "“{name}” 삭제"
   # New smart playlist…
@@ -733,6 +933,8 @@ cannotOpenFolder = "라이브러리: 폴더를 열 수 없음"
   addFolder = "폴더 추가…"
   # Rescan folders
   rescanFolders = "폴더 다시 스캔"
+  # Refresh “{name}”
+  refreshName = "“{name}” 새로 고침"
   # Remove “{name}” from the library
   removeNameFromLibrary = "라이브러리에서 “{name}” 빼기"
   # Maximized
@@ -839,8 +1041,14 @@ yesterdayTime = "어제 {time}"
 deviceNotFound = "{device} (찾을 수 없음)"
 # Output device
 outputDevice = "출력 장치"
-# Open with Popamp
-openWithPopamp = "Popamp로 열기"
+# Popamp opens the ticked types.
+fileTypesHelp = "체크한 형식은 Popamp가 엽니다."
+# Audio only
+ticksAudio = "오디오만"
+# All
+ticksAll = "모두"
+# None
+ticksNone = "없음"
 # Windows lets you choose the default player in its Settings.
 windowsDefaultApps = "기본 플레이어는 Windows 설정에서 고를 수 있습니다."
 # Default apps
@@ -849,6 +1057,12 @@ defaultApps = "기본 앱"
 macDefaultApps = "Finder에서 Popamp를 선택하고 '정보 가져오기'에서 '다음으로 열기'를 지정하세요."
 # Forget them now
 forgetThemNow = "지금 지우기"
+# These folders will be scanned for music to make up your library
+foldersScanned = "이 폴더들은 라이브러리를 생성하기 위하여 음악이 검색됩니다."
+# Add new folder…
+addNewFolder = "새 폴더 추가하기…"
+# Remove folder
+removeFolder = "폴더 제거"
 # Forgot the plays and ratings of {n} missing file. | Forgot the plays and ratings of {n} missing files.
 forgotMissing = ["없어진 파일 {n}개의 재생 기록과 평점을 지웠습니다."]
 
@@ -863,6 +1077,8 @@ forgotMissing = ["없어진 파일 {n}개의 재생 기록과 평점을 지웠�
   mediaLibrary = "미디어 라이브러리"
   # Desktop
   desktop = "데스크톱"
+  # File types
+  fileTypes = "파일 형식"
   # Internet
   internet = "인터넷"
   # Shortcuts
@@ -911,6 +1127,10 @@ forgotMissing = ["없어진 파일 {n}개의 재생 기록과 평점을 지웠�
   artistsAlbumsInPlaylists = "재생목록에서 아티스트와 앨범 표시"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "라이브러리 위에 재생 중인 곡과 시각화 표시"
+  # Delete a folder emptied by moving into the library
+  removeEmptyFolders = "라이브러리로 옮겨 빈 폴더 삭제"
+  # Delete files for good, past the trash
+  deleteSkipTrash = "휴지통을 거치지 않고 파일을 완전히 삭제"
 
   [prefs.field]
   # Playlist font size
@@ -929,6 +1149,10 @@ forgotMissing = ["없어진 파일 {n}개의 재생 기록과 평점을 지웠�
   streamBufferS = "스트림 버퍼 (초)"
   # HTTP proxy
   httpProxy = "HTTP 프록시"
+  # Folder for recordings
+  recordFolder = "녹음 폴더"
+  # The folder for recordings must be a whole path, such as ~/Music/Radio.
+  recordFolderWhole = "녹음 폴더는 ~/음악/라디오처럼 전체 경로여야 합니다."
   # MIDI SoundFont
   midiSoundFont = "MIDI 사운드폰트"
   # Count a play after hearing (%)
@@ -1009,12 +1233,6 @@ forgotMissing = ["없어진 파일 {n}개의 재생 기록과 평점을 지웠�
   volDown = "볼륨 낮추기"
 
 [fileTypes]
-# Audio files
-audioFiles = "오디오 파일"
-# Playlists
-playlists = "재생목록"
-# Skins
-skins = "스킨"
 # File types: cannot add Popamp to the menu: {e}
 cannotAddToMenu = "파일 형식: 메뉴에 Popamp를 추가할 수 없습니다: {e}"
 # File types: cannot write {file}: {e}
@@ -1163,6 +1381,8 @@ ratedNDownloads = ["{rated}, 다운로드 {n}회"]
 [plugins]
 # CANNOT REMOVE PLUG-IN: {e}
 cannotRemove = "플러그인을 삭제할 수 없습니다: {e}"
+# PASSWORD NOT KEPT, NO KEYRING: {e}
+noKeyring = "암호를 저장하지 못했습니다. 키링이 없습니다: {e}"
 # PLUG-IN {name} STOPPED: {why}
 stopped = "플러그인 {name} 중지됨: {why}"
 # Plug-ins add sources, file types, sound effects and visualizations to Popamp. They are off until you turn them on.
@@ -1195,6 +1415,8 @@ permissions = "권한"
 access = "접근"
 # Servers it may send to: host:port, separated by ;
 streamServersHelp = "방송할 수 있는 서버: 호스트:포트, ;로 구분"
+# In the library, load the whole tree at once
+wholeTree = "라이브러리에서 트리 전체를 한 번에 불러오기"
 # Start broadcasting
 startBroadcasting = "방송 시작"
 # Stop broadcasting

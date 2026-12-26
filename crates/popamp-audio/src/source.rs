@@ -10,11 +10,13 @@ use crate::formats::Decoders;
 use crate::pipe::Pipe;
 use parking_lot::{Condvar, Mutex};
 use popamp_core::cue;
+use popamp_core::library::{Browse, Contents};
 use popamp_core::meta::TrackMeta;
 use popamp_core::playlist::is_url;
 use popamp_core::plformats::{self, is_playlist, Item};
 use popamp_core::replaygain::Scanned;
 use popamp_core::text;
+use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -35,7 +37,15 @@ pub struct Context {
     pub read_ahead_mb: NonZeroU32,
     /// Seconds of an internet stream gathered before it plays.
     pub stream_buffer_s: NonZeroU32,
+    /// What album files listed when they were last read, for a folder to
+    /// list them again without opening those that did not change.
+    pub listed: Arc<Listed>,
 }
+
+/// Album files (those that may carry a CUE sheet inside) by path: the
+/// file's stamp when it was read and the tracks of its sheet, none for a
+/// file without one.
+pub type Listed = std::collections::HashMap<String, (popamp_core::replaygain::Stamp, Vec<String>)>;
 
 impl Default for Context {
     fn default() -> Context {
@@ -46,6 +56,7 @@ impl Default for Context {
             scanned: Arc::default(),
             read_ahead_mb: popamp_core::config::DEFAULT_READ_AHEAD_MB,
             stream_buffer_s: popamp_core::config::DEFAULT_STREAM_BUFFER_S,
+            listed: Arc::default(),
         }
     }
 }
@@ -62,8 +73,19 @@ pub enum Playback {
         end_ms: Option<u64>,
         meta: Box<TrackMeta>,
     },
-    Http(String),
+    /// A stream, asked for with these headers besides the player's own.
+    Http {
+        url: String,
+        headers: BTreeMap<String, String>,
+    },
     Pipe(Box<Pipe>),
+}
+
+impl Playback {
+    /// A stream asked for with no headers of its own.
+    pub fn http(url: &str) -> Playback {
+        Playback::Http { url: url.into(), headers: BTreeMap::new() }
+    }
 }
 
 pub trait Source: Send + Sync {
@@ -80,6 +102,20 @@ pub trait Source: Send + Sync {
     /// True when opening takes long enough to say "connecting".
     fn slow(&self) -> bool {
         false
+    }
+    /// For a catalog, its name in the library's tree and its columns.
+    fn catalog(&self) -> Option<&popamp_core::catalog::About> {
+        None
+    }
+    /// What a folder of a catalog holds; called on a worker thread.
+    fn browse(&self, _ask: &Browse) -> Result<Contents, String> {
+        Err("not a catalog".into())
+    }
+    /// The bytes of the picture at `url` that a track of this catalog
+    /// names as its cover, fetched as this source may reach; called on a
+    /// worker thread.
+    fn picture(&self, _url: &str) -> Result<Vec<u8>, String> {
+        Err("not a catalog".into())
     }
 }
 
@@ -132,6 +168,11 @@ impl Sources {
         Self::pick(self.all.lock().as_deref().unwrap_or_default(), location)
     }
 
+    /// The catalogs among the plug-ins, in their order; none while they load.
+    pub fn catalogs(&self) -> Vec<Arc<dyn Source>> {
+        self.all.lock().iter().flatten().filter(|s| s.catalog().is_some()).cloned().collect()
+    }
+
     fn pick(all: &[Arc<dyn Source>], location: &str) -> Arc<dyn Source> {
         all.iter().find(|s| s.handles(location)).cloned().unwrap_or_else(|| Arc::new(FileSource::default()))
     }
@@ -160,6 +201,10 @@ impl Source for HttpSource {
             return Ok(None);
         }
         let text = crate::stream::fetch_text(location, &cx.proxy)?;
+        // An HLS list is one stream, not a playlist of its pieces.
+        if crate::hls::is_hls(&text) {
+            return Ok(None);
+        }
         let fmt = plformats::PlaylistFormat::from_path(Path::new(location.split('?').next().unwrap_or(location)))
             .or_else(|| plformats::sniff(&text))
             .unwrap_or(plformats::PlaylistFormat::M3u);
@@ -171,7 +216,7 @@ impl Source for HttpSource {
     }
 
     fn open(&self, location: &str, _cx: &Context) -> Result<Playback, String> {
-        Ok(Playback::Http(location.to_string()))
+        Ok(Playback::http(location))
     }
 }
 
@@ -226,7 +271,10 @@ impl CueSource {
                 (Some(_), None) => None,
             };
             let file_length = if t.end_ms.is_none() { self.file_length_ms(t) } else { None };
-            Item { location: cue::track_location(location, t.number), title, length_ms: Self::length_ms(t, file_length) }
+            Item {
+                location: cue::track_location(location, t.number),
+                meta: TrackMeta { title, length_ms: Self::length_ms(t, file_length), ..TrackMeta::default() },
+            }
         });
         Ok(items.collect())
     }
@@ -272,13 +320,13 @@ impl Source for FileSource {
         !is_url(location)
     }
 
-    fn expand(&self, location: &str, _cx: &Context) -> Result<Option<Vec<Item>>, String> {
+    fn expand(&self, location: &str, cx: &Context) -> Result<Option<Vec<Item>>, String> {
         let path = Path::new(location);
         if path.is_dir() {
             let mut files = Vec::new();
             walk(path, &mut files, 0, &self.0);
             files.sort_by(|a, b| text::natural_cmp(a, b));
-            return Ok(Some(files.into_iter().flat_map(|f| self.listed(f)).collect()));
+            return Ok(Some(files.into_iter().flat_map(|f| self.listed(f, cx)).collect()));
         }
         if is_playlist(location) {
             return plformats::read_file(path).map(Some).map_err(|e| e.to_string());
@@ -287,7 +335,7 @@ impl Source for FileSource {
         let sheet = sheets_over_files(sheets_beside(path), vec![location.to_string()], &self.0).into_iter().find(|f| cue::is_cue(f));
         match sheet {
             Some(sheet) => CueSource(self.0.clone()).items(&sheet, Some(path)).map(Some),
-            None => Ok(self.inside(location)),
+            None => Ok(self.inside(location, cx)),
         }
     }
 
@@ -303,20 +351,28 @@ impl Source for FileSource {
 impl FileSource {
     /// What a folder lists for one of its entries: a sheet's tracks, an
     /// album file's tracks by the sheet inside it, or the file.
-    fn listed(&self, f: String) -> Vec<Item> {
+    fn listed(&self, f: String, cx: &Context) -> Vec<Item> {
         if cue::is_cue(&f) {
             return CueSource(self.0.clone()).items(&f, None).unwrap_or_else(|e| {
                 log::warn!("cannot read {e}");
                 Vec::new()
             });
         }
-        self.inside(&f).unwrap_or_else(|| vec![Item { location: f, title: None, length_ms: None }])
+        self.inside(&f, cx).unwrap_or_else(|| vec![Item { location: f, ..Item::default() }])
     }
 
     /// The tracks of the sheet inside an album file, if it has one.
-    fn inside(&self, file: &str) -> Option<Vec<Item>> {
+    /// An album file `cx` knows and that did not change since is not
+    /// opened again: a scan of a big library would read every one.
+    fn inside(&self, file: &str, cx: &Context) -> Option<Vec<Item>> {
         if !cue::may_carry_sheet(file) {
             return None;
+        }
+        if let Some((stamp, tracks)) = cx.listed.get(file) {
+            if popamp_core::replaygain::Stamp::of(Path::new(file)).as_ref() == Some(stamp) {
+                let items = tracks.iter().map(|t| Item { location: t.clone(), ..Item::default() });
+                return Some(items.collect::<Vec<_>>()).filter(|items| !items.is_empty());
+            }
         }
         CueSource(self.0.clone()).items(file, None).ok().filter(|items| !items.is_empty())
     }
@@ -374,8 +430,8 @@ fn sheets_over_files(mut sheets: Vec<String>, mut files: Vec<String>, decoders: 
 mod tests {
     use super::*;
 
-    /// A source that takes `test:` locations.
-    struct Test;
+    /// A source that takes `test:` locations; a catalog of that name, if any.
+    struct Test(Option<popamp_core::catalog::About>);
 
     impl Source for Test {
         fn id(&self) -> &str {
@@ -393,13 +449,26 @@ mod tests {
         fn open(&self, _: &str, _: &Context) -> Result<Playback, String> {
             Err("test".into())
         }
+        fn catalog(&self) -> Option<&popamp_core::catalog::About> {
+            self.0.as_ref()
+        }
+    }
+
+    #[test]
+    fn the_catalogs_are_the_plugins_with_a_place_in_the_library() {
+        let sources = Sources::waiting();
+        assert!(sources.catalogs().is_empty(), "none while the plug-ins load, and no waiting");
+        let radio = popamp_core::catalog::About { title: "Radio".into(), columns: Vec::new() };
+        sources.set_plugins(vec![Arc::new(Test(None)), Arc::new(Test(Some(radio)))], Decoders::default());
+        let names: Vec<Option<String>> = sources.catalogs().iter().map(|c| c.catalog().map(|a| a.title.clone())).collect();
+        assert_eq!(names, [Some("Radio".to_string())]);
     }
 
     #[test]
     fn each_location_goes_to_its_source_and_added_ones_are_asked_first() {
         let sources = Sources::default();
         assert_eq!(sources.of("test:1").id(), "file");
-        sources.set_plugins(vec![Arc::new(Test)], Decoders::default());
+        sources.set_plugins(vec![Arc::new(Test(None))], Decoders::default());
         for (loc, id) in [
             ("test:1", "test"),
             ("http://radio:8000/stream", "http"),
@@ -424,7 +493,7 @@ mod tests {
             std::thread::spawn(move || sources.of("test:1").id().to_string())
         };
         std::thread::sleep(std::time::Duration::from_millis(100));
-        sources.set_plugins(vec![Arc::new(Test)], Decoders::default());
+        sources.set_plugins(vec![Arc::new(Test(None))], Decoders::default());
         assert_eq!(asker.join().unwrap(), "test");
     }
 
@@ -456,8 +525,8 @@ mod tests {
         let items = CueSource::default().expand(&cue, &Context::default()).unwrap().unwrap();
         let second = format!("{cue}#2");
         assert_eq!(items.iter().map(|i| i.location.as_str()).collect::<Vec<_>>(), [format!("{cue}#1").as_str(), second.as_str()]);
-        assert_eq!((items[0].title.as_deref(), items[0].length_ms), (Some("Band - One"), Some(200)));
-        assert_eq!(items[1].length_ms, Some(file_ms - 200), "the last track runs to the end");
+        assert_eq!((items[0].meta.title.as_deref(), items[0].meta.length_ms), (Some("Band - One"), Some(200)));
+        assert_eq!(items[1].meta.length_ms, Some(file_ms - 200), "the last track runs to the end");
         let meta = CueSource::default().describe(&second).unwrap().unwrap();
         assert_eq!(
             (meta.title.as_deref(), meta.artist.as_deref(), meta.album.as_deref(), meta.track.as_deref()),
@@ -491,7 +560,7 @@ mod tests {
             .map(|i| i.location.strip_prefix(&*dir.to_string_lossy()).unwrap().trim_start_matches(['/', '\\']).to_string())
             .collect();
         assert_eq!(names, ["single.mp3", "Альбом (WAV).cue#1", "Альбом (WAV).cue#2"]);
-        assert_eq!(items[1].title.as_deref(), Some("Тучи"));
+        assert_eq!(items[1].meta.title.as_deref(), Some("Тучи"));
         let album = FileSource::default().expand(&dir.join("Альбом.wav").to_string_lossy(), &Context::default()).unwrap();
         assert_eq!(album.map(|a| a.len()), Some(2), "the album file given alone is listed by its sheet too");
         assert_eq!(FileSource::default().expand(&dir.join("single.mp3").to_string_lossy(), &Context::default()), Ok(None));
@@ -550,7 +619,7 @@ mod tests {
             .map(|i| i.location.strip_prefix(&*dir.to_string_lossy()).unwrap().trim_start_matches(['/', '\\']).to_string())
             .collect();
         assert_eq!(names, ["album.flac#1", "album.flac#2", "plain.flac"]);
-        assert_eq!(items[0].title.as_deref(), Some("One"));
+        assert_eq!(items[0].meta.title.as_deref(), Some("One"));
         let album = dir.join("album.flac").to_string_lossy().into_owned();
         assert_eq!(FileSource::default().expand(&album, &Context::default()).unwrap().map(|a| a.len()), Some(2));
         assert_eq!(FileSource::default().expand(&dir.join("plain.flac").to_string_lossy(), &Context::default()), Ok(None));
@@ -561,9 +630,31 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// Serves `body` once at a local address ending in `path`.
+    fn served_once(path: &str, body: &'static str) -> String {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}{path}", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut c, _) = server.accept().unwrap();
+            let _ = c.read(&mut [0; 1024]);
+            let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        });
+        url
+    }
+
+    #[test]
+    fn an_hls_list_is_one_stream_and_a_plain_m3u8_a_playlist() {
+        let hls = served_once("/live.m3u8", "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\np1.ts\n");
+        assert_eq!(HttpSource.expand(&hls, &Context::default()), Ok(None));
+        let plain = served_once("/radio.m3u8", "#EXTM3U\n#EXTINF:-1,Radio\nhttp://radio.example:8000/\n");
+        let items = HttpSource.expand(&plain, &Context::default()).unwrap().unwrap();
+        assert_eq!(items[0].location, "http://radio.example:8000/");
+    }
+
     #[test]
     fn a_stream_that_is_not_a_playlist_is_one_track() {
         assert_eq!(HttpSource.expand("http://radio:8000/stream", &Context::default()), Ok(None));
-        assert_eq!(HttpSource.open("http://radio:8000/stream", &Context::default()), Ok(Playback::Http("http://radio:8000/stream".into())));
+        assert_eq!(HttpSource.open("http://radio:8000/stream", &Context::default()), Ok(Playback::http("http://radio:8000/stream")));
     }
 }

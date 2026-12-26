@@ -188,7 +188,7 @@ impl Player {
             return entries([("mpris:trackid", ObjectPath::try_from("/org/mpris/MediaPlayer2/TrackList/NoTrack").ok().and_then(owned))]);
         };
         let path = track_path(t.id);
-        let url = if popamp_core::playlist::is_url(&t.url) { t.url.clone() } else { popamp_core::text::path_to_file_url(&t.url) };
+        let url = if popamp_core::playlist::is_file(&t.url) { popamp_core::text::path_to_file_url(&t.url) } else { t.url.clone() };
         let art = self.ctx.art.lock().as_ref().map(|p| popamp_core::text::path_to_file_url(&p.to_string_lossy()));
         entries([
             ("mpris:trackid", ObjectPath::try_from(path.as_str()).ok().and_then(owned)),

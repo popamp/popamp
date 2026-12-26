@@ -81,6 +81,14 @@ skinHotkeyTaken = "СКІН: {key} ЗАЙНЯТА ПЛЕЄРОМ; ВІКНО {wi
 stopAfterCurrentOn = "ЗУПИНКА ПІСЛЯ ПОТОЧНОГО: УВІМК."
 # STOP AFTER CURRENT: OFF
 stopAfterCurrentOff = "ЗУПИНКА ПІСЛЯ ПОТОЧНОГО: ВИМК."
+# RECORDING: {name}
+recordingTo = "ЗАПИС: {name}"
+# RECORDING SAVED: {name}
+recordingSaved = "ЗАПИС ЗБЕРЕЖЕНО: {name}"
+# RECORDING STOPPED: {message}
+recordingFailed = "ЗАПИС ЗУПИНЕНО: {message}"
+# ONLY AN MP3 OR AAC STREAM CAN BE RECORDED
+cannotRecord = "ЗАПИСАТИ МОЖНА ЛИШЕ ПОТІК MP3 АБО AAC"
 # MANUAL ADVANCE: OFF
 manualAdvanceOff = "РУЧНИЙ ПЕРЕХІД: ВИМК."
 # MANUAL ADVANCE: ON
@@ -159,6 +167,8 @@ aboutName = "Про {name}"
   stopWithFadeout = "Стоп із затуханням"
   # Stop after current
   stopAfterCurrent = "Стоп після поточного"
+  # Record the stream
+  recordStream = "Записувати потік"
   # Back 5 seconds
   back5Seconds = "Назад на 5 секунд"
   # Fwd 5 seconds
@@ -317,6 +327,16 @@ aboutName = "Про {name}"
   viewFileInfo = "Відомості про файл…"
   # Playlist entry…
   playlistEntry = "Запис плейлиста…"
+  # Edit metadata for selection…
+  editTags = "Зміна тегів виділених…"
+  # Move to library…
+  moveToLibrary = "Перенести до медіатеки…"
+  # Copy to library…
+  copyToLibrary = "Копіювати до медіатеки…"
+  # Organize files…
+  organizeFiles = "Впорядкувати файли…"
+  # Remove duplicates from playlist
+  removeDuplicates = "Видалити дублікати зі списку відтворення"
   # Bookmark item(s)
   bookmarkItems = "Додати в закладки"
   # Scan ReplayGain
@@ -497,6 +517,10 @@ newPlaylist = "Новий плейлист"
 playlistName = "Назва плейлиста:"
 # Rename playlist
 renamePlaylist = "Перейменувати плейлист"
+# Rename track
+renameTrack = "Перейменування треку"
+# Title (empty for the catalog's own):
+trackTitle = "Назва (порожньо — як у каталозі):"
 # Delete playlist
 deletePlaylist = "Видалити плейлист"
 # Delete the playlist “{name}”?\n\nIts tracks stay in the library.
@@ -513,6 +537,10 @@ deleteSmartPlaylistAsk = "Видалити розумний плейлист «{
 deleteFiles = "Видалити файли"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["Остаточно видалити {n} файл з диска?\n\n{files}", "Остаточно видалити {n} файли з диска?\n\n{files}", "Остаточно видалити {n} файлів з диска?\n\n{files}"]
+# Move {n} file to the trash?\n\n{files} | Move {n} files to the trash?\n\n{files}
+trashFilesAsk = ["Перемістити {n} файл у кошик?\n\n{files}", "Перемістити {n} файли у кошик?\n\n{files}", "Перемістити {n} файлів у кошик?\n\n{files}"]
+# CANNOT DELETE SOME FILES, SEE THE LOG
+cannotDelete = "НЕ ВСІ ФАЙЛИ ВИДАЛЕНО, ДИВ. ЖУРНАЛ"
 # SAVE FAILED: {e}
 saveFailed = "НЕ ВДАЛОСЯ ЗБЕРЕГТИ: {e}"
 # EMPTY EQ FILE
@@ -535,6 +563,16 @@ noCover = "Немає обкладинки"
 change = "Змінити…"
 # Not saved: {e}
 notSaved = "Не збережено: {e}"
+# Not saved into {n} file: {e} | Not saved into {n} files: {e}
+notSavedInto = ["Не збережено в {n} файл: {e}", "Не збережено в {n} файли: {e}", "Не збережено в {n} файлів: {e}"]
+# {n} file | {n} files
+files = ["{n} файл", "{n} файли", "{n} файлів"]
+# * Differs among the files; ticked, it goes into all
+differ = "* У файлах різне; позначене запишеться в усі"
+# Covers stay as they are
+coverKept = "Обкладинки не змінюються"
+# SELECT FILES TO EDIT THEIR TAGS
+selectFiles = "ВИДІЛІТЬ ФАЙЛИ ДЛЯ ЗМІНИ ТЕГІВ"
 # {file} is not a JPEG, PNG, GIF or BMP picture.
 notAPicture = "{file} — не зображення JPEG, PNG, GIF чи BMP."
 # A stream's tags cannot be changed.
@@ -591,6 +629,116 @@ sampleRateChannels = ["{r} Гц, {n} канал{bitrate}", "{r} Гц, {n} кан
 replayGain = "ReplayGain"
 # {gain} dB (track)
 gainTrack = "{gain} дБ (трек)"
+
+[organize]
+# Organize Files
+title = "Впорядкування файлів"
+# Destination
+destination = "Призначення"
+# After copying…
+afterCopying = "Після копіювання…"
+# Keep the original files
+keepOriginals = "Зберегти оригінальні файли"
+# Delete the original files
+deleteOriginals = "Видалити оригінальні файли"
+# Naming options
+namingOptions = "Налаштування найменування"
+# Tokens start with %, for example: %artist %album %title
+tokensHint = "Мітки починаються з %, наприклад: %artist %album %title"
+# If you surround sections of text that contain a token with curly-braces, that section will be hidden if the token is empty.
+blocksHint = "Якщо взяти частину тексту з міткою у фігурні дужки, цю частину буде приховано, якщо мітка порожня."
+# Insert…
+insert = "Вставити…"
+# Remove problematic characters from filenames
+removeProblematic = "Видалити проблемні символи з імен файлів"
+# Restrict to characters allowed on FAT filesystems
+removeNonFat = "Обмежитись символами, дозволеними у файлових системах FAT"
+# Restrict characters to ASCII
+removeNonAscii = "Обмежитись символами ASCII"
+# Allow extended ASCII characters
+allowAsciiExt = "Дозволити розширені символи ASCII"
+# Replace spaces with underscores
+replaceSpaces = "Замінити пробіли символами підкреслення"
+# Overwrite existing files
+overwrite = "Перезаписати наявні файли"
+# Copy album cover artwork
+albumCover = "Копіювати обкладинку альбому"
+# Preview
+preview = "Попередній перегляд"
+# Restore Defaults
+restoreDefaults = "Відновити типові"
+# Save settings
+saveSettings = "Зберегти налаштування"
+# Used
+used = "Використано"
+# New songs
+newSongs = "Нові композиції"
+# Available
+available = "Доступне"
+# Exceeded by
+exceededBy = "Перевищено за"
+# Title
+tag.title = "Назва"
+# Album
+tag.album = "Альбом"
+# Artist
+tag.artist = "Виконавець"
+# Artist's initial
+tag.artistInitial = "Ініціали виконавця"
+# Album artist
+tag.albumArtist = "Виконавець альбому"
+# Composer
+tag.composer = "Композитор"
+# Performer
+tag.performer = "Виконавець"
+# Grouping
+tag.grouping = "Групування"
+# Track
+tag.track = "Композиція"
+# Disc
+tag.disc = "Диск"
+# Year
+tag.year = "Рік"
+# Original year
+tag.originalYear = "Рік оригіналу"
+# Genre
+tag.genre = "Жанр"
+# Comment
+tag.comment = "Коментар"
+# Length
+tag.length = "Тривалість"
+# Bitrate
+tag.bitrate = "Бітова швидкість"
+# Sample rate
+tag.sampleRate = "Частота вибірки"
+# Bit depth
+tag.bitDepth = "Розрядна глибина"
+# File extension
+tag.fileExtension = "Розширення файлу"
+# None of the selected songs were suitable for organizing
+noSongs = "Жодна з вибраних композицій не підходить для впорядкування"
+# Error
+error = "Помилка"
+# Error copying songs
+errorCopying = "Не вдалось скопіювати композиції"
+# There were problems copying the songs.
+problemsAll = "Під час копіювання композицій виникли проблеми."
+# There were problems copying some songs.  The following files could not be copied:
+problemsSome = "Виникли проблеми з копіюванням деяких композицій. Не вдалось скопіювати наступні:"
+# The tracks of the CUE sheet {a} were not organized, the tracks of a CUE sheet can't be organized.
+problem.cue = "Треки CUE-файлу {a} не впорядковано: треки CUE-файлу впорядкувати не можна."
+# File {a} does not exist.
+problem.notThere = "Файл {a} не існує."
+# Destination {a} is outside of {b}.
+problem.outside = "Призначення {a} поза {b}."
+# Failed to create directory {a}.
+problem.noFolder = "Не вдалося створити каталог: {a}."
+# Destination file {a} exists, but not allowed to overwrite.
+problem.exists = "Файл призначення {a} існує, але його не можна перезаписати."
+# Could not move file {a} to {b}.
+problem.cannotMove = "Не вдалося перемістити файл {a} до {b}."
+# Could not copy file {a} to {b}.
+problem.cannotCopy = "Не вдалося скопіювати файл {a} в {b}."
 
 [library]
 # Playlists
@@ -693,6 +841,56 @@ cannotOpenFolder = "МЕДІАТЕКА: НЕ ВДАЛОСЯ ВІДКРИТИ Т�
   lastPlayed = "Востаннє"
   # Added
   added = "Додано"
+  # Album artist
+  albumArtist = "Виконавець альбому"
+  # Disc
+  disc = "Диск"
+  # Composer
+  composer = "Композитор"
+  # Original date
+  originalDate = "Оригінальна дата"
+  # BPM
+  bpm = "BPM"
+  # Label
+  label = "Лейбл"
+  # Grouping
+  grouping = "Групування"
+  # MusicBrainz ID
+  musicBrainz = "MusicBrainz ID"
+  # Format
+  codec = "Формат"
+  # Sample rate
+  sampleRate = "Частота"
+  # Channels
+  channels = "Канали"
+  # Bit depth
+  bitDepth = "Розрядність"
+  # Track gain
+  trackGain = "Підсилення треку"
+  # Album gain
+  albumGain = "Підсилення альбому"
+  # Size
+  size = "Розмір"
+  # Modified
+  modified = "Змінено"
+  # Published
+  published = "Опубліковано"
+  # Popularity
+  popularity = "Популярність"
+  # Description
+  description = "Опис"
+  # Country
+  country = "Країна"
+  # Language
+  language = "Мова"
+  # Website
+  homepage = "Сайт"
+  # More tags
+  moreTags = "Ще теги"
+  # File and sound
+  fileAndSound = "Файл і звук"
+  # Internet
+  internet = "Інтернет"
   # {kind}, {b} kbps
   kindBitrate = "{kind}, {b} кбіт/с"
   # Albums
@@ -721,6 +919,8 @@ cannotOpenFolder = "МЕДІАТЕКА: НЕ ВДАЛОСЯ ВІДКРИТИ Т�
   newPlaylist = "Новий плейлист…"
   # Rename “{name}”…
   renameName = "Перейменувати «{name}»…"
+  # Rename…
+  rename = "Перейменувати…"
   # Delete “{name}”
   deleteName = "Видалити «{name}»"
   # New smart playlist…
@@ -733,6 +933,8 @@ cannotOpenFolder = "МЕДІАТЕКА: НЕ ВДАЛОСЯ ВІДКРИТИ Т�
   addFolder = "Додати теку…"
   # Rescan folders
   rescanFolders = "Пересканувати теки"
+  # Refresh “{name}”
+  refreshName = "Оновити «{name}»"
   # Remove “{name}” from the library
   removeNameFromLibrary = "Вилучити «{name}» з медіатеки"
   # Maximized
@@ -839,8 +1041,14 @@ yesterdayTime = "Учора {time}"
 deviceNotFound = "{device} (не знайдено)"
 # Output device
 outputDevice = "Пристрій виводу"
-# Open with Popamp
-openWithPopamp = "Відкривати в Popamp"
+# Popamp opens the ticked types.
+fileTypesHelp = "Позначені типи відкриває Popamp."
+# Audio only
+ticksAudio = "Лише аудіо"
+# All
+ticksAll = "Усі"
+# None
+ticksNone = "Нічого"
 # Windows lets you choose the default player in its Settings.
 windowsDefaultApps = "Типовий плеєр Windows дозволяє вибрати в Параметрах."
 # Default apps
@@ -849,6 +1057,12 @@ defaultApps = "Типові програми"
 macDefaultApps = "Виберіть Popamp у Finder: Отримати інформацію, потім Відкривати в програмі."
 # Forget them now
 forgetThemNow = "Забути їх зараз"
+# These folders will be scanned for music to make up your library
+foldersScanned = "У цих теках шукається музика для вашої медіатеки"
+# Add new folder…
+addNewFolder = "Додати нову теку…"
+# Remove folder
+removeFolder = "Вилучити теку"
 # Forgot the plays and ratings of {n} missing file. | Forgot the plays and ratings of {n} missing files.
 forgotMissing = ["Забуто прослуховування й оцінки {n} відсутнього файлу.", "Забуто прослуховування й оцінки {n} відсутніх файлів.", "Забуто прослуховування й оцінки {n} відсутніх файлів."]
 
@@ -863,6 +1077,8 @@ forgotMissing = ["Забуто прослуховування й оцінки {n
   mediaLibrary = "Медіатека"
   # Desktop
   desktop = "Робочий стіл"
+  # File types
+  fileTypes = "Типи файлів"
   # Internet
   internet = "Інтернет"
   # Shortcuts
@@ -911,6 +1127,10 @@ forgotMissing = ["Забуто прослуховування й оцінки {n
   artistsAlbumsInPlaylists = "Показувати виконавців і альбоми в плейлистах"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "Показувати поточний трек і візуалізатор над медіатекою"
+  # Delete a folder emptied by moving into the library
+  removeEmptyFolders = "Видаляти теку, що спорожніла після перенесення"
+  # Delete files for good, past the trash
+  deleteSkipTrash = "Видаляти файли остаточно, оминаючи кошик"
 
   [prefs.field]
   # Playlist font size
@@ -929,6 +1149,10 @@ forgotMissing = ["Забуто прослуховування й оцінки {n
   streamBufferS = "Буфер потоку (с)"
   # HTTP proxy
   httpProxy = "HTTP-проксі"
+  # Folder for recordings
+  recordFolder = "Тека для записів"
+  # The folder for recordings must be a whole path, such as ~/Music/Radio.
+  recordFolderWhole = "Тека для записів має бути повним шляхом, наприклад ~/Музика/Радіо."
   # MIDI SoundFont
   midiSoundFont = "MIDI SoundFont"
   # Count a play after hearing (%)
@@ -1009,12 +1233,6 @@ forgotMissing = ["Забуто прослуховування й оцінки {n
   volDown = "Тихіше"
 
 [fileTypes]
-# Audio files
-audioFiles = "Аудіофайли"
-# Playlists
-playlists = "Плейлисти"
-# Skins
-skins = "Скіни"
 # File types: cannot add Popamp to the menu: {e}
 cannotAddToMenu = "Типи файлів: не вдалося додати Popamp у меню: {e}"
 # File types: cannot write {file}: {e}
@@ -1163,6 +1381,8 @@ ratedNDownloads = ["{rated}, {n} завантаження", "{rated}, {n} зав
 [plugins]
 # CANNOT REMOVE PLUG-IN: {e}
 cannotRemove = "НЕ ВДАЛОСЯ ВИЛУЧИТИ ПЛАГІН: {e}"
+# PASSWORD NOT KEPT, NO KEYRING: {e}
+noKeyring = "ПАРОЛЬ НЕ ЗБЕРЕЖЕНО, НЕМАЄ СХОВИЩА ПАРОЛІВ: {e}"
 # PLUG-IN {name} STOPPED: {why}
 stopped = "ПЛАГІН {name} ЗУПИНЕНО: {why}"
 # Plug-ins add sources, file types, sound effects and visualizations to Popamp. They are off until you turn them on.
@@ -1195,6 +1415,8 @@ permissions = "Дозволи"
 access = "Доступ"
 # Servers it may send to: host:port, separated by ;
 streamServersHelp = "Сервери, на які він може мовити: хост:порт через ;"
+# In the library, load the whole tree at once
+wholeTree = "У медіатеці завантажувати все дерево одразу"
 # Start broadcasting
 startBroadcasting = "Почати мовлення"
 # Stop broadcasting

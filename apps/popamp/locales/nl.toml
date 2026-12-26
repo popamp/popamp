@@ -81,6 +81,14 @@ skinHotkeyTaken = "SKIN: {key} IS VAN DE SPELER; {window} ZONDER SNELTOETS"
 stopAfterCurrentOn = "STOPPEN NA HUIDIGE: AAN"
 # STOP AFTER CURRENT: OFF
 stopAfterCurrentOff = "STOPPEN NA HUIDIGE: UIT"
+# RECORDING: {name}
+recordingTo = "OPNAME: {name}"
+# RECORDING SAVED: {name}
+recordingSaved = "OPNAME OPGESLAGEN: {name}"
+# RECORDING STOPPED: {message}
+recordingFailed = "OPNAME GESTOPT: {message}"
+# ONLY AN MP3 OR AAC STREAM CAN BE RECORDED
+cannotRecord = "ALLEEN EEN MP3- OF AAC-STREAM KAN WORDEN OPGENOMEN"
 # MANUAL ADVANCE: OFF
 manualAdvanceOff = "HANDMATIG VERDER: UIT"
 # MANUAL ADVANCE: ON
@@ -159,6 +167,8 @@ aboutName = "Over {name}"
   stopWithFadeout = "Stoppen met uitfaden"
   # Stop after current
   stopAfterCurrent = "Stoppen na huidige"
+  # Record the stream
+  recordStream = "Stream opnemen"
   # Back 5 seconds
   back5Seconds = "5 seconden terug"
   # Fwd 5 seconds
@@ -317,6 +327,16 @@ aboutName = "Over {name}"
   viewFileInfo = "Bestandsinfo bekijken…"
   # Playlist entry…
   playlistEntry = "Lijstitem…"
+  # Edit metadata for selection…
+  editTags = "Metadata van selectie bewerken…"
+  # Move to library…
+  moveToLibrary = "Naar bibliotheek verplaatsen…"
+  # Copy to library…
+  copyToLibrary = "Naar bibliotheek kopiëren…"
+  # Organize files…
+  organizeFiles = "Bestanden organiseren…"
+  # Remove duplicates from playlist
+  removeDuplicates = "Duplicaten uit de afspeellijst verwijderen"
   # Bookmark item(s)
   bookmarkItems = "Als bladwijzer"
   # Scan ReplayGain
@@ -497,6 +517,10 @@ newPlaylist = "Nieuwe afspeellijst"
 playlistName = "Naam van de afspeellijst:"
 # Rename playlist
 renamePlaylist = "Afspeellijst hernoemen"
+# Rename track
+renameTrack = "Nummer hernoemen"
+# Title (empty for the catalog's own):
+trackTitle = "Titel (leeg voor die van de catalogus):"
 # Delete playlist
 deletePlaylist = "Afspeellijst verwijderen"
 # Delete the playlist “{name}”?\n\nIts tracks stay in the library.
@@ -513,6 +537,10 @@ deleteSmartPlaylistAsk = "Slimme afspeellijst ‘{name}’ verwijderen?"
 deleteFiles = "Bestanden wissen"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["{n} bestand definitief van schijf wissen?\n\n{files}", "{n} bestanden definitief van schijf wissen?\n\n{files}"]
+# Move {n} file to the trash?\n\n{files} | Move {n} files to the trash?\n\n{files}
+trashFilesAsk = ["{n} bestand naar de prullenbak verplaatsen?\n\n{files}", "{n} bestanden naar de prullenbak verplaatsen?\n\n{files}"]
+# CANNOT DELETE SOME FILES, SEE THE LOG
+cannotDelete = "SOMMIGE BESTANDEN NIET VERWIJDERD, ZIE HET LOGBOEK"
 # SAVE FAILED: {e}
 saveFailed = "OPSLAAN MISLUKT: {e}"
 # EMPTY EQ FILE
@@ -535,6 +563,16 @@ noCover = "Geen hoes"
 change = "Wijzigen…"
 # Not saved: {e}
 notSaved = "Niet opgeslagen: {e}"
+# Not saved into {n} file: {e} | Not saved into {n} files: {e}
+notSavedInto = ["Niet opgeslagen in {n} bestand: {e}", "Niet opgeslagen in {n} bestanden: {e}"]
+# {n} file | {n} files
+files = ["{n} bestand", "{n} bestanden"]
+# * Differs among the files; ticked, it goes into all
+differ = "* Verschilt per bestand; aangevinkt gaat naar alle"
+# Covers stay as they are
+coverKept = "Hoezen blijven zoals ze zijn"
+# SELECT FILES TO EDIT THEIR TAGS
+selectFiles = "SELECTEER BESTANDEN OM HUN TAGS TE BEWERKEN"
 # {file} is not a JPEG, PNG, GIF or BMP picture.
 notAPicture = "{file} is geen JPEG-, PNG-, GIF- of BMP-afbeelding."
 # A stream's tags cannot be changed.
@@ -591,6 +629,116 @@ sampleRateChannels = ["{r} Hz, {n} kanaal{bitrate}", "{r} Hz, {n} kanalen{bitrat
 replayGain = "ReplayGain"
 # {gain} dB (track)
 gainTrack = "{gain} dB (nummer)"
+
+[organize]
+# Organize Files
+title = "Bestanden organiseren"
+# Destination
+destination = "Bestemming"
+# After copying…
+afterCopying = "Na het kopiëren…"
+# Keep the original files
+keepOriginals = "De originele bestanden behouden"
+# Delete the original files
+deleteOriginals = "Oorspronkelijke bestanden verwijderen"
+# Naming options
+namingOptions = "Benoemingsopties"
+# Tokens start with %, for example: %artist %album %title
+tokensHint = "Tokens beginnen met  %, Bijvoorbeeld: %artist %album %title"
+# If you surround sections of text that contain a token with curly-braces, that section will be hidden if the token is empty.
+blocksHint = "Als u tekstgedeelten die tokens bevatten tussen accolades zet, zal dat gedeelte verborgen worden als het token leeg is."
+# Insert…
+insert = "Invoegen…"
+# Remove problematic characters from filenames
+removeProblematic = "Verwijder problematische tekens uit bestandsnamen"
+# Restrict to characters allowed on FAT filesystems
+removeNonFat = "Beperken tot tekens toegestaan ​​op FAT-bestandssystemen"
+# Restrict characters to ASCII
+removeNonAscii = "Beperk tekens tot ASCII"
+# Allow extended ASCII characters
+allowAsciiExt = "Uitgebreide ASCII-tekens toestaan"
+# Replace spaces with underscores
+replaceSpaces = "Spaties vervangen door onderstrepingstekens"
+# Overwrite existing files
+overwrite = "Overschrijf bestaande bestanden"
+# Copy album cover artwork
+albumCover = "Kopieer albumhoes"
+# Preview
+preview = "Voorbeeld"
+# Restore Defaults
+restoreDefaults = "Standaardwaarden herstellen"
+# Save settings
+saveSettings = "Instellingen opslaan"
+# Used
+used = "Gebruikt"
+# New songs
+newSongs = "Nieuwe nummers"
+# Available
+available = "Beschikbaar"
+# Exceeded by
+exceededBy = "Overschreden met"
+# Title
+tag.title = "Titel"
+# Album
+tag.album = "Album"
+# Artist
+tag.artist = "Artiest"
+# Artist's initial
+tag.artistInitial = "Artiest's initiaal"
+# Album artist
+tag.albumArtist = "Albumartiest"
+# Composer
+tag.composer = "Componist"
+# Performer
+tag.performer = "Uitvoerend artiest"
+# Grouping
+tag.grouping = "Groepering"
+# Track
+tag.track = "Nummer"
+# Disc
+tag.disc = "Schijf"
+# Year
+tag.year = "Jaar"
+# Original year
+tag.originalYear = "Oorspronkelijk jaar"
+# Genre
+tag.genre = "Genre"
+# Comment
+tag.comment = "Opmerking"
+# Length
+tag.length = "Duur"
+# Bitrate
+tag.bitrate = "Bitrate"
+# Sample rate
+tag.sampleRate = "Samplerate"
+# Bit depth
+tag.bitDepth = "Bitdiepte"
+# File extension
+tag.fileExtension = "Bestandsextensie"
+# None of the selected songs were suitable for organizing
+noSongs = "Geen van de geselecteerde nummers was geschikt om te organiseren"
+# Error
+error = "Fout"
+# Error copying songs
+errorCopying = "Fout tijdens het kopiëren van de nummers"
+# There were problems copying the songs.
+problemsAll = "Er waren problemen bij het kopiëren van de nummers."
+# There were problems copying some songs.  The following files could not be copied:
+problemsSome = "Er waren problemen tijdens het kopiëren van bepaalde nummers. De volgende bestanden konden niet gekopieerd worden:"
+# The tracks of the CUE sheet {a} were not organized, the tracks of a CUE sheet can't be organized.
+problem.cue = "De nummers van het CUE-blad {a} zijn niet georganiseerd; nummers van een CUE-blad kunnen niet worden georganiseerd."
+# File {a} does not exist.
+problem.notThere = "Bestand {a} bestaat niet."
+# Destination {a} is outside of {b}.
+problem.outside = "Doel {a} ligt buiten {b}."
+# Failed to create directory {a}.
+problem.noFolder = "Kan map {a} niet aanmaken."
+# Destination file {a} exists, but not allowed to overwrite.
+problem.exists = "Doelbestand {a} bestaat, maar overschrijven is niet toegestaan."
+# Could not move file {a} to {b}.
+problem.cannotMove = "Kan bestand {a} niet verplaatsen naar {b}."
+# Could not copy file {a} to {b}.
+problem.cannotCopy = "Could not copy file {a} to {b}."
 
 [library]
 # Playlists
@@ -693,6 +841,56 @@ cannotOpenFolder = "BIBLIOTHEEK: KAN DE MAP NIET OPENEN"
   lastPlayed = "Laatst gespeeld"
   # Added
   added = "Toegevoegd"
+  # Album artist
+  albumArtist = "Albumartiest"
+  # Disc
+  disc = "Schijf"
+  # Composer
+  composer = "Componist"
+  # Original date
+  originalDate = "Oorspronkelijke datum"
+  # BPM
+  bpm = "BPM"
+  # Label
+  label = "Label"
+  # Grouping
+  grouping = "Groepering"
+  # MusicBrainz ID
+  musicBrainz = "MusicBrainz-ID"
+  # Format
+  codec = "Formaat"
+  # Sample rate
+  sampleRate = "Samplefrequentie"
+  # Channels
+  channels = "Kanalen"
+  # Bit depth
+  bitDepth = "Bitdiepte"
+  # Track gain
+  trackGain = "Nummerversterking"
+  # Album gain
+  albumGain = "Albumversterking"
+  # Size
+  size = "Grootte"
+  # Modified
+  modified = "Gewijzigd"
+  # Published
+  published = "Gepubliceerd"
+  # Popularity
+  popularity = "Populariteit"
+  # Description
+  description = "Beschrijving"
+  # Country
+  country = "Land"
+  # Language
+  language = "Taal"
+  # Website
+  homepage = "Website"
+  # More tags
+  moreTags = "Meer tags"
+  # File and sound
+  fileAndSound = "Bestand en geluid"
+  # Internet
+  internet = "Internet"
   # {kind}, {b} kbps
   kindBitrate = "{kind}, {b} kbps"
   # Albums
@@ -721,6 +919,8 @@ cannotOpenFolder = "BIBLIOTHEEK: KAN DE MAP NIET OPENEN"
   newPlaylist = "Nieuwe afspeellijst…"
   # Rename “{name}”…
   renameName = "‘{name}’ hernoemen…"
+  # Rename…
+  rename = "Hernoemen…"
   # Delete “{name}”
   deleteName = "‘{name}’ verwijderen"
   # New smart playlist…
@@ -733,6 +933,8 @@ cannotOpenFolder = "BIBLIOTHEEK: KAN DE MAP NIET OPENEN"
   addFolder = "Map toevoegen…"
   # Rescan folders
   rescanFolders = "Mappen opnieuw scannen"
+  # Refresh “{name}”
+  refreshName = "„{name}” vernieuwen"
   # Remove “{name}” from the library
   removeNameFromLibrary = "‘{name}’ uit de bibliotheek verwijderen"
   # Maximized
@@ -839,8 +1041,14 @@ yesterdayTime = "Gisteren {time}"
 deviceNotFound = "{device} (niet gevonden)"
 # Output device
 outputDevice = "Uitvoerapparaat"
-# Open with Popamp
-openWithPopamp = "Openen met Popamp"
+# Popamp opens the ticked types.
+fileTypesHelp = "Popamp opent de aangevinkte typen."
+# Audio only
+ticksAudio = "Alleen audio"
+# All
+ticksAll = "Alle"
+# None
+ticksNone = "Geen"
 # Windows lets you choose the default player in its Settings.
 windowsDefaultApps = "In de Instellingen van Windows kies je de standaardspeler."
 # Default apps
@@ -849,6 +1057,12 @@ defaultApps = "Standaard-apps"
 macDefaultApps = "Kies Popamp in de Finder: Toon info, dan Open met."
 # Forget them now
 forgetThemNow = "Nu vergeten"
+# These folders will be scanned for music to make up your library
+foldersScanned = "Deze mappen zullen op muziek doorzocht worden om uw bibliotheek te vullen"
+# Add new folder…
+addNewFolder = "Nieuwe map toevoegen…"
+# Remove folder
+removeFolder = "Map verwijderen"
 # Forgot the plays and ratings of {n} missing file. | Forgot the plays and ratings of {n} missing files.
 forgotMissing = ["Afspeelgegevens en waarderingen van {n} ontbrekend bestand vergeten.", "Afspeelgegevens en waarderingen van {n} ontbrekende bestanden vergeten."]
 
@@ -863,6 +1077,8 @@ forgotMissing = ["Afspeelgegevens en waarderingen van {n} ontbrekend bestand ver
   mediaLibrary = "Mediabibliotheek"
   # Desktop
   desktop = "Bureaublad"
+  # File types
+  fileTypes = "Bestandstypen"
   # Internet
   internet = "Internet"
   # Shortcuts
@@ -911,6 +1127,10 @@ forgotMissing = ["Afspeelgegevens en waarderingen van {n} ontbrekend bestand ver
   artistsAlbumsInPlaylists = "Artiesten en albums tonen in afspeellijsten"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "Spelend nummer en visualisatie boven de mediabibliotheek tonen"
+  # Delete a folder emptied by moving into the library
+  removeEmptyFolders = "Map verwijderen die leeg raakt na verplaatsen"
+  # Delete files for good, past the trash
+  deleteSkipTrash = "Bestanden definitief wissen, buiten de prullenbak om"
 
   [prefs.field]
   # Playlist font size
@@ -929,6 +1149,10 @@ forgotMissing = ["Afspeelgegevens en waarderingen van {n} ontbrekend bestand ver
   streamBufferS = "Streambuffer (s)"
   # HTTP proxy
   httpProxy = "HTTP-proxy"
+  # Folder for recordings
+  recordFolder = "Map voor opnames"
+  # The folder for recordings must be a whole path, such as ~/Music/Radio.
+  recordFolderWhole = "De map voor opnames moet een volledig pad zijn, zoals ~/Muziek/Radio."
   # MIDI SoundFont
   midiSoundFont = "MIDI-SoundFont"
   # Count a play after hearing (%)
@@ -1009,12 +1233,6 @@ forgotMissing = ["Afspeelgegevens en waarderingen van {n} ontbrekend bestand ver
   volDown = "Zachter"
 
 [fileTypes]
-# Audio files
-audioFiles = "Audiobestanden"
-# Playlists
-playlists = "Afspeellijsten"
-# Skins
-skins = "Skins"
 # File types: cannot add Popamp to the menu: {e}
 cannotAddToMenu = "Bestandstypen: kan Popamp niet aan het menu toevoegen: {e}"
 # File types: cannot write {file}: {e}
@@ -1163,6 +1381,8 @@ ratedNDownloads = ["{rated}, {n} download", "{rated}, {n} downloads"]
 [plugins]
 # CANNOT REMOVE PLUG-IN: {e}
 cannotRemove = "KAN PLUG-IN NIET VERWIJDEREN: {e}"
+# PASSWORD NOT KEPT, NO KEYRING: {e}
+noKeyring = "WACHTWOORD NIET BEWAARD, GEEN SLEUTELBOS: {e}"
 # PLUG-IN {name} STOPPED: {why}
 stopped = "PLUG-IN {name} GESTOPT: {why}"
 # Plug-ins add sources, file types, sound effects and visualizations to Popamp. They are off until you turn them on.
@@ -1195,6 +1415,8 @@ permissions = "Rechten"
 access = "Toegang"
 # Servers it may send to: host:port, separated by ;
 streamServersHelp = "Servers waarnaar het mag uitzenden: host:poort, gescheiden door ;"
+# In the library, load the whole tree at once
+wholeTree = "In de bibliotheek de hele boom in één keer laden"
 # Start broadcasting
 startBroadcasting = "Uitzending starten"
 # Stop broadcasting

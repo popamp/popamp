@@ -81,6 +81,14 @@ skinHotkeyTaken = "SKIN: {key} GEHÖRT DEM PLAYER; {window} OHNE TASTE"
 stopAfterCurrentOn = "STOPP NACH AKTUELLEM: AN"
 # STOP AFTER CURRENT: OFF
 stopAfterCurrentOff = "STOPP NACH AKTUELLEM: AUS"
+# RECORDING: {name}
+recordingTo = "AUFNAHME: {name}"
+# RECORDING SAVED: {name}
+recordingSaved = "AUFNAHME GESPEICHERT: {name}"
+# RECORDING STOPPED: {message}
+recordingFailed = "AUFNAHME GESTOPPT: {message}"
+# ONLY AN MP3 OR AAC STREAM CAN BE RECORDED
+cannotRecord = "NUR EIN MP3- ODER AAC-STREAM KANN AUFGENOMMEN WERDEN"
 # MANUAL ADVANCE: OFF
 manualAdvanceOff = "MANUELL WEITER: AUS"
 # MANUAL ADVANCE: ON
@@ -159,6 +167,8 @@ aboutName = "Über {name}"
   stopWithFadeout = "Stopp mit Ausblenden"
   # Stop after current
   stopAfterCurrent = "Stopp nach aktuellem Titel"
+  # Record the stream
+  recordStream = "Stream aufnehmen"
   # Back 5 seconds
   back5Seconds = "5 Sekunden zurück"
   # Fwd 5 seconds
@@ -317,6 +327,16 @@ aboutName = "Über {name}"
   viewFileInfo = "Dateiinfo anzeigen…"
   # Playlist entry…
   playlistEntry = "Listeneintrag…"
+  # Edit metadata for selection…
+  editTags = "Metadaten der Auswahl bearbeiten…"
+  # Move to library…
+  moveToLibrary = "Zur Bibliothek verschieben…"
+  # Copy to library…
+  copyToLibrary = "Zur Bibliothek kopieren…"
+  # Organize files…
+  organizeFiles = "Dateien organisieren…"
+  # Remove duplicates from playlist
+  removeDuplicates = "Entferne Duplikate aus der Wiedergabeliste"
   # Bookmark item(s)
   bookmarkItems = "Als Lesezeichen"
   # Scan ReplayGain
@@ -497,6 +517,10 @@ newPlaylist = "Neue Wiedergabeliste"
 playlistName = "Name der Wiedergabeliste:"
 # Rename playlist
 renamePlaylist = "Wiedergabeliste umbenennen"
+# Rename track
+renameTrack = "Titel umbenennen"
+# Title (empty for the catalog's own):
+trackTitle = "Titel (leer für den des Katalogs):"
 # Delete playlist
 deletePlaylist = "Wiedergabeliste löschen"
 # Delete the playlist “{name}”?\n\nIts tracks stay in the library.
@@ -513,6 +537,10 @@ deleteSmartPlaylistAsk = "Intelligente Wiedergabeliste „{name}“ löschen?"
 deleteFiles = "Dateien löschen"
 # Permanently delete {n} file from disk?\n\n{files} | Permanently delete {n} files from disk?\n\n{files}
 deleteFilesAsk = ["{n} Datei endgültig von der Festplatte löschen?\n\n{files}", "{n} Dateien endgültig von der Festplatte löschen?\n\n{files}"]
+# Move {n} file to the trash?\n\n{files} | Move {n} files to the trash?\n\n{files}
+trashFilesAsk = ["{n} Datei in den Papierkorb verschieben?\n\n{files}", "{n} Dateien in den Papierkorb verschieben?\n\n{files}"]
+# CANNOT DELETE SOME FILES, SEE THE LOG
+cannotDelete = "EINIGE DATEIEN NICHT GELÖSCHT, SIEHE PROTOKOLL"
 # SAVE FAILED: {e}
 saveFailed = "SPEICHERN FEHLGESCHLAGEN: {e}"
 # EMPTY EQ FILE
@@ -535,6 +563,16 @@ noCover = "Kein Cover"
 change = "Ändern…"
 # Not saved: {e}
 notSaved = "Nicht gespeichert: {e}"
+# Not saved into {n} file: {e} | Not saved into {n} files: {e}
+notSavedInto = ["Nicht in {n} Datei gespeichert: {e}", "Nicht in {n} Dateien gespeichert: {e}"]
+# {n} file | {n} files
+files = ["{n} Datei", "{n} Dateien"]
+# * Differs among the files; ticked, it goes into all
+differ = "* In den Dateien verschieden; angehakt geht es in alle"
+# Covers stay as they are
+coverKept = "Cover bleiben, wie sie sind"
+# SELECT FILES TO EDIT THEIR TAGS
+selectFiles = "DATEIEN ZUM BEARBEITEN DER TAGS WÄHLEN"
 # {file} is not a JPEG, PNG, GIF or BMP picture.
 notAPicture = "{file} ist kein JPEG-, PNG-, GIF- oder BMP-Bild."
 # A stream's tags cannot be changed.
@@ -591,6 +629,116 @@ sampleRateChannels = ["{r} Hz, {n} Kanal{bitrate}", "{r} Hz, {n} Kanäle{bitrate
 replayGain = "ReplayGain"
 # {gain} dB (track)
 gainTrack = "{gain} dB (Titel)"
+
+[organize]
+# Organize Files
+title = "Dateien organisieren"
+# Destination
+destination = "Ziel:"
+# After copying…
+afterCopying = "Nach dem Kopieren…"
+# Keep the original files
+keepOriginals = "Ursprüngliche Dateien behalten"
+# Delete the original files
+deleteOriginals = "Ursprüngliche Dateien löschen"
+# Naming options
+namingOptions = "Benennungsoptionen"
+# Tokens start with %, for example: %artist %album %title
+tokensHint = "Schlüsselwörter beginnen mit %, zum Beispiel: %artist %album %title"
+# If you surround sections of text that contain a token with curly-braces, that section will be hidden if the token is empty.
+blocksHint = "Steht ein Textbereich in geschweiften Klammern, wird dieser nicht angezeigt, falls das Schlüsselwort leer ist."
+# Insert…
+insert = "Einfügen…"
+# Remove problematic characters from filenames
+removeProblematic = "Entferne problematische Zeichen aus Dateinamen"
+# Restrict to characters allowed on FAT filesystems
+removeNonFat = "Beschränke auf die in FAT-Dateisystemen erlaubten Zeichen"
+# Restrict characters to ASCII
+removeNonAscii = "Beschränke Zeichen auf ASCII"
+# Allow extended ASCII characters
+allowAsciiExt = "Erlaube erweiterte ASCII Zeichen"
+# Replace spaces with underscores
+replaceSpaces = "Leerzeichen mit Unterstrichen ersetzen"
+# Overwrite existing files
+overwrite = "Bestehende Dateien überschreiben"
+# Copy album cover artwork
+albumCover = "Kopiere Titelbild"
+# Preview
+preview = "Vorschau"
+# Restore Defaults
+restoreDefaults = "Standardwerte wiederherstellen"
+# Save settings
+saveSettings = "Einstellungen speichern"
+# Used
+used = "Belegt"
+# New songs
+newSongs = "Neue Titel"
+# Available
+available = "Verfügbar"
+# Exceeded by
+exceededBy = "Überschritten um"
+# Title
+tag.title = "Titel"
+# Album
+tag.album = "Album"
+# Artist
+tag.artist = "Interpret"
+# Artist's initial
+tag.artistInitial = "Initialen des Interpreten"
+# Album artist
+tag.albumArtist = "Album-Interpret"
+# Composer
+tag.composer = "Komponist"
+# Performer
+tag.performer = "Besetzung"
+# Grouping
+tag.grouping = "Sortierung"
+# Track
+tag.track = "Titel-Nr."
+# Disc
+tag.disc = "CD-Nr."
+# Year
+tag.year = "Jahr"
+# Original year
+tag.originalYear = "Ursprüngliches Jahr"
+# Genre
+tag.genre = "Genre"
+# Comment
+tag.comment = "Kommentar"
+# Length
+tag.length = "Länge"
+# Bitrate
+tag.bitrate = "Bitrate"
+# Sample rate
+tag.sampleRate = "Abtastrate"
+# Bit depth
+tag.bitDepth = "Bit-Tiefe"
+# File extension
+tag.fileExtension = "Dateiendung"
+# None of the selected songs were suitable for organizing
+noSongs = "Keiner der ausgewählten Titel eignete sich zum Organisieren"
+# Error
+error = "Fehler"
+# Error copying songs
+errorCopying = "Fehler beim Kopieren der Titel"
+# There were problems copying the songs.
+problemsAll = "Beim Kopieren der Titel sind Probleme aufgetreten."
+# There were problems copying some songs.  The following files could not be copied:
+problemsSome = "Beim Kopieren einiger Titel ist ein Fehler aufgetreten. Die folgenden Dateien konnten nicht kopiert werden:"
+# The tracks of the CUE sheet {a} were not organized, the tracks of a CUE sheet can't be organized.
+problem.cue = "Die Titel der CUE-Datei {a} wurden nicht organisiert, die Titel einer CUE-Datei lassen sich nicht organisieren."
+# File {a} does not exist.
+problem.notThere = "Datei {a} existiert nicht. "
+# Destination {a} is outside of {b}.
+problem.outside = "Ziel {a} liegt außerhalb von {b}."
+# Failed to create directory {a}.
+problem.noFolder = "Ordner {a} konnte nicht erstellt werden."
+# Destination file {a} exists, but not allowed to overwrite.
+problem.exists = "Zieldatei {a} existiert, Überschreiben ist aber nicht erlaubt."
+# Could not move file {a} to {b}.
+problem.cannotMove = "Datei {a} konnte nicht nach {b} verschoben werden."
+# Could not copy file {a} to {b}.
+problem.cannotCopy = "Datei {a} konnte nicht nach {b} kopiert werden."
 
 [library]
 # Playlists
@@ -693,6 +841,56 @@ cannotOpenFolder = "MEDIATHEK: ORDNER KANN NICHT GEÖFFNET WERDEN"
   lastPlayed = "Zuletzt gespielt"
   # Added
   added = "Hinzugefügt"
+  # Album artist
+  albumArtist = "Albuminterpret"
+  # Disc
+  disc = "Disc"
+  # Composer
+  composer = "Komponist"
+  # Original date
+  originalDate = "Erstveröffentlichung"
+  # BPM
+  bpm = "BPM"
+  # Label
+  label = "Label"
+  # Grouping
+  grouping = "Gruppierung"
+  # MusicBrainz ID
+  musicBrainz = "MusicBrainz-ID"
+  # Format
+  codec = "Format"
+  # Sample rate
+  sampleRate = "Abtastrate"
+  # Channels
+  channels = "Kanäle"
+  # Bit depth
+  bitDepth = "Bittiefe"
+  # Track gain
+  trackGain = "Titelverstärkung"
+  # Album gain
+  albumGain = "Albumverstärkung"
+  # Size
+  size = "Größe"
+  # Modified
+  modified = "Geändert"
+  # Published
+  published = "Veröffentlicht"
+  # Popularity
+  popularity = "Beliebtheit"
+  # Description
+  description = "Beschreibung"
+  # Country
+  country = "Land"
+  # Language
+  language = "Sprache"
+  # Website
+  homepage = "Website"
+  # More tags
+  moreTags = "Weitere Tags"
+  # File and sound
+  fileAndSound = "Datei und Klang"
+  # Internet
+  internet = "Internet"
   # {kind}, {b} kbps
   kindBitrate = "{kind}, {b} kbit/s"
   # Albums
@@ -721,6 +919,8 @@ cannotOpenFolder = "MEDIATHEK: ORDNER KANN NICHT GEÖFFNET WERDEN"
   newPlaylist = "Neue Wiedergabeliste…"
   # Rename “{name}”…
   renameName = "„{name}“ umbenennen…"
+  # Rename…
+  rename = "Umbenennen…"
   # Delete “{name}”
   deleteName = "„{name}“ löschen"
   # New smart playlist…
@@ -733,6 +933,8 @@ cannotOpenFolder = "MEDIATHEK: ORDNER KANN NICHT GEÖFFNET WERDEN"
   addFolder = "Ordner hinzufügen…"
   # Rescan folders
   rescanFolders = "Ordner neu einlesen"
+  # Refresh “{name}”
+  refreshName = "„{name}“ aktualisieren"
   # Remove “{name}” from the library
   removeNameFromLibrary = "„{name}“ aus der Bibliothek entfernen"
   # Maximized
@@ -839,8 +1041,14 @@ yesterdayTime = "Gestern {time}"
 deviceNotFound = "{device} (nicht gefunden)"
 # Output device
 outputDevice = "Ausgabegerät"
-# Open with Popamp
-openWithPopamp = "Mit Popamp öffnen"
+# Popamp opens the ticked types.
+fileTypesHelp = "Popamp öffnet die angehakten Typen."
+# Audio only
+ticksAudio = "Nur Audio"
+# All
+ticksAll = "Alle"
+# None
+ticksNone = "Keine"
 # Windows lets you choose the default player in its Settings.
 windowsDefaultApps = "Den Standardplayer wählen Sie in den Windows-Einstellungen."
 # Default apps
@@ -849,6 +1057,12 @@ defaultApps = "Standard-Apps"
 macDefaultApps = "Wählen Sie Popamp im Finder: Informationen, dann Öffnen mit."
 # Forget them now
 forgetThemNow = "Jetzt vergessen"
+# These folders will be scanned for music to make up your library
+foldersScanned = "Diese Ordner werden durchsucht, um Ihre Bibliothek zu erstellen"
+# Add new folder…
+addNewFolder = "Neuen Ordner hinzufügen…"
+# Remove folder
+removeFolder = "Ordner entfernen"
 # Forgot the plays and ratings of {n} missing file. | Forgot the plays and ratings of {n} missing files.
 forgotMissing = ["Wiedergaben und Bewertungen von {n} fehlenden Datei vergessen.", "Wiedergaben und Bewertungen von {n} fehlenden Dateien vergessen."]
 
@@ -863,6 +1077,8 @@ forgotMissing = ["Wiedergaben und Bewertungen von {n} fehlenden Datei vergessen.
   mediaLibrary = "Medienbibliothek"
   # Desktop
   desktop = "Desktop"
+  # File types
+  fileTypes = "Dateitypen"
   # Internet
   internet = "Internet"
   # Shortcuts
@@ -911,6 +1127,10 @@ forgotMissing = ["Wiedergaben und Bewertungen von {n} fehlenden Datei vergessen.
   artistsAlbumsInPlaylists = "Interpreten und Alben in Wiedergabelisten zeigen"
   # Show the track playing and the visualizer above the library
   libraryTopStrip = "Laufenden Titel und Visualisierung über der Medienbibliothek zeigen"
+  # Delete a folder emptied by moving into the library
+  removeEmptyFolders = "Durch Verschieben geleerten Ordner löschen"
+  # Delete files for good, past the trash
+  deleteSkipTrash = "Dateien endgültig löschen, am Papierkorb vorbei"
 
   [prefs.field]
   # Playlist font size
@@ -929,6 +1149,10 @@ forgotMissing = ["Wiedergaben und Bewertungen von {n} fehlenden Datei vergessen.
   streamBufferS = "Streampuffer (s)"
   # HTTP proxy
   httpProxy = "HTTP-Proxy"
+  # Folder for recordings
+  recordFolder = "Ordner für Aufnahmen"
+  # The folder for recordings must be a whole path, such as ~/Music/Radio.
+  recordFolderWhole = "Der Ordner für Aufnahmen muss ein vollständiger Pfad sein, etwa ~/Musik/Radio."
   # MIDI SoundFont
   midiSoundFont = "MIDI-SoundFont"
   # Count a play after hearing (%)
@@ -1009,12 +1233,6 @@ forgotMissing = ["Wiedergaben und Bewertungen von {n} fehlenden Datei vergessen.
   volDown = "Leiser"
 
 [fileTypes]
-# Audio files
-audioFiles = "Audiodateien"
-# Playlists
-playlists = "Wiedergabelisten"
-# Skins
-skins = "Skins"
 # File types: cannot add Popamp to the menu: {e}
 cannotAddToMenu = "Dateitypen: Popamp lässt sich nicht ins Menü aufnehmen: {e}"
 # File types: cannot write {file}: {e}
@@ -1163,6 +1381,8 @@ ratedNDownloads = ["{rated}, {n} Download", "{rated}, {n} Downloads"]
 [plugins]
 # CANNOT REMOVE PLUG-IN: {e}
 cannotRemove = "PLUG-IN LÄSST SICH NICHT ENTFERNEN: {e}"
+# PASSWORD NOT KEPT, NO KEYRING: {e}
+noKeyring = "PASSWORT NICHT GESPEICHERT, KEIN SCHLÜSSELBUND: {e}"
 # PLUG-IN {name} STOPPED: {why}
 stopped = "PLUG-IN {name} ANGEHALTEN: {why}"
 # Plug-ins add sources, file types, sound effects and visualizations to Popamp. They are off until you turn them on.
@@ -1195,6 +1415,8 @@ permissions = "Berechtigungen"
 access = "Zugriff"
 # Servers it may send to: host:port, separated by ;
 streamServersHelp = "Server, an die es senden darf: Host:Port, getrennt durch ;"
+# In the library, load the whole tree at once
+wholeTree = "In der Mediathek den ganzen Baum auf einmal laden"
 # Start broadcasting
 startBroadcasting = "Sendung starten"
 # Stop broadcasting
