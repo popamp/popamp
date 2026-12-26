@@ -41,7 +41,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub(crate) mod catalog_covers;
 mod catalogs;
@@ -924,7 +924,13 @@ pub struct LibraryPane {
     /// When the last scan ended, or the library was opened: the timer of
     /// `ml_rescan_minutes` runs from it.
     scanned_at: Instant,
+    /// When the scan `ml_scan_at_start` asks for is due: a little after
+    /// the start, so the track opened with the player plays first (#112).
+    pub start_scan_at: Option<Instant>,
 }
+
+/// How long after the start its scan waits.
+pub const START_SCAN_DELAY: Duration = Duration::from_secs(5);
 
 /// The last part of a folder's path, which names it in the views.
 fn folder_label(folder: &str) -> String {
@@ -977,6 +983,7 @@ impl LibraryPane {
             awaited: None,
             scans: 0,
             scanned_at: Instant::now(),
+            start_scan_at: None,
         };
         p.changed();
         p
@@ -2533,6 +2540,13 @@ impl Model {
     /// With `ml_rescan` on, scans the folders again once `ml_rescan_minutes`
     /// have gone since the last scan ended; called from time to time.
     pub fn library_rescan_if_due(&mut self, now: Instant) {
+        if self.library.start_scan_at.is_some_and(|at| now >= at) {
+            self.library.start_scan_at = None;
+            if self.library.scan.is_none() {
+                self.library_rescan(Reread::Changed);
+            }
+            return;
+        }
         let (on, minutes) = (self.settings().ml_rescan, self.settings().ml_rescan_minutes);
         let pane = &self.library;
         if on && pane.scan.is_none() && now.duration_since(pane.scanned_at).as_secs() >= u64::from(minutes) * 60 {
@@ -2565,6 +2579,7 @@ impl Model {
                 {
                     pane.lib.replace_folder(&folder, found);
                     pane.changed();
+                    self.playlist_follows_library();
                 }
             }
             LibEvent::Done(_) => {
@@ -3901,6 +3916,34 @@ mod tests {
         let [LibEvent::Folder(1, _, found), LibEvent::Done(1)] = events.as_slice() else { panic!("{events:?}") };
         assert_eq!(found.iter().map(|t| t.title()).collect::<Vec<_>>(), ["One", "Two"]);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_playlist_takes_the_librarys_tags_without_reading_the_files_and_follows_a_scan() {
+        let mut m = Model::for_tests();
+        m.library.lib.add_folder("/music");
+        m.library.lib.tracks.push(track("/music/a.mp3", "Queen", "Opera", "Love"));
+        let item = |loc: &str| popamp_core::plformats::Item { location: loc.into(), ..Default::default() };
+        m.on_expanded(vec![item("/music/a.mp3"), item("/elsewhere/b.mp3")], crate::model::AddMode::Append);
+        let meta = |m: &Model, i: usize| m.playlist.entry(i).unwrap().meta.as_ref().and_then(|t| t.title.clone());
+        assert_eq!(meta(&m, 0).as_deref(), Some("Love"), "at once, from the library (#112)");
+        assert_eq!(meta(&m, 1), None, "a file the library lacks waits for its tags to be read");
+        m.library.scan =
+            Some(Scan { id: 4, done: 0, cancel: Arc::new(AtomicBool::new(false)), before: Vec::new(), reread: Reread::Changed });
+        m.on_library(LibEvent::Folder(4, "/music".into(), vec![track("/music/a.mp3", "Queen", "Opera", "Love of My Life")]));
+        assert_eq!(meta(&m, 0).as_deref(), Some("Love of My Life"), "the scan found it retagged");
+    }
+
+    #[test]
+    fn the_scan_at_start_waits_a_little_for_the_track_opened_with_the_player() {
+        let mut m = Model::for_tests();
+        m.library.lib.add_folder("/music");
+        let start = Instant::now();
+        m.library.start_scan_at = Some(start + START_SCAN_DELAY);
+        m.library_rescan_if_due(start);
+        assert!(m.library.scan.is_none());
+        m.library_rescan_if_due(start + START_SCAN_DELAY);
+        assert!(m.library.scan.is_some() && m.library.start_scan_at.is_none(), "once, when due");
     }
 
     #[test]

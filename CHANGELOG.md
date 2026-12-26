@@ -81,6 +81,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **A big playlist starts at once** (#112). The playlist's tags come
+  from the library, and for files outside it from `tags.jsonl`, which
+  keeps the tags read before with each file's size and time: a file is
+  read again only when it changed. The library's scan at start waits
+  five seconds, so the track opened with the player plays first, and
+  tags it finds changed reach the playlist.
 - **Remove missing files keeps the tracks of a CUE sheet** that is
   there; it took them for files gone missing.
 - **Ratings and plays of internet streams are kept.** Tidying the

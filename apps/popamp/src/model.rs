@@ -13,15 +13,17 @@ use popamp_core::atf::Format;
 use popamp_core::config::{BarEdge, Config, Paths, Settings, DEFAULT_READ_AHEAD_MB, DEFAULT_STREAM_BUFFER_S};
 use popamp_core::eqf::{self, Preset};
 use popamp_core::history::{self, History, Played};
+use popamp_core::library::Track;
 use popamp_core::meta::TrackMeta;
 use popamp_core::playlist::{is_url, Entry, Playlist, SortKey};
 use popamp_core::plformats::{self, Item};
-use popamp_core::replaygain::Scanned;
+use popamp_core::replaygain::{Scanned, Stamp};
 use popamp_core::stats::Stats;
 use popamp_core::text::format_duration_ms;
 use popamp_core::Command;
 use popamp_skin::layout::WindowKey;
 use popamp_skin::Skin;
+use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -56,7 +58,8 @@ impl Events {
 #[derive(Debug)]
 pub enum AppEvent {
     Engine(EngineEvent),
-    Meta(u64, Result<TrackMeta, String>),
+    /// The tags read for a playlist entry, and the stamp of its file then.
+    Meta(u64, Result<TrackMeta, String>, Option<Stamp>),
     Expanded {
         items: Vec<Item>,
         mode: AddMode,
@@ -186,7 +189,13 @@ pub struct Model {
     pub in_tray: bool,
     pub quit: bool,
     pub(crate) events: Events,
-    meta_tx: crossbeam_channel::Sender<(u64, String)>,
+    meta_tx: crossbeam_channel::Sender<MetaAsk>,
+    /// The tags of the playlist's files outside the library, by the
+    /// stamps of the files they were read from (`tags.jsonl`).
+    tag_cache: popamp_core::library::Library,
+    /// Counts the changes of `tag_cache`; the one written, and the one
+    /// seen at the last tick, to write it once it keeps still.
+    tag_cache_gen: (u64, u64, u64),
     pub(crate) sources: Arc<Sources>,
     /// The decoder plug-ins that are on; `sources` has them too.
     pub(crate) decoders: Decoders,
@@ -240,15 +249,28 @@ pub(crate) fn wants_meta(e: &Entry) -> bool {
     e.meta.is_none() && (!e.is_url() || e.file_title.is_none())
 }
 
-fn spawn_meta_workers(events: Events, sources: Arc<Sources>) -> crossbeam_channel::Sender<(u64, String)> {
-    let (tx, rx) = crossbeam_channel::unbounded::<(u64, String)>();
+/// A playlist entry whose tags are wanted: its id, its location, and what
+/// was read from its file before, used again while the file is unchanged.
+type MetaAsk = (u64, String, Option<Track>);
+
+fn spawn_meta_workers(events: Events, sources: Arc<Sources>) -> crossbeam_channel::Sender<MetaAsk> {
+    let (tx, rx) = crossbeam_channel::unbounded::<MetaAsk>();
     for i in 0..2 {
         let rx = rx.clone();
         let (events, sources) = (events.clone(), sources.clone());
         let _ = std::thread::Builder::new().name(format!("popamp-meta{i}")).spawn(move || {
-            for (id, path) in rx {
-                let Some(res) = sources.of(&path).describe(&path) else { continue };
-                if !events.send(AppEvent::Meta(id, res)) {
+            for (id, path, before) in rx {
+                // A track of a CUE sheet changes with its sheet.
+                let file = popamp_core::cue::split_location(&path).map_or(path.as_str(), |(sheet, _)| sheet);
+                let stamp = popamp_core::playlist::is_file(&path).then(|| Stamp::of(Path::new(file))).flatten();
+                let res = match before.filter(|t| stamp == Some(t.stamp)) {
+                    Some(t) => Ok(t.meta),
+                    None => match sources.of(&path).describe(&path) {
+                        Some(res) => res,
+                        None => continue,
+                    },
+                };
+                if !events.send(AppEvent::Meta(id, res, stamp)) {
                     return;
                 }
             }
@@ -294,7 +316,7 @@ impl Model {
         });
         let mut m = Self::with_engine(paths, config, engine, sources, Events::Loop(proxy));
         if m.settings().ml_scan_at_start {
-            m.library_rescan(crate::library::Reread::Changed);
+            m.library.start_scan_at = Some(std::time::Instant::now() + crate::library::START_SCAN_DELAY);
         }
         m.check_for_update();
         m
@@ -346,6 +368,7 @@ impl Drop for Model {
 impl Model {
     fn with_engine(paths: Paths, config: Config, engine: Engine, sources: Arc<Sources>, events: Events) -> Model {
         let meta_tx = spawn_meta_workers(events.clone(), sources.clone());
+        let tag_cache = popamp_core::library::Library::load(&paths.tags_file());
         let eq_presets = eqf::read_file(&paths.eq_library()).unwrap_or_else(|_| eqf::builtin_presets());
         let eq_auto = eqf::read_file(&paths.eq_auto_library()).unwrap_or_default();
         let bookmarks = plformats::read_file(&paths.bookmarks_file()).unwrap_or_default();
@@ -411,6 +434,8 @@ impl Model {
             quit: false,
             events,
             meta_tx,
+            tag_cache,
+            tag_cache_gen: (0, 0, 0),
             sources,
             decoders: Decoders::default(),
             plugins: Default::default(),
@@ -540,7 +565,7 @@ impl Model {
             self.playlist.entries().iter().filter(|e| e.is_file()).map(|e| (e.id, e.location.clone())).collect();
         for (id, path) in local {
             if let Some(res) = self.sources.of_now(&path).describe(&path) {
-                self.on_meta(id, res);
+                self.on_meta(id, res, None);
             }
         }
     }
@@ -551,16 +576,12 @@ impl Model {
                 self.add(waiting, AddMode::Append);
             }
         }
-        let entries: Vec<Entry> = items.into_iter().map(Entry::from).collect();
+        let mut entries: Vec<Entry> = items.into_iter().map(Entry::from).collect();
         if entries.is_empty() {
             self.flash(tr!("player.nothingToAdd"));
             return;
         }
-        for e in &entries {
-            if wants_meta(e) {
-                let _ = self.meta_tx.send((e.id, e.location.clone()));
-            }
-        }
+        self.ask_meta(&mut entries);
         let first_id = entries[0].id;
         match mode {
             AddMode::ReplaceAndPlay => {
@@ -586,11 +607,65 @@ impl Model {
         }
     }
 
-    pub fn on_meta(&mut self, id: u64, meta: Result<TrackMeta, String>) {
+    /// Gives `entries` their tags: what the library holds at once, the
+    /// rest from the tag workers, which read a file again only when it
+    /// changed since `tag_cache` got its tags. A big playlist then starts
+    /// without reading every file again (#112); the library's scan keeps
+    /// its own tags up to date.
+    fn ask_meta(&self, entries: &mut [Entry]) {
+        let fmt = &self.format;
+        let tags = self.library.lib.tags_by_path();
+        let cached: HashMap<&str, &Track> = self.tag_cache.tracks.iter().map(|t| (t.path.as_str(), t)).collect();
+        for e in entries.iter_mut().filter(|e| wants_meta(e)) {
+            match tags.get(e.location.as_str()) {
+                Some(&meta) => {
+                    e.length_ms = meta.length_ms.or(e.length_ms);
+                    e.meta = Some(Arc::new(meta.clone()));
+                    e.refresh_display(fmt);
+                }
+                None => {
+                    let before = cached.get(e.location.as_str()).map(|&t| t.clone());
+                    let _ = self.meta_tx.send((e.id, e.location.clone(), before));
+                }
+            }
+        }
+    }
+
+    /// Gives the playlist's tracks the library's tags where a scan found
+    /// them changed.
+    pub fn playlist_follows_library(&mut self) {
+        let fmt = self.format.clone();
+        let tags = self.library.lib.tags_by_path();
+        let mut changed = false;
+        for e in self.playlist.entries_mut() {
+            let Some(&meta) = tags.get(e.location.as_str()) else { continue };
+            if e.meta.as_deref().is_some_and(|m| m != meta) {
+                e.length_ms = meta.length_ms.or(e.length_ms);
+                e.meta = Some(Arc::new(meta.clone()));
+                e.refresh_display(&fmt);
+                changed = true;
+            }
+        }
+        if changed {
+            self.pl_dirty += 1;
+        }
+    }
+
+    pub fn on_meta(&mut self, id: u64, meta: Result<TrackMeta, String>, stamp: Option<Stamp>) {
         let fmt = self.format.clone();
         if let Some(e) = self.playlist.find_mut_by_id(id) {
             match meta {
                 Ok(m) => {
+                    if let Some(stamp) = stamp {
+                        let track = Track::new(e.location.clone(), stamp, 0, &m);
+                        let cache = &mut self.tag_cache.tracks;
+                        match cache.iter_mut().find(|t| t.path == e.location) {
+                            Some(t) if *t == track => {}
+                            Some(t) => *t = track,
+                            None => cache.push(track),
+                        }
+                        self.tag_cache_gen.0 += 1;
+                    }
                     e.length_ms = m.length_ms.or(e.length_ms);
                     e.meta = Some(Arc::new(m));
                     e.refresh_display(&fmt);
@@ -616,12 +691,8 @@ impl Model {
     pub fn load_session(&mut self) {
         let path = self.paths.playlist_file();
         if let Ok(items) = plformats::read_file(&path) {
-            let entries: Vec<Entry> = items.into_iter().map(Entry::from).collect();
-            for e in &entries {
-                if wants_meta(e) {
-                    let _ = self.meta_tx.send((e.id, e.location.clone()));
-                }
-            }
+            let mut entries: Vec<Entry> = items.into_iter().map(Entry::from).collect();
+            self.ask_meta(&mut entries);
             self.playlist.extend(entries);
             let pos = self.settings().plpos.max(0) as usize;
             if pos < self.playlist.len() {
@@ -651,6 +722,11 @@ impl Model {
             self.save_session_playlist();
         }
         self.pl_seen = version;
+        let (now, written, seen) = self.tag_cache_gen;
+        if now != written && now == seen {
+            self.save_tag_cache();
+        }
+        self.tag_cache_gen.2 = now;
         self.note_places();
         if let Err(e) = self.config.save_when_due(std::time::Instant::now()) {
             log::warn!("cannot save settings to {}: {e}", self.config.path().display());
@@ -661,6 +737,23 @@ impl Model {
         self.pl_saved = self.playlist.version();
         if let Err(e) = self.save_playlist_file(&self.paths.playlist_file()) {
             log::warn!("cannot save playlist: {e}");
+        }
+        self.save_tag_cache();
+    }
+
+    /// Writes `tag_cache` when it changed, only with the files the
+    /// playlist has and the library does not.
+    fn save_tag_cache(&mut self) {
+        let here: std::collections::HashSet<&str> = self.playlist.entries().iter().map(|e| e.location.as_str()).collect();
+        let lib = self.library.lib.tags_by_path();
+        let before = self.tag_cache.tracks.len();
+        self.tag_cache.tracks.retain(|t| here.contains(t.path.as_str()) && !lib.contains_key(t.path.as_str()));
+        if self.tag_cache_gen.0 == self.tag_cache_gen.1 && self.tag_cache.tracks.len() == before {
+            return;
+        }
+        self.tag_cache_gen.1 = self.tag_cache_gen.0;
+        if let Err(e) = self.tag_cache.save(&self.paths.tags_file()) {
+            log::warn!("cannot save {}: {e}", self.paths.tags_file().display());
         }
     }
 
@@ -1432,7 +1525,7 @@ impl Model {
             if let Some(e) = self.playlist.find_mut_by_id(id) {
                 e.meta = None;
                 e.refresh_display(&fmt);
-                let _ = self.meta_tx.send((e.id, e.location.clone()));
+                let _ = self.meta_tx.send((e.id, e.location.clone(), None));
             }
         }
         self.pl_dirty += 1;
@@ -1507,7 +1600,7 @@ impl Model {
                         e.file_title = None;
                         e.refresh_display(&fmt);
                         if wants_meta(e) {
-                            let _ = self.meta_tx.send((e.id, e.location.clone()));
+                            let _ = self.meta_tx.send((e.id, e.location.clone(), None));
                         }
                     }
                     self.pl_dirty += 1;
@@ -3240,6 +3333,38 @@ mod tests {
         m.playlist.select_only(3);
         m.exec(Command::PlQueueToggle);
         assert_eq!((m.queue.len(), m.queue_mark(3)), (2, String::new()), "Queue again takes it off");
+    }
+
+    #[test]
+    fn a_file_is_read_again_only_when_it_changed_since_its_tags_were_kept() {
+        let dir = std::env::temp_dir().join(format!("popamp-tagcache-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.flac");
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/popamp-audio/tests/fixtures/silence.flac");
+        std::fs::copy(fixture, &file).unwrap();
+        let path = file.to_string_lossy().into_owned();
+        let stamp = Stamp::of(&file).unwrap();
+        let kept = |stamp| Track::new(path.clone(), stamp, 0, &TrackMeta { title: Some("Kept".into()), ..TrackMeta::default() });
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ask = spawn_meta_workers(Events::Test(tx), Arc::new(Sources::default()));
+        let title = |rx: &std::sync::mpsc::Receiver<AppEvent>| match rx.recv_timeout(std::time::Duration::from_secs(10)) {
+            Ok(AppEvent::Meta(_, Ok(m), Some(s))) => (m.title, s),
+            _ => panic!("no tags"),
+        };
+        ask.send((1, path.clone(), Some(kept(stamp)))).unwrap();
+        assert_eq!(title(&rx), (Some("Kept".into()), stamp), "unchanged: not read");
+        ask.send((2, path.clone(), Some(kept(Stamp { size: 1, modified: 1 })))).unwrap();
+        assert_eq!(title(&rx).0, None, "changed: read again, and the file has no title");
+        // What is read is kept for the next start, for the playlist's files only.
+        let mut m = Model::for_tests();
+        m.playlist.extend([Entry::new(path.clone())]);
+        let id = m.playlist.entry(0).unwrap().id;
+        m.on_meta(id, Ok(TrackMeta { title: Some("Read".into()), ..TrackMeta::default() }), Some(stamp));
+        m.tag_cache.tracks.push(Track { path: "/gone.mp3".into(), ..Track::default() });
+        m.save_session();
+        let saved = popamp_core::library::Library::load(&m.paths.tags_file());
+        assert_eq!(saved.tracks.iter().map(|t| (t.path.as_str(), t.title())).collect::<Vec<_>>(), [(path.as_str(), "Read")]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

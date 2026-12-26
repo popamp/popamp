@@ -205,6 +205,10 @@ impl Playlist {
     pub fn index_of_id(&self, id: u64) -> Option<usize> {
         self.entries.iter().position(|e| e.id == id)
     }
+    /// The entries, to change what they show; their order stays.
+    pub fn entries_mut(&mut self) -> impl Iterator<Item = &mut Entry> {
+        self.entries.iter_mut()
+    }
     pub fn find_mut_by_id(&mut self, id: u64) -> Option<&mut Entry> {
         self.entries.iter_mut().find(|e| e.id == id)
     }

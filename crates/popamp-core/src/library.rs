@@ -402,6 +402,11 @@ impl Library {
         (0..self.tracks.len()).filter(move |&i| catalog_of(&self.tracks[i].path) == Some(id.as_str()))
     }
 
+    /// The tags of every track, by its path.
+    pub fn tags_by_path(&self) -> HashMap<&str, &TrackMeta> {
+        self.tracks.iter().map(|t| (t.path.as_str(), &t.meta)).collect()
+    }
+
     /// The tracks at `locations` that the library has, as places in
     /// `tracks`, in that order; with `query`, only those that have its words.
     pub fn places(&self, locations: &[String], query: &str) -> Vec<usize> {
