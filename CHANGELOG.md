@@ -87,6 +87,11 @@ All notable changes to this project are documented here. The format follows
   read again only when it changed. The library's scan at start waits
   five seconds, so the track opened with the player plays first, and
   tags it finds changed reach the playlist.
+- **The library's scan gives way to playback.** Its thread runs at the
+  lowest processor and disk priority (Linux, Windows), and what it reads
+  reaches the library as it goes, 200 tracks at a time, written every
+  ten seconds: the lists fill while it runs, and a scan cut short does
+  not start over.
 - **Remove missing files keeps the tracks of a CUE sheet** that is
   there; it took them for files gone missing.
 - **Ratings and plays of internet streams are kept.** Tidying the

@@ -793,6 +793,9 @@ pub enum LibEvent {
     /// What one folder holds now.
     Folder(u64, String, Vec<Track>),
     Done(u64),
+    /// Tracks a scan read, new or changed, before their folder is done:
+    /// the library fills as the scan goes, and keeps them if it stops.
+    Found(u64, Vec<Track>),
     /// A cover was written into these files; into so many more it could
     /// not be.
     Covers(Vec<String>, usize),
@@ -927,7 +930,13 @@ pub struct LibraryPane {
     /// When the scan `ml_scan_at_start` asks for is due: a little after
     /// the start, so the track opened with the player plays first (#112).
     pub start_scan_at: Option<Instant>,
+    /// When the library was last written; a long scan writes what it
+    /// found from time to time.
+    saved_at: Instant,
 }
+
+/// How often a scan's finds are written while it goes on.
+const SAVE_WHILE_SCANNING: Duration = Duration::from_secs(10);
 
 /// How long after the start its scan waits.
 pub const START_SCAN_DELAY: Duration = Duration::from_secs(5);
@@ -984,6 +993,7 @@ impl LibraryPane {
             scans: 0,
             scanned_at: Instant::now(),
             start_scan_at: None,
+            saved_at: Instant::now(),
         };
         p.changed();
         p
@@ -2456,6 +2466,9 @@ impl Known {
     }
 }
 
+/// How many tracks read again a scan reports at a time.
+const FOUND_BATCH: usize = 200;
+
 /// Looks through `folders` for audio files. A file that `known` keeps
 /// keeps what was read from it before; the tags of the others are read.
 /// A track keeps the time the library first saw it.
@@ -2481,6 +2494,7 @@ fn scan(
             }
         };
         let mut found = Vec::with_capacity(files.len());
+        let mut fresh = Vec::new();
         for item in files {
             if stop.load(Ordering::Relaxed) {
                 return;
@@ -2494,7 +2508,12 @@ fn scan(
                 None => {
                     let meta = sources.of(&path).describe(&path).and_then(Result::ok).unwrap_or_default();
                     let added = known.tracks.get(&path).map_or(now, |o| o.added);
-                    Track::new(path, stamp, added, &meta)
+                    let track = Track::new(path, stamp, added, &meta);
+                    fresh.push(track.clone());
+                    if fresh.len() >= FOUND_BATCH && !report(LibEvent::Found(id, std::mem::take(&mut fresh))) {
+                        return;
+                    }
+                    track
                 }
             };
             found.push(track);
@@ -2528,9 +2547,10 @@ impl Model {
         let folders = pane.lib.folders.clone();
         let known = Known { tracks: pane.lib.tracks.iter().map(|t| (t.path.clone(), t.clone())).collect(), reread };
         let (events, sources, cx, stop) = (self.events.clone(), self.sources.clone(), self.source_context(), cancel.clone());
-        let spawned = std::thread::Builder::new()
-            .name("popamp-library".into())
-            .spawn(move || scan(id, folders, known, &sources, &cx, &stop, &|ev| events.send(AppEvent::Library(ev))));
+        let spawned = std::thread::Builder::new().name("popamp-library".into()).spawn(move || {
+            crate::background::yield_to_playback();
+            scan(id, folders, known, &sources, &cx, &stop, &|ev| events.send(AppEvent::Library(ev)))
+        });
         match spawned {
             Ok(_) => self.library.scan = Some(Scan { id, done: 0, cancel, before: self.library.lib.tracks.clone(), reread }),
             Err(e) => log::warn!("cannot start a library scan: {e}"),
@@ -2563,7 +2583,7 @@ impl Model {
         };
         let pane = &mut self.library;
         let id = match &ev {
-            LibEvent::Progress(id, _) | LibEvent::Folder(id, ..) | LibEvent::Done(id) => *id,
+            LibEvent::Progress(id, _) | LibEvent::Folder(id, ..) | LibEvent::Found(id, _) | LibEvent::Done(id) => *id,
             LibEvent::Covers(done, failed) => return self.covers_written(done, *failed),
             LibEvent::Organized(out, copy) => return self.organized(out, *copy),
             LibEvent::Cover(..) | LibEvent::Browsed(_) | LibEvent::CatalogCover(..) => unreachable!("handled above"),
@@ -2573,6 +2593,14 @@ impl Model {
         }
         match ev {
             LibEvent::Progress(_, done) => pane.scan.as_mut().unwrap().done = done,
+            LibEvent::Found(_, tracks) => {
+                pane.lib.upsert(tracks);
+                pane.changed();
+                self.playlist_follows_library();
+                if self.library.saved_at.elapsed() >= SAVE_WHILE_SCANNING {
+                    self.save_library();
+                }
+            }
             LibEvent::Folder(_, folder, found) => {
                 if pane.lib.folders.contains(&folder)
                     && pane.lib.tracks.iter().filter(|t| popamp_core::library::is_under(&t.path, &folder)).ne(&found)
@@ -2580,6 +2608,7 @@ impl Model {
                     pane.lib.replace_folder(&folder, found);
                     pane.changed();
                     self.playlist_follows_library();
+                    self.save_library();
                 }
             }
             LibEvent::Done(_) => {
@@ -2665,7 +2694,8 @@ impl Model {
         before - self.library.lib.stats.len()
     }
 
-    pub(crate) fn save_library(&self) {
+    pub(crate) fn save_library(&mut self) {
+        self.library.saved_at = Instant::now();
         if let Err(e) = self.library.lib.save(&self.paths.library_file()) {
             log::warn!("cannot save the library: {e}");
         }
@@ -3888,6 +3918,35 @@ mod tests {
         assert_eq!(reread(&m), Some(Reread::Every));
         m.library_rescan(Reread::Changed);
         assert_eq!(reread(&m), Some(Reread::Every), "a folder added meanwhile does not cut it short");
+    }
+
+    #[test]
+    fn a_long_scan_hands_over_what_it_read_as_it_goes_and_the_library_keeps_it() {
+        let dir = std::env::temp_dir().join(format!("popamp-libbatch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/popamp-audio/tests/fixtures/silence.wav");
+        for i in 0..FOUND_BATCH + 1 {
+            std::fs::copy(&fixture, dir.join(format!("{i:03}.wav"))).unwrap();
+        }
+        let folder = dir.to_string_lossy().into_owned();
+        let mut m = Model::for_tests();
+        let events = std::cell::RefCell::new(Vec::new());
+        scan(1, vec![folder.clone()], Known::default(), &m.sources, &m.source_context(), &AtomicBool::new(false), &|ev| {
+            events.borrow_mut().push(ev);
+            true
+        });
+        let events: Vec<LibEvent> = events.into_inner().into_iter().filter(|e| !matches!(e, LibEvent::Progress(..))).collect();
+        let [LibEvent::Found(1, first), LibEvent::Folder(1, _, all), LibEvent::Done(1)] = events.as_slice() else { panic!("{events:?}") };
+        assert_eq!((first.len(), all.len()), (FOUND_BATCH, FOUND_BATCH + 1));
+        // The library has them before the folder is done, and on the disk.
+        m.library.lib.add_folder(&folder);
+        m.library.scan =
+            Some(Scan { id: 1, done: 0, cancel: Arc::new(AtomicBool::new(false)), before: Vec::new(), reread: Reread::Changed });
+        m.library.saved_at = Instant::now() - SAVE_WHILE_SCANNING;
+        m.on_library(LibEvent::Found(1, first.clone()));
+        assert_eq!(m.library.lib.tracks.len(), FOUND_BATCH);
+        assert_eq!(Library::load(&m.paths.library_file()).tracks.len(), FOUND_BATCH, "a scan cut short keeps them");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

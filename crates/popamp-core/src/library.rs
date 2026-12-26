@@ -426,6 +426,20 @@ impl Library {
 
     /// Takes what a scan of `folder` found in place of what the library
     /// had there.
+    /// Puts each of `found` in place of the track at its path, or adds it.
+    pub fn upsert(&mut self, found: Vec<Track>) {
+        let mut at: HashMap<String, usize> = self.tracks.iter().enumerate().map(|(i, t)| (t.path.clone(), i)).collect();
+        for t in found {
+            match at.get(&t.path) {
+                Some(&i) => self.tracks[i] = t,
+                None => {
+                    at.insert(t.path.clone(), self.tracks.len());
+                    self.tracks.push(t);
+                }
+            }
+        }
+    }
+
     pub fn replace_folder(&mut self, folder: &str, found: Vec<Track>) {
         self.tracks.retain(|t| !is_under(&t.path, folder));
         self.tracks.extend(found);
@@ -541,6 +555,18 @@ mod tests {
     fn station(location: &str, title: &str) -> popamp_plugin_api::Track {
         let meta = TrackMeta { title: Some(title.into()), ..TrackMeta::default() };
         popamp_plugin_api::Track { location: location.into(), meta }
+    }
+
+    #[test]
+    fn upsert_puts_a_track_in_place_of_the_one_at_its_path_or_adds_it() {
+        let t = |path: &str, title: &str| Track {
+            path: path.into(),
+            meta: TrackMeta { title: Some(title.into()), ..TrackMeta::default() },
+            ..Track::default()
+        };
+        let mut lib = Library { tracks: vec![t("/a", "A"), t("/b", "B")], ..Library::default() };
+        lib.upsert(vec![t("/b", "B2"), t("/c", "C")]);
+        assert_eq!(lib.tracks.iter().map(|t| t.title()).collect::<Vec<_>>(), ["A", "B2", "C"]);
     }
 
     #[test]
