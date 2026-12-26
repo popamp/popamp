@@ -557,6 +557,28 @@ impl Columns {
     }
 }
 
+impl Columns {
+    /// Puts the column `col` before the one at `i` of `shown` (as `lay`
+    /// put them), or after the last when `i` is their number; the hidden
+    /// ones keep their places, the widths go with the columns.
+    fn move_to(&mut self, col: Column, shown: &[(Column, i32, i32)], i: usize) {
+        let Some(from) = self.0.iter().position(|c| c.0 == col) else { return };
+        let carried = self.0.remove(from);
+        let place = |c: Column| self.0.iter().position(|k| k.0 == c);
+        let at = match shown.get(i) {
+            Some(&(before, ..)) => place(before),
+            None => shown.last().and_then(|&(last, ..)| place(last)).map(|p| p + 1),
+        };
+        self.0.insert(at.unwrap_or(from), carried);
+    }
+}
+
+/// Where a column carried to `x` goes among `shown`: before the first one
+/// whose middle is right of `x`.
+fn drop_place(shown: &[(Column, i32, i32)], x: i32) -> usize {
+    shown.iter().filter(|&&(_, cx, cw)| cx + cw / 2 < x).count()
+}
+
 /// Where the 5 pixels wide sort arrow of a column at `x`, `w` wide, starts:
 /// after its name `name` wide, or before it when the name is on the right.
 fn sort_arrow_x(right: bool, (x, w): (i32, i32), name: i32) -> i32 {
@@ -600,6 +622,15 @@ pub struct Place {
 
 /// How wide a list's scroll bar is when the skin gives no thumb.
 const OWN_BAR: i32 = 6;
+
+/// A column name held by the mouse: where it was pressed, and where it
+/// is carried once it moved far enough.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Holding {
+    col: Column,
+    from: i32,
+    to: Option<i32>,
+}
 
 /// A list with a header row above its rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -909,6 +940,9 @@ pub struct LibraryPane {
     /// The border of the header the mouse holds: the column left of it,
     /// by its place among the shown ones.
     resizing: Option<usize>,
+    /// The column whose name the mouse holds in the header: let go, it
+    /// sorts by it; carried, it moves.
+    holding: Option<Holding>,
     /// The left panel's width as the user dragged it, 0 for one that
     /// follows the window's; kept in `ml_left`.
     pub left: i32,
@@ -994,6 +1028,7 @@ impl LibraryPane {
             menu_for: Menu::Tracks,
             columns: Columns::default(),
             resizing: None,
+            holding: None,
             left: 0,
             panes_h: 0,
             list_panes: false,
@@ -1804,6 +1839,22 @@ impl LibraryPane {
         pen.b.fill(t.rows.x + t.rows.w + p.bar_w + 1, t.header.y, 1, t.header.h + t.rows.h, pen.line);
     }
 
+    /// A line where each column of the header meets the next, which the
+    /// mouse takes to make them wider or narrower.
+    fn draw_borders(pen: &mut Pen, header: Rect, cols: &[(Column, i32, i32)]) {
+        let inner = cols.len().saturating_sub(1);
+        for &(_, x, w) in &cols[..inner] {
+            pen.b.fill(x + w - 1, header.y + 2, 1, header.h - 4, pen.line);
+        }
+    }
+
+    /// Where a column carried to `x` would go: a bar between two columns.
+    fn draw_drop_place(pen: &mut Pen, header: Rect, cols: &[(Column, i32, i32)], x: i32, color: u32) {
+        let i = drop_place(cols, x);
+        let edge = cols.get(i).map(|c| c.1).or_else(|| cols.last().map(|c| c.1 + c.2 - 2)).unwrap_or(header.x);
+        pen.b.fill(edge.max(header.x), header.y, 2, header.h - 1, color);
+    }
+
     /// A small arrow after the name of the column the table is sorted by:
     /// up for A to Z.
     fn draw_sort_arrow(pen: &mut Pen, header: Rect, (col, x, w): (Column, i32, i32), reverse: bool) {
@@ -1830,6 +1881,10 @@ impl LibraryPane {
         let t = p.table;
         let columns = self.table_columns().lay(t.rows, pen.px as i32);
         Self::draw_header(pen, t.header, &columns, |col| (col.label(), col.right()));
+        Self::draw_borders(pen, t.header, &columns);
+        if let Some(Holding { to: Some(x), .. }) = self.holding {
+            Self::draw_drop_place(pen, t.header, &columns, x, c.current);
+        }
         if p.panes.is_some() {
             // The artists and the albums above end on it.
             pen.b.fill(t.header.x, t.header.y - 2, t.header.w, 1, pen.line);
@@ -2057,6 +2112,9 @@ impl LibraryPane {
             self.scroll_thumb_to(&self.parts(at), list, y - grab);
             return true;
         }
+        if self.holding.is_some() {
+            return self.carry_header(x);
+        }
         match self.carry {
             Some(Carry::Pressed { x: px, y: py, .. }) => {
                 let moved = (x - px).abs().max((y - py).abs()) >= CARRY_SLACK;
@@ -2072,6 +2130,17 @@ impl LibraryPane {
             }
             None => false,
         }
+    }
+
+    /// The held column name follows the mouse to `x` once it moved
+    /// farther than a click would; true while it is carried.
+    fn carry_header(&mut self, x: i32) -> bool {
+        let Some(h) = &mut self.holding else { return false };
+        let carried = h.to.is_some() || (x - h.from).abs() > CARRY_SLACK;
+        if carried {
+            h.to = Some(x);
+        }
+        carried
     }
 
     /// The plain playlist whose row is at `x`, `y`.
@@ -2151,9 +2220,8 @@ impl LibraryPane {
         }
     }
 
-    /// A press on the table's header: a border between two columns takes
-    /// hold, the rest sorts by the column under it. A playlist shown in
-    /// its own order goes back to it at the third click.
+    /// A press on the table's header: a border between two columns or the
+    /// name of one takes hold.
     fn press_header(&mut self, p: &Parts, px: i32, x: i32) -> Reaction {
         let shown = self.table_columns().lay(p.table.rows, px);
         if let Some(i) = Self::border_at(&shown, x) {
@@ -2163,6 +2231,13 @@ impl LibraryPane {
         let Some(&(col, ..)) = shown.iter().find(|&&(_, cx, cw)| x >= cx && x < cx + cw) else {
             return Reaction::default();
         };
+        self.holding = Some(Holding { col, from: x, to: None });
+        Reaction { capture: true, run: None }
+    }
+
+    /// A click on the name of `col` sorts by it. A playlist shown in its
+    /// own order goes back to it at the third click.
+    fn sort_by_header(&mut self, col: Column) {
         if self.has_panes() {
             self.sort = if self.sort.0 == col.sort() { (self.sort.0, !self.sort.1) } else { (col.sort(), false) };
         } else if self.view != View::Albums {
@@ -2172,10 +2247,20 @@ impl LibraryPane {
                 _ => Some((col.sort(), false)),
             };
         } else {
-            return Reaction::default();
+            return;
         }
         self.refresh();
-        Reaction::default()
+    }
+
+    /// The held column name let go at `x`: carried, the column moves
+    /// there; else it was a click.
+    fn let_go_header(&mut self, at: Place, x: i32) {
+        let Some(h) = self.holding.take() else { return };
+        if h.to.is_none() {
+            return self.sort_by_header(h.col);
+        }
+        let shown = self.table_columns().lay(self.parts(at).table.rows, at.px);
+        self.table_columns_mut().move_to(h.col, &shown, drop_place(&shown, x));
     }
 
     /// A press in the table: on its header, or on its rows, which select.
@@ -2244,6 +2329,7 @@ impl LibraryPane {
     /// only one picked.
     pub fn release(&mut self, at: Place, x: i32, y: i32) -> Option<Command> {
         (self.dragging, self.resizing, self.splitting) = (None, None, None);
+        self.let_go_header(at, x);
         match self.carry.take() {
             Some(Carry::Pressed { row, .. }) => {
                 self.select_only(row);
@@ -3564,6 +3650,63 @@ mod tests {
     }
 
     #[test]
+    fn a_column_carried_by_its_name_goes_where_it_is_let_go() {
+        let mut p = pane();
+        p.columns = Columns::parse("artist:70,title:90,time:40");
+        let header = p.parts(AT).table.header;
+        let order = |p: &LibraryPane| edges(p).iter().map(|c| c.0).collect::<Vec<_>>();
+        let mid = |p: &LibraryPane, i: usize| edges(p)[i].1 + edges(p)[i].2 / 2;
+        let y = header.y + 2;
+        let (from, to) = (mid(&p, 0), header.x + header.w - 3);
+        assert!(p.press(AT, from, y, false, false, false).capture, "the mouse holds the name");
+        assert!(p.drag(AT, to, y), "it is carried");
+        assert_eq!(p.release(AT, to, y), None);
+        assert_eq!(order(&p), [Column::Title, Column::Time, Column::Artist], "let go past the last");
+        assert_eq!(titles(&p), ["One", "Two", "Three", "Four"], "carrying does not sort");
+        let (from, to) = (mid(&p, 1), header.x + 2);
+        p.press(AT, from, y, false, false, false);
+        p.drag(AT, to, y);
+        p.release(AT, to, y);
+        assert_eq!(order(&p), [Column::Time, Column::Title, Column::Artist], "let go before the first");
+        let from = mid(&p, 1);
+        p.press(AT, from, y, false, false, false);
+        p.drag(AT, from + 2 * CARRY_SLACK, y);
+        p.release(AT, from + 2 * CARRY_SLACK, y);
+        assert_eq!(order(&p), [Column::Time, Column::Title, Column::Artist], "let go on its own place");
+        assert_eq!(p.columns.to_setting(), "time:40,title:90,artist:70", "the widths go with them");
+    }
+
+    #[test]
+    fn a_column_name_sorts_when_let_go_not_when_pressed() {
+        let mut p = pane();
+        let t = p.parts(AT).table;
+        let title_x = edges(&p).iter().find(|c| c.0 == Column::Title).unwrap().1;
+        p.press(AT, title_x + 3, t.header.y + 2, false, false, false);
+        assert_eq!(titles(&p), ["One", "Two", "Three", "Four"], "not yet");
+        p.drag(AT, title_x + 4, t.header.y + 2);
+        p.release(AT, title_x + 4, t.header.y + 2);
+        assert_eq!(titles(&p), ["Four", "One", "Three", "Two"], "a press and a let go a pixel aside is a click");
+    }
+
+    #[test]
+    fn the_header_shows_where_its_columns_meet() {
+        let mut p = pane();
+        p.columns = Columns::parse("artist:70,title:90,time:40");
+        let mut b = Bitmap::new(R.w, R.h, 0);
+        let mut canvas = Canvas::new(&mut b, crate::scale::Scale::new(100, popamp_core::config::Scaling::Sharp));
+        let c = PlColors::default();
+        p.draw(&mut canvas, &mut Font::load("sans-serif"), AT, &c, true, None);
+        let h = p.parts(AT).table.header;
+        let line = mix(c.normal, c.normal_bg, 0.7);
+        let cols = edges(&p);
+        let mid_y = h.y + h.h / 2;
+        for &(_, x, w) in &cols[..cols.len() - 1] {
+            assert_eq!(b.get(x + w - 1, mid_y), Some(line), "a line where a column ends at {}", x + w);
+        }
+        assert_ne!(b.get(cols[0].1 + cols[0].2 / 2, h.y + 1), Some(line), "not across a name's top");
+    }
+
+    #[test]
     fn a_new_column_sorts_from_its_header() {
         let mut p = pane();
         p.columns = Columns::parse("title:90,plays:40");
@@ -3571,6 +3714,7 @@ mod tests {
         let header = p.parts(AT).table.header;
         let plays = edges(&p)[1];
         p.press(AT, plays.1 + plays.2 / 2, header.y + 2, false, false, false);
+        p.release(AT, plays.1 + plays.2 / 2, header.y + 2);
         assert_eq!(titles(&p)[0], "Three", "the most played first");
     }
 
@@ -3904,8 +4048,10 @@ mod tests {
         let t = p.parts(AT).table;
         let title_x = p.columns.lay(t.rows, PX).iter().find(|c| c.0 == Column::Title).unwrap().1;
         p.press(AT, title_x + 3, t.header.y + 2, false, false, false);
+        p.release(AT, title_x + 3, t.header.y + 2);
         assert_eq!(titles(&p), ["Four", "One", "Three", "Two"]);
         p.press(AT, title_x + 3, t.header.y + 2, false, false, false);
+        p.release(AT, title_x + 3, t.header.y + 2);
         assert_eq!(titles(&p), ["Two", "Three", "One", "Four"]);
     }
 
@@ -3921,6 +4067,7 @@ mod tests {
         let title_x = p.columns.lay(t.rows, PX).iter().find(|c| c.0 == Column::Title).unwrap().1;
         let click = |p: &mut LibraryPane| -> Vec<String> {
             p.press(AT, title_x + 3, t.header.y + 2, false, false, false);
+            p.release(AT, title_x + 3, t.header.y + 2);
             titles(p).iter().map(|s| s.to_string()).collect()
         };
         assert_eq!(click(&mut p), ["One", "Two"], "by the column");

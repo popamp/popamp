@@ -27,6 +27,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **The library's columns move and show where they meet.** A column's
+  name carried along the header puts the column where it is let go,
+  with its width; a bar shows where it will go. A thin line marks where
+  two columns meet, the place to take to make one wider. A click on a
+  name sorts when the button is let go, so carrying one does not sort.
 - **Edit metadata for selection** (Shift+E in the playlist, and in the
   library's menu of tracks): one window changes the tags of all the
   picked files at once, as in Winamp (#91). It holds the fields files
